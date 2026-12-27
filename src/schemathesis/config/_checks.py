@@ -297,6 +297,11 @@ class ChecksConfig(DiffBase):
                 return existing
             return SimpleCheckConfig(enabled=self._default_enabled is not False)
 
+    def is_enabled(self, name: str, *, optional: frozenset[str]) -> bool:
+        """Whether the check runs; the `optional` ones do only if a config file or an option turns them on."""
+        config = self.get_by_name(name=name)
+        return config.enabled and (name not in optional or name in self._explicit or "enabled" in config._source_keys)
+
     def _set_enabled(self, name: str, *, enabled: bool) -> None:
         self._explicit[name] = enabled
         if name in _BUILTIN_CHECK_NAMES:

@@ -1073,7 +1073,12 @@ def test_soap_replay_of_an_accepted_invalid_request(cli, ctx, tmp_path):
 
     server = ctx.soap.serve(service)
     cli.run(
-        server.wsdl_url, "--max-examples=1", "--mode=negative", "--phases=fuzzing", "--include-name=Orders.CancelOrder"
+        server.wsdl_url,
+        "--max-examples=1",
+        "--mode=negative",
+        "--phases=fuzzing",
+        "--include-name=Orders.CancelOrder",
+        "--checks=negative_data_rejection",
     )
     (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
     sent = set(bodies)

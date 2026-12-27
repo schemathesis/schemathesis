@@ -732,6 +732,7 @@ class Case(Generic[OperationT]):
             response_checks=class_based_checks.for_responses(skip=explicit_names),
             phase=phase,
             auth_enforced_operations=class_based_checks.auth_enforced_operations,
+            optional_checks=self.operation.schema.specification.optional_checks,
         )
         if not checks:
             # Default set: built-ins enabled in config + max_response_time + response checks.

@@ -223,6 +223,8 @@ The failure message includes the specific invalid component, helping you identif
 
 For GraphQL APIs, an invalid query must get an `errors` entry; the status code does not matter.
 
+For SOAP APIs, this check is off by default. [Turn it on](../guides/soap.md#services-that-accept-invalid-requests) if the service should reject requests that do not match its WSDL.
+
 !!! note "Test mode"
     Requires `--mode negative` or `--mode all` (default)  
 

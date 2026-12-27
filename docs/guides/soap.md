@@ -86,7 +86,16 @@ checks.not_a_server_error.expected-statuses = ["2XX", "3XX", "4XX", 500]
 
 ## Services that accept invalid requests
 
-Some requests break the types in the WSDL on purpose. A service should answer them with a `Client` or `Sender` fault, and [`ST201`](../reference/failures.md#st201) reports the ones it accepts:
+Some requests break the types in the WSDL on purpose. Server errors they cause are always reported. Accepted ones are not, because most SOAP frameworks do not check requests against the WSDL by default.
+
+If your service should reject them, turn on the [`negative_data_rejection`](../reference/checks.md#negative_data_rejection) check:
+
+```toml
+[checks]
+negative_data_rejection.enabled = true
+```
+
+[`ST201`](../reference/failures.md#st201) then reports every accepted one:
 
 ```
 - ST201 Schema-violating request accepted
@@ -96,11 +105,7 @@ Some requests break the types in the WSDL on purpose. A service should answer th
     - /CancelOrder/id: value has to be less than or equal than 1000
 ```
 
-If the service does not check requests against its WSDL, send only valid ones:
-
-```bash
-uvx --from 'schemathesis[soap]' schemathesis run 'http://localhost:8080/orders?wsdl' --mode positive
-```
+To send only valid requests, use `--mode positive`.
 
 ## Changing generated messages
 

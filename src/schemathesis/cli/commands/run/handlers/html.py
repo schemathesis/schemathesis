@@ -79,6 +79,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
         self.output_dir = output_dir
         self.location: str | None = None
         self.base_url: str | None = None
+        self.optional_checks: frozenset[str] = frozenset()
         self.started_at: float | None = None
         self.finished: events.EngineFinished | None = None
         self.fatal_error: ErrorEntry | None = None
@@ -103,6 +104,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
         elif isinstance(event, LoadingFinished):
             self.location = event.location
             self.base_url = event.base_url
+            self.optional_checks = event.specification.optional_checks
         elif isinstance(event, events.EngineStarted):
             self.started_at = event.timestamp
         elif isinstance(event, events.PhaseStarted):
@@ -350,7 +352,7 @@ class HtmlReportHandler(EventHandler["BaseExecutionContext"]):
                 [message for _, message in ctx.startup_warnings] if isinstance(ctx, ExecutionContext) else []
             ),
             phases=_phases(summary.phases, outcomes),
-            checks=enabled_checks(ctx.config.checks_config_for()),
+            checks=enabled_checks(ctx.config.checks_config_for(), optional=self.optional_checks),
             reports=_report_links(ctx, self.output_dir),
             reauth_count=payload.reauth_count if payload is not None else 0,
             reauth_broke=payload.reauth_broke if payload is not None else False,
