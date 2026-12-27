@@ -973,6 +973,33 @@ def test_missing_test_data_for_graphql(ctx, cli, snapshot_cli):
     )
 
 
+def test_state_conflict_for_graphql(ctx, cli, snapshot_cli):
+    sdl = ctx.graphql.write_sdl(GRAPHQL_SDL)
+    api = ctx.graphql.apps.canned_response(
+        {"data": None, "errors": [{"message": "Checked out", "path": ["getBook"], "extensions": {"code": "CONFLICT"}}]}
+    )
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def classify_call_outcome(context, case, response):
+    return schemathesis.CallOutcome.CONFLICT
+"""
+    )
+
+    assert (
+        cli.run(
+            str(sdl),
+            f"--url={api.schema_url}",
+            "--max-examples=5",
+            "--phases=fuzzing",
+            "--mode=positive",
+            "--checks=not_a_server_error",
+            hooks=module,
+        )
+        == snapshot_cli
+    )
+
+
 @pytest.mark.parametrize(
     ("code", "status_code"),
     [("UNAUTHENTICATED", 200), ("FORBIDDEN", 200), ("UNAUTHENTICATED", 401)],
@@ -1195,7 +1222,7 @@ def test_rate_limited_operation_warning(ctx, cli, snapshot_cli):
     assert cli.run_openapi_app(app, "--max-examples=10", "-c not_a_server_error") == snapshot_cli
 
 
-def _never_accepted_app(ctx, rejections):
+def _never_accepted_app(ctx, rejections, body):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {"get": {"responses": {"200": {"description": "OK"}}}},
@@ -1215,19 +1242,41 @@ def _never_accepted_app(ctx, rejections):
 
     @app.route("/items/<item_id>", methods=["GET"])
     def get_item(item_id):
-        return jsonify({"detail": "Rejected"}), next(statuses)
+        return body, next(statuses)
 
     return app
 
 
 # Below the share each warning needs on its own, yet the operation never accepted a valid request.
 @pytest.mark.parametrize(
-    "rejections",
-    [[401, 429], [429, 401, 403], [429, 429, 401], [404, 404, 300], [400, 400, 300]],
-    ids=["auth", "auth-split-across-codes", "rate-limited", "not-found", "rejected"],
+    ("rejections", "body"),
+    [
+        ([401, 429], {"detail": "Rejected"}),
+        ([429, 401, 403], {"detail": "Rejected"}),
+        ([429, 429, 401], {"detail": "Rejected"}),
+        ([404, 404, 300], {"detail": "Rejected"}),
+        ([400, 400, 300], {"detail": "Rejected"}),
+        ([409], {"detail": "Rejected"}),
+        ([409], ""),
+        ([409, 409, 404], {"detail": "Rejected"}),
+        ([409, 409, 400], {"detail": "Rejected"}),
+        ([201, *[409] * 50], {"detail": "Rejected"}),
+    ],
+    ids=[
+        "auth",
+        "auth-split-across-codes",
+        "rate-limited",
+        "not-found",
+        "rejected",
+        "conflict",
+        "conflict-without-body",
+        "conflict-over-not-found",
+        "conflict-over-rejected",
+        "conflicts-after-success",
+    ],
 )
-def test_operation_never_accepting_valid_requests_warns_by_most_common_status(ctx, cli, snapshot_cli, rejections):
-    app = _never_accepted_app(ctx, rejections)
+def test_operation_never_accepting_valid_requests_warns_by_most_common_status(ctx, cli, snapshot_cli, rejections, body):
+    app = _never_accepted_app(ctx, rejections, body)
 
     assert (
         cli.run_openapi_app(
@@ -1238,8 +1287,106 @@ def test_operation_never_accepting_valid_requests_warns_by_most_common_status(ct
             "--seed=1",
             "-c not_a_server_error",
             config={
-                "warnings": {"fail-on": ["missing_auth", "rate_limited", "missing_test_data", "validation_mismatch"]}
+                "warnings": {
+                    "fail-on": [
+                        "missing_auth",
+                        "rate_limited",
+                        "missing_test_data",
+                        "validation_mismatch",
+                        "state_conflict",
+                    ]
+                }
             },
+        )
+        == snapshot_cli
+    )
+
+
+# Coverage requests only made-up IDs, and the stateful phase follows the link to an existing report.
+@pytest.mark.parametrize(
+    ("created", "generated_status", "linked_status"),
+    [
+        ({"id": "report-1"}, 404, 409),
+        ({"id": "report-1"}, 404, 200),
+        ({"id": "report-1"}, 409, 200),
+        ({"id": "report-1"}, 404, 401),
+        ({}, 404, 200),
+    ],
+    ids=["conflict", "served", "served-after-conflicts", "unauthorized", "no-linked-value"],
+)
+@pytest.mark.snapshot(replace_phase_statistic=True)
+def test_linked_requests_decide_the_warning_for_missing_resources(
+    ctx, cli, snapshot_cli, created, generated_status, linked_status
+):
+    report = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/reports": {
+                "post": {
+                    "responses": {
+                        "202": {
+                            **ctx.openapi.response(report, description="Accepted"),
+                            "links": {
+                                "GetFile": {
+                                    "operationId": "getFile",
+                                    "parameters": {"report_id": "$response.body#/id"},
+                                }
+                            },
+                        }
+                    }
+                }
+            },
+            "/reports/{report_id}/file": {
+                "get": {
+                    "operationId": "getFile",
+                    "parameters": [ctx.openapi.parameter("path", "report_id", {"type": "string"})],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+
+    @app.route("/reports", methods=["POST"])
+    def create_report():
+        return jsonify(created), 202
+
+    @app.route("/reports/<report_id>/file", methods=["GET"])
+    def get_file(report_id):
+        body = json.dumps({"detail": "Report is not ready"}, indent=2)
+        return body, linked_status if report_id == "report-1" else generated_status
+
+    assert (
+        cli.run_openapi_app(
+            app,
+            "-c not_a_server_error",
+            "--phases=coverage,stateful",
+            "--mode=positive",
+            "--max-examples=10",
+            config={"phases": {"coverage": {"extra-data-sources": {"responses": False}}}},
+        )
+        == snapshot_cli
+    )
+
+
+def test_state_conflict_for_grpc(ctx, cli, snapshot_cli):
+    server = ctx.grpc.apps.users()
+    # The server refuses user 9 with `FAILED_PRECONDITION`.
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def map_body(context, body):
+    return {"userId": 9}
+        """
+    )
+
+    assert (
+        cli.run(
+            server.target,
+            "--include-name=pkg.Users/GetUser",
+            "--phases=fuzzing",
+            "--mode=positive",
+            "--max-examples=10",
+            hooks=module,
         )
         == snapshot_cli
     )

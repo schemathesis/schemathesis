@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from functools import partial
@@ -16,8 +17,14 @@ from schemathesis.core.transport import CallOutcome, StatusClass
 from schemathesis.engine import Status, events
 from schemathesis.engine.recorder import RecordedScenario
 from schemathesis.engine.run import UNIT_PHASES, PhaseName
-from schemathesis.engine.run.outcomes import aggregate_status_codes, is_positive, positive_call_outcomes
-from schemathesis.engine.summary import ValidRate, WarningData
+from schemathesis.engine.run.outcomes import (
+    OperationResponses,
+    aggregate_status_codes,
+    is_positive,
+    positive_call_outcomes,
+    record_operation_responses,
+)
+from schemathesis.engine.summary import StateConflict, ValidRate, WarningData
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario
 from schemathesis.generation.modes import GenerationMode
 
@@ -257,6 +264,8 @@ class WarningCollector:
     valid_rate_warning_configs: dict[str, WarningsConfig]
     # Positive responses per operation and phase, to check rejections once the run is over.
     phase_responses: dict[tuple[str, PhaseName], PhaseResponses]
+    # Responses per operation in every phase, to check conflicts once the run is over.
+    operation_responses: defaultdict[str, OperationResponses]
     # Schema of an operation that lacked test data, to read its links once the run is over.
     schema: BaseSchema | None
 
@@ -270,6 +279,7 @@ class WarningCollector:
         self.fails_on_missing_test_data = set()
         self.valid_rate_warning_configs = {}
         self.phase_responses = {}
+        self.operation_responses = defaultdict(OperationResponses)
         self.schema = None
 
     def fails_the_run(self) -> bool:
@@ -284,6 +294,7 @@ class WarningCollector:
         for (label, _), responses in self.phase_responses.items():
             if responses.all_positive_are_rejected:
                 self._check_rejections(label, responses)
+        self._check_state_conflicts()
         self._check_never_accepted()
         # A phase can test an operation in several scenarios, so its rate is known only once the run is over.
         for label, phases in self.data.valid_rates.items():
@@ -328,6 +339,7 @@ class WarningCollector:
         if statistic.total == 0:
             return
 
+        record_operation_responses(event.recorder, ctx.classify_status, self.operation_responses)
         # Warnings that explain why valid input was rejected look only at valid input.
         positive = StatusCodeStatistic.from_recorder(event.recorder, ctx.classify_status, positive_only=True)
 
@@ -445,6 +457,32 @@ class WarningCollector:
                 SchemathesisWarning.VALIDATION_MISMATCH, partial(self.data.validation_mismatch.add, label), warnings
             )
 
+    def _check_state_conflicts(self) -> None:
+        """Warn about operations that refused most valid requests over the state of a resource."""
+        self.data.linked_data_usable = {
+            label
+            for label, responses in self.operation_responses.items()
+            if responses.linked_found and not responses.linked_not_found
+        }
+        for (label, _), phase in self.phase_responses.items():
+            responses = self.operation_responses[label]
+            if not phase.generated_positive or not responses.is_blocked_by_conflicts:
+                continue
+            # The resources exist, so test data is not what is missing.
+            self._withdraw_missing_test_data(label)
+            codes = tuple(code for code, _ in responses.conflicts.most_common())
+            conflict = StateConflict(
+                codes=codes,
+                is_only=not responses.other,
+                example=responses.conflict_examples.get(codes[0]),
+                has_body=responses.conflicts_with_body,
+            )
+            self._handle_warning(
+                SchemathesisWarning.STATE_CONFLICT,
+                partial(self.data.state_conflict.__setitem__, label, conflict),
+                phase.warnings,
+            )
+
     def _check_never_accepted(self) -> None:
         """Warn about operations that never accepted a valid request and that no other warning explains."""
         statuses: dict[str, StatusCodeStatistic] = {}
@@ -469,6 +507,7 @@ class WarningCollector:
             | self.data.base_url_mismatch
             | self.data.not_served
             | self.data.method_not_allowed
+            | {label for label, responses in self.operation_responses.items() if responses.is_blocked_by_conflicts}
         )
         for label, statistic in statuses.items():
             if label in explained or not statistic.counts:
@@ -538,6 +577,9 @@ class WarningCollector:
     def _mark_served(self, label: str) -> None:
         """Take an operation out of the missing-test-data warning, and keep it out for the rest of the run."""
         self.served.add(label)
+        self._withdraw_missing_test_data(label)
+
+    def _withdraw_missing_test_data(self, label: str) -> None:
         self.data.missing_test_data.discard(label)
         self.fails_on_missing_test_data.discard(label)
 
@@ -584,6 +626,7 @@ class WarningCollector:
             self._handle_warning(SchemathesisWarning.UNMATCHED_FILTER, partial(self.data.unmatched_filter.add, message))
 
     def _record_stateful_responses(self, ctx: BaseExecutionContext, event: events.ScenarioFinished) -> None:
+        record_operation_responses(event.recorder, ctx.classify_status, self.operation_responses)
         # Stateful responses that served an operation withdraw its missing-test-data warning
         for key, node in event.recorder.cases.items():
             label = node.value.operation.label

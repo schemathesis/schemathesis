@@ -19,6 +19,15 @@ Schemathesis dev
 
      ✅ 1 passed
 
+=================================== WARNINGS ===================================
+
+State conflict: 1 operation never returned a successful response
+
+  - POST /items (only 400 Bad Request)
+    {"message":"Name is already taken","type":"conflict"}
+
+💡 The requests were well-formed, but the resource state did not allow them. Use a resource that is ready via `parameters` in your config file, run the operation it depends on first, or send unique values from a `before_call` hook
+
 =================================== SUMMARY ====================================
 
 API Operations:
@@ -31,9 +40,12 @@ Test Phases:
   ✅ Fuzzing
   ⏭  Stateful (disabled)
 
+Warnings:
+  ⚠️ State conflict: 1 operation never returned a successful response
+
 Test cases:
   N generated, N passed
 
 Seed: 42
 
-=========================== No issues found in 1.00s ===========================
+============================== 1 warning in 1.00s ==============================

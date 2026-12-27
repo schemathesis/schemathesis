@@ -42,10 +42,16 @@ from schemathesis.config import ProjectConfig
 from schemathesis.core import SpecificationFeature
 from schemathesis.core.errors import TooDeeplyNested
 from schemathesis.core.failures import case_header, reason_phrase
-from schemathesis.core.output import format_response_payload, pluralize
+from schemathesis.core.output import (
+    BINARY_PAYLOAD,
+    EMPTY_PAYLOAD,
+    escape_nonprintable,
+    format_response_payload,
+    pluralize,
+)
 from schemathesis.core.output.sanitization import url_or_path_for_output
 from schemathesis.core.timing import Instant
-from schemathesis.core.transport import StatusClass, status_label
+from schemathesis.core.transport import Response, StatusClass, status_label
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine.errors import never_reached_server
@@ -62,6 +68,7 @@ if TYPE_CHECKING:
     from rich.text import Text
 
     from schemathesis.cli.commands.run.context import ExecutionContext
+    from schemathesis.config import OutputConfig
     from schemathesis.core.spec import AuthFlowSteps
     from schemathesis.engine.run.cache import CacheReport
     from schemathesis.engine.run.setup import SetupPayload
@@ -232,6 +239,7 @@ def _missing_test_data_advice(
     linked: set[str],
     stateful_ran: bool,
     exercised: set[str],
+    linked_data_usable: set[str],
     producers: dict[str, set[str]],
     parameterless: set[str],
 ) -> tuple[str, str, str]:
@@ -276,6 +284,13 @@ def _missing_test_data_advice(
             "Reachable via links, but stateful testing never reached it",
             "Reachable via links, but stateful testing never reached them",
             "Raise `phases.stateful.max-steps` or run longer so stateful testing reaches these operations",
+        )
+    if label in linked_data_usable:
+        cause = "Generated values pointed to missing resources, linked ones did not"
+        return (
+            cause,
+            cause,
+            "Provide realistic parameter values in your config file so tests can access existing resources",
         )
     cause = "Reached via links, but the linked data was not usable"
     return (
@@ -376,6 +391,7 @@ def _missing_test_data_block(ctx: ExecutionContext) -> WarningBlock:
             linked=linked,
             stateful_ran=stateful_ran,
             exercised=ctx.warnings.stateful_exercised,
+            linked_data_usable=ctx.warnings.linked_data_usable,
             producers=ctx.warnings.resource_producers or {},
             parameterless=ctx.warnings.parameterless,
         )
@@ -401,6 +417,56 @@ def _missing_test_data_block(ctx: ExecutionContext) -> WarningBlock:
         suffix=f" repeatedly returned {_status_name(ctx, not_found)}, preventing tests from reaching your API's core logic",
         short_suffix=f"repeatedly returned {_short_status(ctx, not_found)} responses",
         groups=groups,
+        affects_verdict=True,
+    )
+
+
+def _one_line_response(response: Response, *, config: OutputConfig) -> str | None:
+    """What the API said in `response`, or `None` when it has no readable text."""
+    if response.status_line is not None:
+        text = response.status_line
+    else:
+        text = format_response_payload(response, config=config)
+        if text in (EMPTY_PAYLOAD, BINARY_PAYLOAD):
+            return None
+    return escape_nonprintable(" ".join(text.split()))
+
+
+def _state_conflict_block(ctx: ExecutionContext) -> WarningBlock:
+    """Operations that refused valid requests over the state of a resource, with what the API said about it."""
+    items = []
+    for label, conflict in sorted(ctx.warnings.state_conflict.items()):
+        text = label
+        # GraphQL responds with 200 to refused requests too.
+        if not _status_codes_are_uninformative(ctx):
+            share = "only" if conflict.is_only else "most often"
+            text += f" ({share} {', '.join(_status_name(ctx, code) for code in conflict.codes)})"
+        example = _one_line_response(conflict.example, config=ctx.config.output) if conflict.example else None
+        items.append(WarningItem(text=text, details=[example] if example else [], operation=label))
+    if not _has_dictionaries(ctx):
+        source = "a `map_body` hook"
+    elif _status_codes_are_uninformative(ctx):
+        source = "a fuzz dictionary"
+    else:
+        source = "`parameters` in your config file"
+    actions = [f"Use a resource that is ready via {source}", "run the operation it depends on first"]
+    if any(conflict.has_body for conflict in ctx.warnings.state_conflict.values()):
+        actions.append("send unique values from a `before_call` hook")
+    return WarningBlock(
+        title="State conflict",
+        count=len(items),
+        entity="operation",
+        suffix=" never returned a successful response",
+        short_suffix="never returned a successful response",
+        groups=[
+            WarningGroup(
+                items=items,
+                tips=[
+                    "The requests were well-formed, but the resource state did not allow them. "
+                    f"{', '.join(actions[:-1])}, or {actions[-1]}"
+                ],
+            )
+        ],
         affects_verdict=True,
     )
 
@@ -500,6 +566,8 @@ def warning_blocks(ctx: ExecutionContext) -> list[WarningBlock]:
         )
     if warnings.missing_test_data:
         blocks.append(_missing_test_data_block(ctx))
+    if warnings.state_conflict:
+        blocks.append(_state_conflict_block(ctx))
     if warnings.validation_mismatch:
         blocks.append(
             list_block(

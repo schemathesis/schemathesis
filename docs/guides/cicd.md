@@ -130,11 +130,11 @@ The CLI does not apply the `ci` settings profile that Hypothesis loads when the 
 
 ### Fail when requests never got through
 
-A run whose requests mostly got `401`, `403`, `429`, `404` or other `4xx` responses still passes its checks. To fail it instead, list the matching [warnings](../reference/warnings.md) in `fail-on`:
+A run whose requests mostly got `401`, `403`, `429`, `404`, `409` or other `4xx` responses still passes its checks. To fail it instead, list the matching [warnings](../reference/warnings.md) in `fail-on`:
 
 ```toml
 [warnings]
-fail-on = ["missing_auth", "rate_limited", "missing_test_data", "validation_mismatch"]
+fail-on = ["missing_auth", "rate_limited", "missing_test_data", "validation_mismatch", "state_conflict"]
 ```
 
 When one of these warnings fires, the run exits with code `1`.

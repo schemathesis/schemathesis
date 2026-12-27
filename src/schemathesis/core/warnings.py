@@ -21,6 +21,7 @@ class SchemathesisWarning(enum.StrEnum):
     TIMEOUT_UNITS = "timeout_units"
     UNSUPPORTED_FIELD = "unsupported_field"
     NOT_SERVED = "not_served"
+    STATE_CONFLICT = "state_conflict"
 
     @classmethod
     def from_str(cls, value: str) -> SchemathesisWarning:
