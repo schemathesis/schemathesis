@@ -91,6 +91,18 @@ def read_envelope(content: bytes) -> SoapMessage | MalformedEnvelope:
     return _read_message(content, "")
 
 
+def sent_values(response: Response) -> list[str]:
+    """Texts and attributes in the envelope that the response answers; none if the request has no envelope."""
+    content = response.request.body
+    if not isinstance(content, bytes):
+        return []
+    try:
+        root = _load(content, "").root
+    except MalformedEnvelope:
+        return []
+    return [*root.itertext(), *(value for element in root.iter() for value in element.attrib.values())]
+
+
 # Several checks read the same response.
 @lru_cache(maxsize=8)
 def _read_message(content: bytes, content_type: str) -> SoapMessage | MalformedEnvelope:

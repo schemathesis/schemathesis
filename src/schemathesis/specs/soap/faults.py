@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+import html
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -11,15 +12,26 @@ from schemathesis.specs.soap.envelope import ENVELOPE_NAMESPACES
 from schemathesis.specs.soap.wsdl import local_name
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Set
     from xml.etree.ElementTree import Element
 
 # Codes some servers write in place of the standard ones, with their namespace.
 DISPATCHER_NAMESPACE = "http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"
 # Reason some toolkits give, with the code for server errors, when they cannot read a value in the request.
 _UNREADABLE_VALUE = "SOAP-ERROR: Encoding: Violation of encoding rules"
-# Parts of a reason that change from one response to another.
-_VARIABLE_PARTS = re.compile(r"""0x[0-9a-fA-F]+|\d+|'[^']*'|"[^"]*"|`[^`]*`""")
-_MAX_REASON_LENGTH = 80
+# Escaped characters, then words with their numbers, then words in other alphabets. An ASCII word ends at any other
+# character, as servers often break these in the values they repeat.
+_TOKENS = re.compile(r"\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|[a-z0-9]+(?:-[a-z0-9]+)*|[^\W\d_a-z]+")
+# Shorter words are too common in requests to tell where they come from.
+_MIN_WORD_LENGTH = 3
+# Words that programs write for a value or in a date.
+_VALUE_WORDS = frozenset(
+    {"null", "nil", "none", "undefined", "true", "false", "nan", "inf", "infinity"}
+    | {"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+    | {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"}
+)
+# Reasons can have a whole stack trace. Its start tells causes apart.
+_MAX_CAUSE_LENGTH = 1000
 
 
 class FaultKind(enum.Enum):
@@ -72,10 +84,32 @@ class Fault:
     def code(self) -> str:
         return "/".join(self.codes)
 
-    @property
-    def origin(self) -> str:
-        """What tells this fault apart from other faults of the same operation."""
-        if self.detail:
-            return f"{self.code} [{', '.join(local_name(element.tag) for element in self.detail)}]"
-        # Values echoed from the request would make every response a different fault.
-        return f"{self.code}: {_VARIABLE_PARTS.sub('?', self.reason)[:_MAX_REASON_LENGTH]}"
+    def origin(self, sent: Iterable[str], listed: Set[str]) -> str:
+        """What tells this fault apart from other faults of the same operation.
+
+        It has the words of the reason that come neither from the values `sent` in the request nor from the `listed`
+        ones the WSDL allows there, so a reason that repeats a value is the same for every request.
+        """
+        ignored = _VALUE_WORDS.union(*map(_words, listed))
+        cause = _join(html.unescape(self.reason), ignored)
+        # A value can be a part of a longer one.
+        for value in sorted({_join(value, ignored) for value in sent}, key=lambda value: (-len(value), value)):
+            cause = cause.replace(value, "") if value else cause
+        detail = f" [{', '.join(local_name(element.tag) for element in self.detail)}]" if self.detail else ""
+        return f"{self.code}{detail}: {' '.join(cause.split())[:_MAX_CAUSE_LENGTH]}"
+
+
+def _words(text: str) -> list[str]:
+    """Words of a text in lower case, without anything that has a digit."""
+    return [
+        word
+        for token in _TOKENS.findall(text.lower())
+        if token.replace("-", "").isalpha()
+        for word in token.split("-")
+        if len(word) >= _MIN_WORD_LENGTH
+    ]
+
+
+def _join(text: str, ignored: Set[str]) -> str:
+    # Spaces on both sides of every word keep a value from matching a part of a word.
+    return "".join(f" {word} " for word in _words(text) if word not in ignored)

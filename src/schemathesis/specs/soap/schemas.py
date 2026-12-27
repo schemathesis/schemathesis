@@ -50,6 +50,7 @@ from schemathesis.specs.soap.responses import (
     read_envelope,
     read_fault,
     read_message,
+    sent_values,
     validate_envelope,
 )
 from schemathesis.specs.soap.security import SECURITY_HEADER, write_login
@@ -116,6 +117,8 @@ class SoapSchema(BaseSchema):
     _invalid_values: dict[tuple[str, Alphabet, bool], SearchStrategy[GeneratedValue]] = field(default_factory=dict)
     # Types of the response values links can read, by operation label and path.
     _response_types: dict[str, dict[str, XsdType]] = field(default_factory=dict)
+    # Values of enumerations in the request of an operation, by its label.
+    _listed_values: dict[str, set[str]] = field(default_factory=dict)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}>"
@@ -140,6 +143,15 @@ class SoapSchema(BaseSchema):
             for element in operation.faults.values()
             if element is not None
         }
+        chosen = {
+            element.name
+            for operation in operations
+            if len(operation.faults) > 1
+            for element in operation.faults.values()
+            if element is not None
+        }
+        # Those that no operation declares next to another fault.
+        self._only_faults = {name: element for name, element in self._declared_faults.items() if name not in chosen}
 
     @override
     def clone(self, *, test_function: Callable | NotSet = NOT_SET, filter_set: FilterSet | NotSet = NOT_SET) -> Self:
@@ -150,6 +162,7 @@ class SoapSchema(BaseSchema):
         cloned._request_schemas = self._request_schemas
         cloned._invalid_values = self._invalid_values
         cloned._response_types = self._response_types
+        cloned._listed_values = self._listed_values
         return cloned
 
     @property
@@ -551,11 +564,11 @@ class SoapSchema(BaseSchema):
         fault = read_fault(response)
         if fault is None:
             return None
-        # Some servers add an empty declared fault to every unexpected error.
-        return replace(fault, detail=[item for item in fault.detail if not self._is_empty_declared_fault(item)])
+        # Some toolkits add the only fault an operation declares, empty, to every unexpected error.
+        return replace(fault, detail=[item for item in fault.detail if not self._is_empty_only_fault(item)])
 
-    def _is_empty_declared_fault(self, element: Element) -> bool:
-        declaration = self._declared_faults.get(element.tag)
+    def _is_empty_only_fault(self, element: Element) -> bool:
+        declaration = self._only_faults.get(element.tag)
         if declaration is None or len(element) or element.attrib or (element.text or "").strip():
             return False
         # The name alone is the whole fault when its type has no content.
@@ -648,8 +661,15 @@ class SoapSchema(BaseSchema):
             operation=case.operation.label,
             status_code=response.status_code,
             message=f"SOAP fault `{fault.code}`: {fault.reason}",
-            origin=fault.origin,
+            origin=fault.origin(sent_values(response), self._values_listed_for(case.operation.label)),
         )
+
+    def _values_listed_for(self, label: str) -> set[str]:
+        if label not in self._listed_values:
+            schema = self._request_schema(label)
+            schemas = [] if isinstance(schema, UnsupportedMessage) else [schema.schema, schema.headers]
+            self._listed_values[label] = set(_enumerated(schemas))
+        return self._listed_values[label]
 
     @override
     def evaluate_negative_data(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
@@ -783,6 +803,19 @@ def _security_header(operation: Operation) -> str | None:
 
 def _without_property(schema: JsonSchemaObject, name: str | None) -> JsonSchemaObject:
     return {**schema, "properties": {key: value for key, value in schema["properties"].items() if key != name}}
+
+
+def _enumerated(node: object) -> Iterator[str]:
+    """Values of all enumerations in a schema."""
+    if isinstance(node, dict):
+        # A property can have this name.
+        if isinstance(node.get("enum"), list):
+            yield from node["enum"]
+        for child in node.values():
+            yield from _enumerated(child)
+    elif isinstance(node, list):
+        for child in node:
+            yield from _enumerated(child)
 
 
 def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchStrategy[JsonValue]:

@@ -6,6 +6,7 @@ import subprocess
 import sys
 from functools import partial
 from xml.etree import ElementTree
+from xml.sax.saxutils import escape
 
 import pytest
 from flask import Flask, Response, request
@@ -88,6 +89,19 @@ def test_soap_invalid_requests(ctx, cli, response, options, config, expected):
     server = ctx.soap.serve(orders.orders_with_response(lambda: response))
     result = cli.run(server.wsdl_url, *RUN, "--include-name=Orders.CancelOrder", *options, config=config)
     assert set(re.findall(r"^- ST\d+ (.+)$", result.stdout, re.MULTILINE)) == expected, result.stdout
+
+
+def test_soap_server_error_that_repeats_a_request_value_is_one_failure(ctx, cli, snapshot_cli):
+    def respond():
+        note = ElementTree.fromstring(request.get_data()).findtext(".//{urn:orders}note") or ""
+        text = f"Cannot read note {escape(note)}"
+        return f"<soap:Fault><faultcode>soap:Server</faultcode><faultstring>{text}</faultstring></soap:Fault>", 500
+
+    server = ctx.soap.serve(orders.orders_with_response(respond))
+    result = cli.run(
+        server.wsdl_url, "--include-name=Orders.GetOrder", "--max-examples=10", "--seed=1", "--continue-on-failure"
+    )
+    assert result == snapshot_cli
 
 
 def test_soap_operation_that_fails_and_accepts_nothing_warns_about_missing_test_data(ctx, cli, snapshot_cli):

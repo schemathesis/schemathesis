@@ -2,6 +2,7 @@ import re
 import socket
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from xml.sax.saxutils import escape
 
 import pytest
 import requests
@@ -71,6 +72,29 @@ def respond(response_factory):
         return response_factory.core(content=content, status_code=status_code, content_type=content_type)
 
     return respond
+
+
+@pytest.fixture
+def server_error_count(ctx):
+    # Number of different failures when a service answers each body with the reason next to it.
+    def server_error_count(document, name, calls):
+        reasons = iter([reason for _, reason in calls])
+
+        def respond():
+            text = escape(next(reasons))
+            return f"<soap:Fault><faultcode>soap:Server</faultcode><faultstring>{text}</faultstring></soap:Fault>", 500
+
+        server = ctx.soap.serve(orders.orders_with_response(respond))
+        config = schemathesis.Config.from_dict({"base-url": f"{server.base_url}/soap"})
+        (service,) = schemathesis.soap.from_file(document, config=config).values()
+        failures = set()
+        for body, _ in calls:
+            with pytest.raises(FailureGroup) as exc:
+                service[name].Case(body=body).call_and_validate(checks=[not_a_server_error])
+            failures.update(exc.value.exceptions)
+        return len(failures)
+
+    return server_error_count
 
 
 def failures_of(operation, response, check):
@@ -185,6 +209,14 @@ def test_declared_fault_without_content_in_its_type_is_not_a_server_error(respon
     document = re.sub(
         '(<xs:element name="OrderNotFound">).*?</xs:complexType>', r"\1<xs:complexType/>", document, flags=re.DOTALL
     )
+    operation = schemathesis.soap.from_file(document)["Orders"]["CancelOrder"]
+    assert failures_of(operation, respond(fault("soap:Server", detail=EMPTY_NOT_FOUND), 500), not_a_server_error) == []
+
+
+def test_empty_declared_fault_is_not_a_server_error_when_the_operation_declares_several(respond):
+    document = orders.orders_wsdl("http://127.0.0.1:1/soap")
+    declared = '<wsdl:fault name="OrderNotFound" message="tns:OrderNotFoundFault"/>'
+    document = document.replace(declared, declared + declared.replace('"OrderNotFound"', '"OrderIsLocked"'))
     operation = schemathesis.soap.from_file(document)["Orders"]["CancelOrder"]
     assert failures_of(operation, respond(fault("soap:Server", detail=EMPTY_NOT_FOUND), 500), not_a_server_error) == []
 
@@ -476,20 +508,132 @@ def test_outcome_of_a_call(operation, respond, content, status_code, expected):
 @pytest.mark.parametrize(
     ("contents", "expected"),
     [
-        ([fault("soap:Server", "Database is down"), fault("soap:Server", "Division by zero")], 2),
         ([fault("soap:Server", detail=TIMEOUT), fault("soap:Server", detail=TIMEOUT.replace("Timeout", "Other"))], 2),
-        ([fault("soap:Server", "Order 17 failed for 'ab'"), fault("soap:Server", "Order 93 failed for 'xyz'")], 1),
-        ([fault("soap:Server", "Order at 0x7f3a2b10"), fault("soap:Server", "Order at 0x7f3a2c99")], 1),
-        ([fault("soap:Server", "first", TIMEOUT), fault("soap:Server", "second", TIMEOUT)], 1),
+        ([fault("soap:Server", "Lock is held", TIMEOUT), fault("soap:Server", "Disk is full", TIMEOUT)], 2),
+        ([fault("soap:Server.Lock", "Failed"), fault("soap:Server.Disk", "Failed")], 2),
         ([fault("soap:Server", "first", EMPTY_NOT_FOUND), fault("soap:Server", "second", EMPTY_NOT_FOUND)], 2),
+        ([fault("soap:Server", "Order 1 failed", TIMEOUT), fault("soap:Server", "Order 2 failed", TIMEOUT)], 1),
     ],
-    ids=["reasons", "details", "echoed-values", "addresses", "same-detail", "empty-declared-faults"],
+    ids=["details", "reasons-with-the-same-detail", "codes", "empty-declared-faults", "numbers-with-the-same-detail"],
 )
-def test_server_faults_are_grouped_by_their_cause(operation, respond, contents, expected):
+def test_server_faults_are_grouped_by_their_parts(operation, respond, contents, expected):
     failures = {
         failure for content in contents for failure in failures_of(operation, respond(content, 500), not_a_server_error)
     }
     assert len(failures) == expected
+
+
+LONG_REASON = f"Cannot run {'the same long query ' * 10} on the table"
+
+
+@pytest.mark.parametrize(
+    ("calls", "expected"),
+    [
+        ([("a", "Database is down"), ("a", "Division by zero")], 2),
+        ([("a", "Unknown column 'total'"), ("a", "Unknown column 'price'")], 2),
+        ([("a", f"{LONG_REASON} Orders"), ("a", f"{LONG_REASON} Customers")], 2),
+        ([("a", f"{LONG_REASON * 5} Orders"), ("a", f"{LONG_REASON * 5} Customers")], 1),
+        ([("a", "\u041d\u0435\u0442 \u0437\u0430\u043a\u0430\u0437\u0430"), ("a", "\u0421\u0431\u043e\u0439")], 2),
+        ([("kitten", "Bad session kitten"), ("black puppy", "Bad session black puppy")], 1),
+        ([("Kitten", "Bad session KITTEN"), ("puppy", "Bad session puppy")], 1),
+        ([("kitten", "Bad session kitten"), ("a", "Bad session a"), ("", "Bad session ")], 1),
+        ([("kitten", "No kitten_label or kitten"), ("puppy", "No puppy_label or puppy")], 1),
+        ([("kitten puppy", "Bad kitten puppy"), ("puppy", "Bad puppy")], 1),
+        # Values that are a part of the reason by chance.
+        ([("a", "Not a session"), ("ess", "Not a session"), ("not here", "Not a session")], 1),
+        ([("null", "Session is null"), ("kitten", "Session is null")], 1),
+        ([("tea & <cake>", "No tea &amp; &lt;cake&gt;"), ("kitten", "No kitten")], 1),
+        ([("kitten\u00e9table", "No kitten\u00c3\u00a9table"), ("pup\u00e9kitten", "No pup?kitten")], 1),
+        ([("\uf8ff", r"Bad value '\xEF\xA3\xBF...'"), ("\u82b1", r"Bad value '\u82b1'")], 1),
+        ([("a", "No order -5"), ("a", "No order 5"), ("a", "No order 1.5E+19"), ("a", "No order NaN")], 1),
+        ([("a", "Bad Order@1b2c3d"), ("a", "Bad Order@0x7f3a2c99")], 1),
+        (
+            [
+                ("a", "Call 3f0a1c2e-abcd-4def-beef-0123456789ab failed"),
+                ("a", "Call 7b1d2c3e-1234-4a5b-8c6d-0123456789ab failed"),
+            ],
+            1,
+        ),
+        ([("a", "Failed at Sun Dec 27 02:31:00 2026"), ("a", "Failed at Mon Jan 4 12:00:00 2027")], 1),
+    ],
+    ids=[
+        "reasons",
+        "quoted-names",
+        "end-of-a-long-reason",
+        "end-of-a-very-long-reason",
+        "another-alphabet",
+        "echoed-value",
+        "echoed-value-in-upper-case",
+        "echoed-short-values",
+        "echoed-value-in-a-name",
+        "echoed-values-with-a-common-word",
+        "value-in-the-wording",
+        "null-in-the-wording",
+        "echoed-value-with-entities",
+        "echoed-value-in-another-encoding",
+        "echoed-value-with-escapes",
+        "numbers",
+        "addresses",
+        "identifiers",
+        "timestamps",
+    ],
+)
+def test_server_faults_are_grouped_by_their_cause(server_error_count, calls, expected):
+    calls = [({"id": 1, "note": value}, reason) for value, reason in calls]
+    assert server_error_count(orders.orders_wsdl("http://test/soap"), "GetOrder", calls) == expected
+
+
+def folder(id_, realm):
+    return {"target": {"@id": id_, "title": "a"}, "owner": {"@realm": realm, "$value": "a"}}
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [(folder("kitten", "a"), "No kitten"), (folder("puppy", "a"), "No puppy")],
+        [(folder("kitten puppy", "kitten"), "No kitten puppy"), (folder("puppy", "a"), "No puppy")],
+        [(b"<Envelope><id>kitten</id></Envelope>", "No kitten"), (b"<Envelope><id>puppy</id></Envelope>", "No puppy")],
+    ],
+    ids=["attribute", "value-that-starts-with-another-one", "serialized-body"],
+)
+def test_server_fault_that_repeats_a_value_of_a_folder(server_error_count, calls):
+    document = tickets.tickets_wsdl(operations=tickets.FOLDER_OPERATIONS, types=tickets.FOLDER_TYPES)
+    assert server_error_count(document, "RenameFolder", calls) == 1
+
+
+def test_server_fault_with_a_header_value_the_wsdl_lists(server_error_count):
+    document = tickets.tickets_wsdl_with_session("http://test/soap").replace(
+        'name="token" type="xs:string"', 'name="token" type="tns:Priority"'
+    )
+    calls = [
+        ({"$header": {"Session": {"token": token, "retries": 1}}, "subject": "a"}, "The load is high")
+        for token in ("low", "high")
+    ]
+    assert server_error_count(document, "OpenTicket", calls) == 1
+
+
+def test_server_faults_for_requests_without_an_envelope(server_error_count):
+    calls = [(b"kitten", "Cannot read kitten"), (b"kitten", "Cannot read kitten")]
+    assert server_error_count(orders.orders_wsdl("http://test/soap"), "GetOrder", calls) == 1
+
+
+def test_server_fault_of_an_operation_with_unsupported_messages(server_error_count):
+    document = orders.orders_wsdl("http://test/soap").replace('element="tns:GetOrder"', 'element="tns:Missing"')
+    calls = [(b"<note>kitten</note>", "No kitten"), (b"<note>puppy</note>", "No puppy")]
+    assert server_error_count(document, "GetOrder", calls) == 1
+
+
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [("mistake", "Order made by mistake"), ("fraud", "Order made by mistake")],
+        [("mistake", "Cannot refund mistake"), ("fraud", "Cannot refund fraud")],
+    ],
+    ids=["in-the-wording", "echoed"],
+)
+def test_server_fault_with_a_value_the_wsdl_lists(server_error_count, calls):
+    calls = [({"id": 1, "reason": value}, reason) for value, reason in calls]
+    assert server_error_count(orders.orders_wsdl("http://test/soap"), "CancelOrder", calls) == 1
 
 
 @pytest.mark.parametrize(
