@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from itertools import chain
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, unquote_plus, urljoin, urlsplit
 
@@ -21,6 +22,8 @@ from schemathesis.core.transport import CallOutcome, Response, StatusClass, find
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     import requests
 
     from schemathesis.checks import CheckContext
@@ -41,9 +44,6 @@ class ReplayStatus(Enum):
 
 # A single passing replay does not prove a fix; an intermittent failure needs more attempts to show itself.
 MAX_REPLAY_ATTEMPTS = 3
-
-# A proxy sends these when the server behind it drops the connection.
-_PROXY_ERROR_STATUSES = (502, 503, 504)
 
 # Last path segment of the pages APIs send unauthenticated requests to.
 SIGN_IN_SEGMENT_RE = re.compile(r"(?:log|sign)[_-]?in|sso|auth|authenticate|authorize", re.IGNORECASE)
@@ -453,7 +453,7 @@ def _replay_sequence(
     check_failures: list[Failure]
     try:
         if recorded_response is None:
-            check_outcomes, check_failures = [_dropped_connection_outcome(checked.response)], []
+            check_outcomes, check_failures = [CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.FIXED)], []
         else:
             check_outcomes, check_failures = _evaluate_checks(
                 case=checked.case,
@@ -470,13 +470,15 @@ def _replay_sequence(
     if rejected is None:
         # Any request sent before a dropped one may have crashed the server.
         first_index = 0 if recorded_response is None else checked_index
-        notes = (
+        notes: Iterable[str | None] = (
             _not_served_note(sequence[index], step_outputs[index], base_url=base_url, earlier=step_outputs[:index])
             for index in range(first_index, checked_index + 1)
         )
-        not_served = next((item for item in notes if item is not None), None)
-        if not_served is not None:
-            check_outcomes = _fixed_to_errored(check_outcomes, not_served)
+        if recorded_response is None:
+            notes = chain(notes, map(_unclear_drop_note, sequence, step_outputs))
+        reason = next((item for item in notes if item is not None), None)
+        if reason is not None:
+            check_outcomes = _fixed_to_errored(check_outcomes, reason)
     status = _case_status(check_outcomes)
     sent_responses = []
     curls = [outcome.curl for outcome in step_outcomes]
@@ -650,12 +652,17 @@ def _not_served_note(
     return f"the {status} response may not come from this operation; check the base URL and that the API still has it"
 
 
-def _dropped_connection_outcome(response: Response) -> CheckOutcome:
-    """Whether a response shows that the server stopped dropping the connection."""
-    if response.status_code in _PROXY_ERROR_STATUSES:
-        note = f"the {response.status_code} response does not show whether the failure is fixed"
-        return CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.ERRORED, note=note)
-    return CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.FIXED)
+def _unclear_drop_note(step: CrashStep, output: StepOutput) -> str | None:
+    """Why a response does not show that the server stopped dropping the connection."""
+    schema, response = output.case.operation.schema, output.response
+    if response.status_code == step.response_status:
+        return None
+    status = schema.classify_status(schema.response_status_code(response))
+    # Servers also send these when data the crash needs is missing, and proxies when the server drops the connection.
+    if status.is_server_error or status is StatusClass.NOT_FOUND:
+        label = status_label(response.status_code, schema.status_name_for_code)
+        return f"the {label} response does not show whether the failure is fixed"
+    return None
 
 
 def _evaluate_checks(

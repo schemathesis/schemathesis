@@ -1062,11 +1062,12 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
 @pytest.mark.parametrize(
     ("replayed", "path", "expected"),
     [
-        (_soap_fault("Server"), "/soap", "FIXED"),
+        (_soap_fault("Server"), "/soap", "ERROR"),
+        (_soap_fault("Client"), "/soap", "FIXED"),
         (("Internal error", 500), "/soap", "ERROR"),
-        (_soap_fault("Server"), "/unknown", "ERROR"),
+        (_soap_fault("Client"), "/unknown", "ERROR"),
     ],
-    ids=["fault", "no-envelope", "unknown-path"],
+    ids=["server-fault", "rejection", "no-envelope", "unknown-path"],
 )
 def test_soap_replay_of_a_dropped_connection(cli, ctx, tmp_path, replayed, path, expected):
     server = ctx.soap.serve(orders.orders_with_response(lambda: (_drop_connection(), 200)))
@@ -1419,7 +1420,8 @@ def test_response_cut_short_is_replayed_by_its_case_id(cli, app_runner, ctx, com
         ([_drop_connection], "FAILED"),
         ([lambda: "{}", _drop_connection], "FLAKY"),
         ([lambda: "{}"], "FIXED"),
-        ([lambda: ("{}", 500)], "FIXED"),
+        ([lambda: ("{}", 400)], "FIXED"),
+        ([lambda: ("{}", 500)], "ERROR"),
         ([lambda: ("Bad Gateway", 502)], "ERROR"),
         ([lambda: ("Unauthorized", 401)], "ERROR"),
         ([lambda: redirect("/login")], "ERROR"),
@@ -1429,6 +1431,7 @@ def test_response_cut_short_is_replayed_by_its_case_id(cli, app_runner, ctx, com
         "dropped",
         "intermittent",
         "success",
+        "rejection",
         "server-error",
         "proxy-error",
         "unauthorized",
@@ -1496,12 +1499,30 @@ def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx):
     assert requests == [("POST", "/users"), ("GET", "/users/7"), ("GET", "/users/7")]
 
 
-@pytest.mark.parametrize(("status", "expected"), [(200, "FIXED"), (404, "ERROR")], ids=["accepted", "not-found"])
-def test_replay_of_a_crash_after_a_response(cli, app_runner, ctx, crash_factory, tmp_path, status, expected):
-    # Either request may have crashed the server, so a fix needs a response to both of them.
+@pytest.mark.parametrize(
+    ("job", "users", "expected"),
+    [
+        (200, 200, "FIXED"),
+        (400, 200, "FIXED"),
+        (404, 200, "ERROR"),
+        (500, 200, "ERROR"),
+        (200, 404, "ERROR"),
+        (200, 500, "ERROR"),
+    ],
+    ids=[
+        "both-accepted",
+        "first-rejected",
+        "first-not-found",
+        "first-server-error",
+        "second-not-found",
+        "second-server-error",
+    ],
+)
+def test_replay_of_a_crash_after_a_response(cli, app_runner, ctx, crash_factory, tmp_path, job, users, expected):
+    # Either request may have crashed the server, and the data it crashed on can be missing on a new one.
     app = ctx.openapi.make_flask_app({"/jobs": {"post": {}}, "/users": {"get": {}}})
-    app.add_url_rule("/jobs", "jobs", lambda: ("{}", status), methods=["POST"])
-    app.add_url_rule("/users", "users", lambda: "[]")
+    app.add_url_rule("/jobs", "jobs", lambda: ("{}", job), methods=["POST"])
+    app.add_url_rule("/users", "users", lambda: ("[]", users))
     crash = crash_factory.chain(
         steps=[
             Step(method="POST", path="/jobs", status=200),

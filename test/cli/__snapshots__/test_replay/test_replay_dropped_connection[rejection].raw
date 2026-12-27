@@ -1,0 +1,11 @@
+Exit code: 0
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>/GET_unstable_network_error_bca69355.json
+
+  + FIXED  GET /unstable
+
+Removed 1 crash file (pass --keep to retain).
+
+=============================== 1 fixed in 1.00s ===============================
