@@ -1000,25 +1000,154 @@ def test_rpc_response_with_a_derived_type(respond):
     assert "Other" in message
 
 
-ITEM = "<item><queue>1</queue><other/></item>"
+ENCODED_TYPES = f"""{tickets.ENCODED_TYPES}{tickets.array_type("Matrix", "xs:int[,]")}
+  <xs:complexType name="Urgent"><xs:complexContent><xs:extension base="tns:Ticket"><xs:sequence>
+    <xs:element name="due" type="xs:date"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>
+  <xs:complexType name="Report"><xs:sequence><xs:element name="ticket" type="tns:Ticket" minOccurs="0"/>
+    <xs:element name="size" type="enc:int" xmlns:enc="{tickets.ENCODING}"/><xs:element name="any" type="xs:anyType"/>
+    <xs:element name="level" type="xs:int" default="1"/><xs:element name="matrix" type="tns:Matrix"/>
+  </xs:sequence></xs:complexType>"""
+ENCODED_PREFIXES = (
+    f'xmlns:t="urn:tickets" xmlns:xsd="{tickets.XSD}" xmlns:xsi="{tickets.XSI}" xmlns:enc="{tickets.ENCODING}"'
+)
+
+
+TICKETS = '<xs:element name="tickets" type="tns:Tickets"/>'
+TOTAL = '<xs:element name="total" type="xs:int"/>'
+REPORT = '<xs:element name="report" type="tns:Report"/>'
+
+
+def encoded_operation(output, old="", new=""):
+    document = tickets.tickets_wsdl(operations={"Get": ("", output)}, types=ENCODED_TYPES, style="rpc", use="encoded")
+    assert old in document
+    return schemathesis.soap.from_file(document.replace(old, new))["Tickets"]["Get"]
+
+
+def encoded_answer(content, rest=""):
+    return envelope(f"<t:GetResponse {ENCODED_PREFIXES}>{content}</t:GetResponse>{rest}")
 
 
 @pytest.mark.parametrize(
-    "content",
+    ("output", "content"),
     [
-        f"<return>{ITEM}</return></t:OpenTicketsResponse>",
-        '<tickets href="#1"/></t:OpenTicketsResponse><multiRef id="1"><item href="#2"/></multiRef><multiRef id="2"/>',
-        "</t:OpenTicketsResponse>",
+        (TICKETS, "<return><item><queue>1</queue></item></return>"),
+        (
+            TICKETS,
+            "<tickets><a><queue> 1 </queue><ticket>T-00000000000a</ticket></a><b><other/><queue>2</queue></b></tickets>",
+        ),
+        (TICKETS, '<tickets xsi:type="enc:Array" enc:arrayType="t:Ticket[1]" enc:offset="[2]"><item/></tickets>'),
+        (TICKETS, '<tickets xsi:type="t:Tickets"><item xsi:nil="1"/><item xsi:nil="true"/></tickets>'),
+        (TICKETS, '<tickets xsi:type="xsd:" enc:arrayType=":[1]"><item xsi:type="xsd:"/></tickets>'),
+        # A type the WSDL does not declare or one of another kind says nothing about the declared one.
+        (TICKETS, '<tickets xsi:type="t:Map"><item><queue>a</queue></item></tickets>'),
+        (TICKETS, '<tickets><item xsi:type="enc:Array"><queue>a</queue></item></tickets>'),
+        (TICKETS, '<tickets xsi:type="t:Ticket"><item><queue>a</queue></item></tickets>'),
+        (TICKETS, '<tickets href="#1"/>'),
+        (TICKETS, '<tickets><item><queue href="#1"/></item></tickets>'),
+        (TICKETS, ""),
+        (TOTAL, '<return xsi:type="enc:string" id="a">5</return>'),
+        (TOTAL + TICKETS, "<return>a</return>"),
+        (REPORT, '<report><size xsi:type="xsd:int">5</size><any>a<b/></any><level/><matrix><i>a</i></matrix></report>'),
+        (REPORT, '<report><size>5</size><any xsi:type="t:Ticket"><queue>a</queue></any></report>'),
     ],
-    ids=["other-names", "references", "empty"],
+    ids=[
+        "return-value-with-another-name",
+        "items-with-any-names",
+        "array-attributes",
+        "nil",
+        "broken-type-names",
+        "undeclared-array-type",
+        "undeclared-item-type",
+        "struct-type-of-an-array",
+        "reference",
+        "nested-reference",
+        "no-return-value",
+        "simple-type-of-the-encoding",
+        "unknown-accessor",
+        "other-types",
+        "any-type",
+    ],
 )
-def test_encoded_response_is_not_checked_against_its_type(respond, content):
-    document = tickets.tickets_wsdl(
-        operations=tickets.ENCODED_OPERATIONS, types=tickets.ENCODED_TYPES, style="rpc", use="encoded"
-    )
-    operation = schemathesis.soap.from_file(document)["Tickets"]["OpenTickets"]
-    response = respond(envelope(f'<t:OpenTicketsResponse xmlns:t="urn:tickets">{content}'))
-    operation.Case(body={}).validate_response(response)
+def test_encoded_response_that_can_be_valid(respond, output, content):
+    assert violations(encoded_operation(output), respond(encoded_answer(content))) == []
+
+
+WRONG_TOTAL = "<total>five</total>"
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "content"),
+    [
+        ("", "", encoded_answer('<total href="#1"/>', f'<multiRef id="1">{WRONG_TOTAL}</multiRef>')),
+        ("", "", encoded_answer(WRONG_TOTAL, "<multiRef/>")),
+        ("", "", envelope("")),
+        ('style="rpc"', 'style="document"', encoded_answer(WRONG_TOTAL)),
+        ("http://schemas.xmlsoap.org/wsdl/soap/", "http://schemas.xmlsoap.org/wsdl/soap12/", None),
+    ],
+    ids=["references", "other-values", "empty", "document-style", "soap-1.2"],
+)
+def test_encoded_response_that_cannot_be_read(respond, old, new, content):
+    if content is None:
+        content = encoded_answer(WRONG_TOTAL).replace(
+            orders.ENVELOPES["1.1"].encode(), orders.ENVELOPES["1.2"].encode()
+        )
+    assert violations(encoded_operation(TOTAL, old, new), respond(content)) == []
+
+
+@pytest.mark.parametrize(
+    ("output", "content", "expected"),
+    [
+        (TOTAL, "<return>five</return>", ["- /return: invalid literal for int"]),
+        (TOTAL, "<total/>", ["- /total: invalid literal for int"]),
+        (
+            TOTAL,
+            "<total><item>1</item></total>",
+            ["- /total: The element has other elements inside, its type allows only text"],
+        ),
+        (TOTAL + TICKETS, "<tickets/><total>five</total>", ["- /total: invalid literal for int"]),
+        (
+            TICKETS,
+            "<tickets>none</tickets>",
+            ["- /tickets: The element has the text `none`, its type allows only elements"],
+        ),
+        (
+            TICKETS,
+            '<tickets xsi:type="enc:Array"><item>a</item><item xsi:type="t:Ticket"><queue/></item></tickets>',
+            [
+                "- /tickets/item[1]: The element has the text `a`, its type allows only elements",
+                "- /tickets/item[2]/queue: invalid literal for int",
+            ],
+        ),
+        (
+            TICKETS,
+            '<tickets><item xsi:type="t:Urgent"><queue>a</queue><due>soon</due></item></tickets>',
+            [
+                "- /tickets/item[1]/queue: invalid literal for int",
+                "- /tickets/item[1]/due: Invalid datetime string 'soon'",
+            ],
+        ),
+        (
+            REPORT,
+            "<report><size>big</size><ticket><queue>1</queue><queue>a</queue></ticket></report>",
+            ["- /report/size: invalid literal for int", "- /report/ticket/queue: invalid literal for int"],
+        ),
+    ],
+    ids=[
+        "text",
+        "empty",
+        "elements-in-a-simple-type",
+        "several-return-values",
+        "text-in-an-array",
+        "array-items",
+        "derived-type",
+        "members",
+    ],
+)
+def test_encoded_response_that_breaks_its_types(respond, output, content, expected):
+    (message,) = violations(encoded_operation(output), respond(encoded_answer(content)))
+    header, *lines = message.splitlines()
+    assert header == "The response does not match its type in the WSDL:"
+    assert [line[: len(start)] for line, start in zip(lines[1:], expected, strict=True)] == expected, message
 
 
 def test_rpc_response_with_a_part_declared_with_element(respond):

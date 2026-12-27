@@ -153,7 +153,7 @@ def _write(
     if type_.name == ANY_TYPE:
         return f"{opening}/>"
     if is_encoded and is_encoded_array(type_):
-        return _write_array(name, namespace, type_, value, opening)
+        return _write_array(name, namespace, type_, value, opening, is_strict)
     type_name = _type_name(type_) if is_encoded else ""
     if not isinstance(type_, XsdComplexType):
         return f"{opening}{type_name}>{_text(type_, value, is_strict)}</{name}>"
@@ -172,19 +172,23 @@ def _type_name(type_: XsdType) -> str:
     return f' xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" xmlns:type="{namespace}" xsi:type="type:{local_name(name)}"'
 
 
-def _write_array(name: str, namespace: str, type_: XsdComplexType, value: object, opening: str) -> str:
+def _write_array(name: str, namespace: str, type_: XsdComplexType, value: object, opening: str, is_strict: bool) -> str:
     """XML of an array in the SOAP encoding."""
-    if not isinstance(value, list):
+    if is_strict and not isinstance(value, list):
         raise InvalidValue(f"`{name}` takes a list, not {value!r}")
     items = array_item_type(type_)
     items_name = items.name or ""
     prefix, declaration = "", ""
     if namespace_of(items_name):
         prefix, declaration = "item:", f' xmlns:item="{escape_xml_attribute(namespace_of(items_name))}"'
-    content = "".join(_write("item", "", items, item, namespace, is_strict=True, is_encoded=True) for item in value)
+    if isinstance(value, list):
+        content = "".join(_write("item", "", items, item, namespace, is_strict, is_encoded=True) for item in value)
+    else:
+        content = _text(None, value, is_strict)
+    size = len(value) if isinstance(value, (list, Mapping)) else 0
     return (
         f'{opening} xmlns:xsi="{XML_SCHEMA_INSTANCE_NAMESPACE}" xmlns:enc="{ENCODING_NAMESPACE}" xsi:type="enc:Array"'
-        f'{declaration} enc:arrayType="{prefix}{local_name(items_name)}[{len(value)}]">{content}</{name}>'
+        f'{declaration} enc:arrayType="{prefix}{local_name(items_name)}[{size}]">{content}</{name}>'
     )
 
 

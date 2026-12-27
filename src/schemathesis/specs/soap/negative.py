@@ -57,6 +57,15 @@ def invalid_bodies(
     return values.map(lambda generated: generated.map_value(_as_object))
 
 
+def allow_values_written_as_text(schema: JsonSchemaObject) -> JsonSchemaObject:
+    """The schema with text parts that take every value XML has text for."""
+
+    def widen(node: JsonSchemaObject) -> JsonSchemaObject:
+        return {"type": ["string", "number", "boolean", "null", "array"]} if node == {"type": "string"} else node
+
+    return transform(deepclone(schema), widen)
+
+
 def _as_object(value: JsonValue) -> JsonValue:
     # Hooks and links work with bodies that are objects.
     return value if isinstance(value, dict) else {TEXT_KEY: value}

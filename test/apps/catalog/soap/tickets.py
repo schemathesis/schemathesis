@@ -157,13 +157,21 @@ def tickets(session_token: str | None = None) -> SoapApp:
 def _answer(operation: str, content: str | None, fault: str) -> Response:
     """Response of an operation with `content`, or a fault if there is none."""
     if content is None:
-        body = f"<soap:Fault><faultcode>soap:{fault}</faultcode><faultstring>No {operation}</faultstring></soap:Fault>"
-    else:
-        body = f'<{operation}Response xmlns="urn:tickets">{content}</{operation}Response>'
+        return _fault(fault, f"No {operation}")
+    return _envelope(f'<{operation}Response xmlns="urn:tickets">{content}</{operation}Response>', 200)
+
+
+def _fault(code: str, reason: str) -> Response:
+    return _envelope(
+        f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>{reason}</faultstring></soap:Fault>", 500
+    )
+
+
+def _envelope(body: str, status: int) -> Response:
     return Response(
         f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{body}</soap:Body></soap:Envelope>',
         content_type="text/xml",
-        status=200 if content is not None else 500,
+        status=status,
     )
 
 
@@ -287,15 +295,22 @@ class EncodedReader:
         if type_ == (ENCODING, "Array"):
             items, size = self.arrays[element]
             assert size == len(element)
+            assert not (element.text or "").strip()
             assert {self.types.get(child, items) for child in element} <= {items, type_}
             return [self.read(child) for child in element]
         text = element.text or ""
+        is_text = type_ in ((XSD, "string"), ("urn:tickets", "Code"))
+        if is_text or type_ in ((XSD, "int"), (XSD, "boolean")):
+            assert not len(element)
         if type_ == (XSD, "int"):
+            assert -(2**31) <= int(text) < 2**31
             return int(text)
         if type_ == (XSD, "boolean"):
             return {"true": True, "false": False}[text]
-        if type_ in ((XSD, "string"), ("urn:tickets", "Code")):
+        if is_text:
+            assert type_ == (XSD, "string") or re.fullmatch(r"[TR]-[0-9a-f]{12}", text)
             return text
+        assert not text.strip()
         return {child.tag: self.read(child) for child in element}
 
 
@@ -308,7 +323,10 @@ def decode(content: bytes) -> tuple[str, dict[str, object]]:
 
 
 def encoded_tickets(*, fails: bool = False) -> SoapApp:
-    """Rpc/encoded service that opens three tickets at once; if it `fails`, it does for the last one when closing it."""
+    """Rpc/encoded service that opens three tickets at once; if it `fails`, it does for the last one when closing it.
+
+    It answers values it cannot read with a fault about the encoding.
+    """
     app = Flask("encoded-tickets")
     received = app.config["received"] = []
     last: set[tuple[object, object]] = set()
@@ -318,7 +336,10 @@ def encoded_tickets(*, fails: bool = False) -> SoapApp:
         if request.method == "GET":
             document = tickets_wsdl(request.base_url, ENCODED_OPERATIONS, ENCODED_TYPES, style="rpc", use="encoded")
             return Response(document, content_type="text/xml")
-        operation, arguments = decode(request.get_data())
+        try:
+            operation, arguments = decode(request.get_data())
+        except (AssertionError, KeyError, ValueError):
+            return _fault("Server", "SOAP-ERROR: Encoding: Violation of encoding rules")
         received.append(arguments)
         if operation == "CloseTicket":
             if fails and (arguments["ticket"], arguments["queue"]) in last:
