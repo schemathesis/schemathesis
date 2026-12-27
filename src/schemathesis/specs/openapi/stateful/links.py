@@ -17,10 +17,10 @@ from schemathesis.core.errors import (
 from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.output import escape_surrogates
 from schemathesis.core.parameters import (
+    CONTAINER_TO_LOCATION,
     NAMED_PARAMETER_LOCATIONS,
     ContainerName,
     ParameterLocation,
-    plain_body_value,
 )
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.validation import contains_lone_surrogate
@@ -275,15 +275,10 @@ class OpenApiLink:
             container = extracted.setdefault(parameter.container_name, {})
             value: Result[Any, Exception]
             try:
-                value = Ok(
-                    eval_fn(
-                        parameter.expression, output, keep_path_encoding=parameter.container_name == "path_parameters"
-                    )
-                )
+                location = CONTAINER_TO_LOCATION[parameter.container_name]
+                value = Ok(eval_fn(parameter.expression, output, location=location))
             except Exception as exc:
                 value = Err(exc)
-            if parameter.container_name == "body" and isinstance(value, Ok):
-                value = Ok(plain_body_value(value.ok()))
             container[parameter.name] = ExtractedParam(
                 definition=parameter.expression, value=value, is_required=parameter.is_required
             )
@@ -294,10 +289,11 @@ class OpenApiLink:
             value: Result[Any, Exception]
             try:
                 if self.is_inferred:
-                    body = expressions.evaluate_wildcard(self.body, output)
+                    value = Ok(expressions.evaluate_wildcard(self.body, output, location=ParameterLocation.BODY))
                 else:
-                    body = expressions.evaluate(self.body, output, evaluate_nested=True)
-                value = Ok(plain_body_value(body))
+                    value = Ok(
+                        expressions.evaluate(self.body, output, evaluate_nested=True, location=ParameterLocation.BODY)
+                    )
             except Exception as exc:
                 value = Err(exc)
             return ExtractedParam(definition=self.body, value=value, is_required=True)

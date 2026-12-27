@@ -7,10 +7,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.deserialization import DeserializationContext, deserialize_response
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import (
     UNRESOLVABLE,
     Unresolvable,
@@ -33,23 +35,27 @@ class MultiMatch:
     values: list[Any]
 
 
-def evaluate(expr: Any, output: StepOutput, evaluate_nested: bool = False, *, keep_path_encoding: bool = False) -> Any:
-    """Evaluate `expr` against `output`.
-
-    `keep_path_encoding` leaves `$request.path` values percent-encoded, as another path parameter takes them.
-    """
+def evaluate(
+    expr: Any, output: StepOutput, evaluate_nested: bool = False, *, location: ParameterLocation | None = None
+) -> Any:
+    """Evaluate `expr` against `output` for a value sent in `location`."""
     if isinstance(expr, (dict, list)) and evaluate_nested:
-        return _evaluate_nested(expr, output, _evaluate_nested_value)
+        return _evaluate_nested(expr, output, partial(evaluate, evaluate_nested=True, location=location))
     if not isinstance(expr, str):
         # Can be a non-string constant
         return expr
+    parsed = parser.parse(expr)
+    if location == ParameterLocation.BODY and len(parsed) == 1 and isinstance(parsed[0], nodes.NonBodyRequest):
+        return whole_float_as_integer(parsed[0].evaluate_for_body(output))
+    # Another path parameter takes `$request.path` values percent-encoded, as cases store them.
+    keep_path_encoding = location == ParameterLocation.PATH
     parts = [
         whole_float_as_integer(
             node.evaluate(output, keep_path_encoding=keep_path_encoding)
             if isinstance(node, nodes.NonBodyRequest)
             else node.evaluate(output)
         )
-        for node in parser.parse(expr)
+        for node in parsed
     ]
     if len(parts) == 1:
         return parts[0]  # keep the return type the same as the internal value type
@@ -58,15 +64,15 @@ def evaluate(expr: Any, output: StepOutput, evaluate_nested: bool = False, *, ke
     return "".join(str(part) for part in parts if part is not None)
 
 
-def evaluate_wildcard(expr: Any, output: StepOutput, *, keep_path_encoding: bool = False) -> Any:
+def evaluate_wildcard(expr: Any, output: StepOutput, *, location: ParameterLocation | None = None) -> Any:
     """Evaluate `expr` with `*` pointer segments as wildcards: one value, a `MultiMatch`, or `UNRESOLVABLE` if none.
 
     Handles only single-node `$response.body#/.../*/...` expressions; request bodies are evaluated per value.
     """
     if isinstance(expr, (dict, list)):
-        return _evaluate_nested(expr, output, evaluate_wildcard)
+        return _evaluate_nested(expr, output, partial(evaluate_wildcard, location=location))
     if not isinstance(expr, str) or "/*" not in expr:
-        return evaluate(expr, output, keep_path_encoding=keep_path_encoding)
+        return evaluate(expr, output, location=location)
     [node] = parser.parse(expr)
     assert isinstance(node, BodyResponse) and node.pointer is not None
     response = output.response
@@ -127,10 +133,6 @@ def body_pointers(expressions: object) -> list[str]:
                 node.pointer[1:] for node in parsed if isinstance(node, nodes.BodyResponse) and node.pointer
             )
     return pointers
-
-
-def _evaluate_nested_value(expr: Any, output: StepOutput) -> Any:
-    return evaluate(expr, output, evaluate_nested=True)
 
 
 def _evaluate_nested(

@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 import schemathesis
 from schemathesis.config import OperationConfig, SchemathesisConfig
+from schemathesis.core import NOT_SET
 from schemathesis.core.errors import NoLinksFound
 from schemathesis.core.failures import FailureGroup
 from schemathesis.core.parameters import ParameterLocation
@@ -1763,6 +1764,70 @@ def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferre
         },
         {"folder": {"id": path_id}},
     )
+
+
+@pytest.mark.parametrize("is_inferred", [False, True], ids=["declared", "inferred"])
+@pytest.mark.parametrize(
+    ("location", "style", "item_type", "array"),
+    [
+        ("path", {}, "string", ["b,c", "d e"]),
+        ("path", {}, "integer", [1, 20]),
+        ("path", {"style": "label"}, "string", ["b,c", "d e"]),
+        ("path", {"style": "label", "explode": True}, "string", ["b,c", "d e"]),
+        ("path", {"style": "matrix"}, "string", ["b,c", "d e"]),
+        ("path", {"style": "matrix", "explode": True}, "string", ["b,c", "d e"]),
+        ("query", {"explode": False}, "string", ["b,c", "d e"]),
+        ("query", {"explode": False}, "integer", [1, 20]),
+        ("query", {"explode": True}, "integer", [1, 20]),
+        ("query", {"explode": True, "allowReserved": True}, "string", ["b,c", "d/e"]),
+        ("query", {"style": "pipeDelimited", "explode": False}, "string", ["b|c", "d e"]),
+        ("query", {"style": "spaceDelimited", "explode": False}, "string", ["b,c", "d"]),
+        ("header", {}, "string", ["b", "d e"]),
+        ("header", {}, "integer", [1, 20]),
+    ],
+)
+def test_link_sends_array_parameter_as_array_in_body(
+    ctx, response_factory, location, style, item_type, array, is_inferred
+):
+    expression = f"$request.{location}.ids"
+    body = {"ids": expression, "nested": [{"ids": expression}]}
+    link = {
+        "operationId": "createOrder",
+        "parameters": {"body.direct": expression},
+        "requestBody": body,
+        "x-schemathesis": {"is_inferred": is_inferred},
+    }
+    ids = {"type": "array", "items": {"type": item_type}, "enum": [array]}
+    path = "/users/{ids}" if location == "path" else "/users"
+    schema = ctx.openapi.load_schema(
+        {
+            path: {
+                "get": {
+                    "parameters": [{"name": "ids", "in": location, "required": True, "schema": ids, **style}],
+                    "responses": {"200": {"description": "OK", "links": {"CreateOrder": link}}},
+                }
+            },
+            "/orders": {
+                "post": {"operationId": "createOrder", "requestBody": ctx.openapi.request_body({"type": "object"})}
+            },
+        }
+    )
+    source = schema[path]["GET"]
+    [transition] = collect_transitions([source, schema["/orders"]["POST"]]).operations[source.label].outgoing
+    response = Response.from_requests(response_factory.requests(content=b"{}", status_code=200), True)
+
+    @run_given(case=source.as_strategy(), max_examples=1)
+    def test(case):
+        output = StepOutput(response=response, case=case)
+        extracted = transition.extract(output)
+        replayed = schema.resolve_link_value(ParameterLocation.BODY, body, output, NOT_SET)
+
+        expected = {"ids": array, "nested": [{"ids": array}]}
+        assert (
+            extracted.parameters["body"]["direct"].value.ok(),
+            extracted.request_body.value.ok(),
+            replayed,
+        ) == (array, expected, expected)
 
 
 def test_test_case_runs_in_process(ctx):

@@ -115,6 +115,7 @@
 
 #### Links and stateful testing
 
+- Array parameters sent as text, like `a,b`, by links that put them in request bodies.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Missing or wrong inferred links for operations that declare several successful responses with bodies.
 - Path values from links with `%XX` sent decoded, e.g. `a%41` as `aA`.

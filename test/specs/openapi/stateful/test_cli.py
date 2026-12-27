@@ -1649,7 +1649,10 @@ def test_link_reuses_array_parameter(ctx, cli, target, location, command):
                     "operationId": "createOrder",
                     "parameters": [ids({"type": "string"})],
                     "requestBody": ctx.openapi.request_body(
-                        {"type": ["object", "string"], "properties": {"ids": {"type": "string"}}}
+                        {
+                            "type": ["object", "array"],
+                            "properties": {"ids": {"type": "array", "maxItems": 2, "items": {"type": "string"}}},
+                        }
                     ),
                 }
             },
@@ -1661,11 +1664,13 @@ def test_link_reuses_array_parameter(ctx, cli, target, location, command):
 
     def orders(ids=None):
         body = request.get_json(silent=True)
-        sent = {
-            "parameter": ids or request.args.get("ids"),
-            "whole-body": body,
-        }.get(target, body.get("ids") if isinstance(body, dict) else None)
-        is_linked = isinstance(sent, str) and set(sent.split(",")) <= {"linked-1", "linked-2"}
+        if target == "parameter":
+            sent = (ids or request.args["ids"]).split(",")
+        elif target == "whole-body":
+            sent = body
+        else:
+            sent = body.get("ids") if isinstance(body, dict) else None
+        is_linked = isinstance(sent, list) and bool(sent) and {"linked-1", "linked-2"}.issuperset(map(str, sent))
         return jsonify({}), 500 if is_linked else 200
 
     route = "/<ids>" if location == "path" else ""
