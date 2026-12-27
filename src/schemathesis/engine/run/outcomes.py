@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from schemathesis.core.transport import CallOutcome, StatusClass
+from schemathesis.core import NotSet
+from schemathesis.core.transport import CallOutcome, Response, StatusClass
 from schemathesis.engine import events
 from schemathesis.engine.summary import ValidRate
 from schemathesis.generation.meta import REQUEST_SHAPE_PROBES, coverage_scenario
@@ -35,6 +37,84 @@ class OperationRequests:
     def total(self, phases: tuple[PhaseName, ...]) -> int:
         """Requests the given phases sent across all operations."""
         return sum(per_phase.get(phase, 0) for per_phase in self.counts.values() for phase in phases)
+
+
+@dataclass(slots=True)
+class OperationResponses:
+    """What the API did with requests to one operation over the whole run."""
+
+    served: bool = False
+    # Whether valid requests with values taken from links addressed existing and missing resources
+    linked_found: bool = False
+    linked_not_found: bool = False
+    # Status codes of valid requests refused over the state of a resource
+    conflicts: Counter[int] = field(default_factory=Counter)
+    # The first response with each of those status codes
+    conflict_examples: dict[int, Response] = field(default_factory=dict)
+    conflicts_with_body: bool = False
+    # Other responses to valid requests
+    other: Counter[StatusClass] = field(default_factory=Counter)
+
+    def record(self, status: int, status_class: StatusClass, call_outcome: CallOutcome, *, is_positive: bool) -> None:
+        if call_outcome is CallOutcome.ACCEPTED:
+            self.served = True
+        elif not is_positive:
+            return
+        elif call_outcome is CallOutcome.CONFLICT:
+            self.conflicts[status] += 1
+        elif call_outcome is CallOutcome.UNREACHABLE:
+            self.other[StatusClass.NOT_FOUND] += 1
+        elif call_outcome is CallOutcome.REJECTED:
+            self.other[StatusClass.CLIENT_ERROR] += 1
+        elif status_class.is_auth_failure:
+            self.other[StatusClass.UNAUTHENTICATED] += 1
+        else:
+            self.other[status_class] += 1
+
+    @property
+    def is_blocked_by_conflicts(self) -> bool:
+        """Whether no request succeeded and conflicts are the most common response to valid ones."""
+        return not self.served and self.conflicts.total() > max(self.other.values(), default=0)
+
+
+def record_operation_responses(
+    recorder: RecordedScenario,
+    classify_status: Callable[[int], StatusClass],
+    responses: defaultdict[str, OperationResponses],
+) -> None:
+    """Add the responses of a scenario to `responses`, by operation label."""
+    for case_id, interaction in recorder.interactions.items():
+        case = recorder.cases[case_id]
+        # Requests with an undeclared method reach another operation or none.
+        if (
+            interaction.response is None
+            or interaction.status_code is None
+            or interaction.call_outcome is None
+            or _is_request_shape_probe(case)
+        ):
+            continue
+        operation = responses[case.value.operation.label]
+        operation.record(
+            interaction.status_code,
+            classify_status(interaction.status_code),
+            interaction.call_outcome,
+            is_positive=is_positive(case),
+        )
+        if not is_positive(case):
+            continue
+        if interaction.call_outcome is CallOutcome.CONFLICT:
+            operation.conflict_examples.setdefault(interaction.status_code, interaction.response)
+            if not isinstance(case.value.body, NotSet):
+                operation.conflicts_with_body = True
+        if case.is_transition_applied:
+            if interaction.call_outcome is CallOutcome.UNREACHABLE:
+                operation.linked_not_found = True
+            else:
+                operation.linked_found = True
+    for cached in recorder.cached_outcomes:
+        responses[recorder.label].record(
+            cached.status_code, classify_status(cached.status_code), cached.call_outcome, is_positive=cached.is_positive
+        )
 
 
 def is_positive(case: CaseNode) -> bool:

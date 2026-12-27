@@ -7,6 +7,7 @@
 - Testing SOAP 1.1 and 1.2 services described by WSDL 1.1, with the `soap` extra or Docker images.
 - `use_after_free`, `ensure_resource_availability` and `object_level_authorization` checks in `st fuzz`.
 - Names of affected operations for each entry in the JSON report's `errors`.
+- `state_conflict` warning for operations that never succeed and mostly return conflicts, like `409`.
 - `ctx.fail_run` for extensions to fail a run, with reasons in the JSON report's `exit_reasons`. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - Replaying requests that make the server drop the connection, with `st replay`.
 
@@ -231,6 +232,7 @@
 - Coverage phase staying on a refused user when the WFC auth document lists several.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
+- `Missing test data` warning blaming operations that create data when linked requests get no `404`.
 - `st replay` deleting crash files after a `404` from a wrong base URL or another service.
 - Repeated logins and unrecovered `401` responses after an auth token expires during a run.
 - `--warnings=on` and project or operation `warnings` ignored when a broader setting limits or disables warnings.

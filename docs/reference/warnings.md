@@ -25,6 +25,7 @@ Warnings appear in your CLI output and don't stop test execution but indicate ar
 | `timeout_units` | `request-timeout` or `max_response_time` is 1000 seconds or more | Give the value in seconds |
 | `unsupported_field` | A gRPC or SOAP request message has a field Schemathesis does not generate | Fill the field with a `map_body` hook |
 | `not_served` | Every request to an operation got a response saying the server does not serve it | Point `--url` at the server that serves it, or exclude it |
+| `state_conflict` | An operation never succeeded and mostly returned conflicts, like `409` | Bring the resource to the state the operation needs, or send unique values |
 | `low_valid_rate` (opt-in) | An operation accepted only a small share of the requests sent to it | Provide real identifiers, or align the schema with the constraints the API enforces |
 
 ## Available Warnings
@@ -268,6 +269,33 @@ Not served: 1 operation returned only statuses saying the server does not serve 
 
 **Trigger**: Every request to an operation returned gRPC `UNIMPLEMENTED`. A descriptor set often lists services that another server or port serves. Such responses never fail `not_a_server_error`, so the run passes without testing the operation.
 
+### `state_conflict`
+
+```
+State conflict: 1 operation never returned a successful response
+
+  - GET /reports/{report_id}/file (only 409 Conflict)
+    {"detail":"Report is still being generated"}
+
+💡 The requests were well-formed, but the resource state did not allow them. Use a resource that is ready via `parameters` in your config file, or run the operation it depends on first
+```
+
+**Trigger**: No request to an operation succeeded, and conflicts were the most common response to valid requests. A conflict is HTTP `409` or gRPC `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED` and `OUT_OF_RANGE`. If your API reports conflicts with another status, tell Schemathesis with a [`classify_call_outcome`](hooks.md#request-lifecycle-hooks) hook.
+
+The line under the operation is one of the responses, which usually says what blocks it:
+
+- **The resource is not ready, or needs another operation first** - prepare one before the run and set its ID through `parameters` in an `[[operations]]` section:
+
+    ```toml
+    [[operations]]
+    include-name = "GET /reports/{report_id}/file"
+    parameters = { "path.report_id" = 42 }
+    ```
+
+    For gRPC, set it in a [`map_body`](../guides/extending.md) hook.
+
+- **A value must be unique** - give the field a fresh value in a [`before_call`](../guides/extending.md#advanced-request-modification) hook.
+
 ### `low_valid_rate`
 
 ```
@@ -280,7 +308,7 @@ Low valid-input rate: 1 operation accepted few of the requests sent to it, leavi
 
 **Trigger**: An operation received at least 10 positive requests in a phase, accepted at least one of them, and accepted fewer than 20%. The rate is reported per phase, since an operation can be reachable from a schema example and not from generated data. Below 10 requests the share accepted is noise rather than a rate, so nothing is reported.
 
-An operation where almost every request is turned away has exercised the request parser and little behind it, and nothing else in the output says so - the run still reports the same case count and passes. The two adjacent warnings cover the extreme: [`missing_test_data`](#missing_test_data) and [`validation_mismatch`](#validation_mismatch) fire when *every* request was rejected, and this one covers the middle ground they leave silent.
+An operation where almost every request is turned away has exercised the request parser and little behind it, and nothing else in the output says so - the run still reports the same case count and passes. Other warnings cover the extreme: [`missing_test_data`](#missing_test_data), [`validation_mismatch`](#validation_mismatch) and [`state_conflict`](#state_conflict) fire when *every* request was rejected, and this one covers the middle ground they leave silent.
 
 The counts distinguish three causes, which need different fixes:
 
@@ -338,7 +366,7 @@ For more control, use the object format to display warnings while making specifi
 ```toml
 [warnings]
 # Control which warnings to display
-display = ["missing_auth", "missing_test_data", "validation_mismatch"]
+display = ["missing_auth", "missing_test_data", "validation_mismatch", "state_conflict"]
 # Make specific warnings fail the test suite (exit code 1)
 fail-on = ["validation_mismatch"]
 ```

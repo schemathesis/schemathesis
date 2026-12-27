@@ -1284,7 +1284,8 @@
         "dictionary_mismatch",
         "timeout_units",
         "unsupported_field",
-        "not_served"
+        "not_served",
+        "state_conflict"
       ]
     },
     "WarningNameList": {

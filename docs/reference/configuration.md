@@ -265,7 +265,7 @@ Rules:
     ```toml
     [warnings]
     # Control which warnings to display
-    display = ["missing_auth", "missing_test_data", "validation_mismatch"]
+    display = ["missing_auth", "missing_test_data", "validation_mismatch", "state_conflict"]
 
     # Make specific warnings cause test failure (exit code 1)
     fail-on = ["validation_mismatch"]
@@ -305,6 +305,7 @@ Rules:
     - `timeout_units`: `request-timeout` or `max_response_time` is 1000 seconds or more, likely given in milliseconds
     - `unsupported_field`: A gRPC or SOAP request message has a field Schemathesis does not generate
     - `not_served`: Every request to an operation returned a status saying the server does not serve it
+    - `state_conflict`: An operation never succeeded and mostly returned conflicts, like `409`
     - `low_valid_rate`: An operation accepted only a small share of the requests sent to it (opt-in; enable it by name)
 
 !!! info "CLI Only"

@@ -83,6 +83,7 @@ def test_report_shape(ctx, cli, json_path):
             "low_valid_rate": [],
             "rate_limited": [],
             "not_served": [],
+            "state_conflict": [],
             "dictionary_mismatch": [],
         },
         "valid_rates": {

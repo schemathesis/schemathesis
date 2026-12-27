@@ -18,6 +18,7 @@ PhaseStatuses = dict[PhaseName, tuple[Status, PhaseSkipReason | None]]
 
 if TYPE_CHECKING:
     from schemathesis.core.statistic import ApiStatistic
+    from schemathesis.core.transport import Response
     from schemathesis.engine import StopReason, events
     from schemathesis.engine.statistic import Statistic
 
@@ -49,6 +50,20 @@ class ValidRate:
         self.rejected += other.rejected
 
 
+@dataclass(frozen=True, slots=True)
+class StateConflict:
+    """How an operation refused valid requests over the state of a resource."""
+
+    # The most common status first
+    codes: tuple[int, ...]
+    # Whether every valid request got one of `codes`
+    is_only: bool
+    # A response with the most common status
+    example: Response | None
+    # Whether any of the refused requests had a body
+    has_body: bool
+
+
 @dataclass(slots=True)
 class WarningData:
     missing_auth: dict[int, set[str]] = field(default_factory=dict)
@@ -71,12 +86,16 @@ class WarningData:
     rate_limited: set[str] = field(default_factory=set)
     # Operations the server responded to only with statuses saying it does not serve them.
     not_served: set[str] = field(default_factory=set)
+    # Operations that never succeeded and refused valid requests mostly over the state of a resource.
+    state_conflict: dict[str, StateConflict] = field(default_factory=dict)
     # Dictionary bindings whose entries mostly fail the bound parameter's schema.
     dictionary_mismatch: set[str] = field(default_factory=set)
     # Acceptance counts for every operation and phase, keyed by label then phase, for reporting.
     valid_rates: dict[str, dict[str, ValidRate]] = field(default_factory=dict)
     # Operations the stateful phase sent a request for.
     stateful_exercised: set[str] = field(default_factory=set)
+    # Operations where values taken from links always addressed existing resources.
+    linked_data_usable: set[str] = field(default_factory=set)
     # Operations some other operation links to; `None` until the run is over and an operation warned.
     linked_operations: set[str] | None = None
     # Operations that appear to produce what each consuming one needs; `None` until an operation warns.
@@ -114,6 +133,7 @@ class WarningData:
             SchemathesisWarning.LOW_VALID_RATE.value: sorted(self.low_valid_rate_reported),
             SchemathesisWarning.RATE_LIMITED.value: sorted(self.rate_limited),
             SchemathesisWarning.NOT_SERVED.value: sorted(self.not_served),
+            SchemathesisWarning.STATE_CONFLICT.value: sorted(self.state_conflict),
             SchemathesisWarning.DICTIONARY_MISMATCH.value: sorted(self.dictionary_mismatch),
         }
 

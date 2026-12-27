@@ -1,0 +1,74 @@
+Exit code: 1
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from /tmp/schema.graphql (in 0.00s)
+
+     Base URL:         http://127.0.0.1/graphql
+     Specification:    GraphQL
+     Operations:       1 selected / 1 total
+
+ ✅  API capabilities:
+
+     Supports NULL byte in headers:                            ✓
+     Accepts backslash and control characters in URL paths:    ✓
+
+ ❌  Fuzzing (in 0.00s)
+
+     ❌ 1 failed
+
+=================================== FAILURES ===================================
+________________________________ Query.getBook _________________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST113 GraphQL server error
+
+    Checked out
+
+[200] OK:
+
+    `{"data": null, "errors": [{"message": "Checked out", "path": ["getBook"], "extensions": {"code": "CONFLICT"}}]}`
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+=================================== WARNINGS ===================================
+
+State conflict: 1 operation never returned a successful response
+
+  - Query.getBook
+    {"data": null, "errors": [{"message": "Checked out", "path": ["getBook"], "extensions": {"code": "CONFLICT"}}]}
+
+💡 The requests were well-formed, but the resource state did not allow them. Use a resource that is ready via a fuzz dictionary, run the operation it depends on first, or send unique values from a `before_call` hook
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 1/1
+  Tested: 1
+
+Test Phases:
+  ⏭  Examples (not supported)
+  ⏭  Coverage (disabled)
+  ❌ Fuzzing
+  ⏭  Stateful (disabled)
+
+Failures:
+  ❌ ST113 GraphQL server error: 1
+
+For more information, run `st explain ST113`.
+
+Warnings:
+  ⚠️ State conflict: 1 operation never returned a successful response
+
+Test cases:
+  N generated, N found N unique failures
+
+Seed: 42
+
+======================== 1 failure, 1 warning in 1.00s =========================

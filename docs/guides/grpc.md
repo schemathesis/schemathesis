@@ -86,7 +86,7 @@ Reproduce with:
 
 `<EMPTY>` marks a response without a body. `st replay LGSYov` reruns the case with Schemathesis.
 
-Schemathesis counts `UNKNOWN`, `INTERNAL`, `DATA_LOSS` and `UNAVAILABLE` as server errors. `UNIMPLEMENTED` means the server does not serve the method, so Schemathesis does not report it as a failure; a method that returns nothing else gets a [`not_served`](../reference/warnings.md#not_served) warning.
+Schemathesis counts `UNKNOWN`, `INTERNAL`, `DATA_LOSS` and `UNAVAILABLE` as server errors. `UNIMPLEMENTED` means the server does not serve the method, so Schemathesis does not report it as a failure; a method that returns nothing else gets a [`not_served`](../reference/warnings.md#not_served) warning. `ALREADY_EXISTS`, `FAILED_PRECONDITION`, `ABORTED` and `OUT_OF_RANGE` mean a conflict with the state of a resource; a method that never succeeds and mostly returns them gets a [`state_conflict`](../reference/warnings.md#state_conflict) warning.
 
 Allow an expected server error by its gRPC status name in `schemathesis.toml`:
 
