@@ -215,6 +215,7 @@ class BaselineSummary:
 class ErrorSummary:
     title: str
     count: int
+    operations: list[str]
 
 
 @dataclass(slots=True)
@@ -393,10 +394,15 @@ def summarize_failures(statistic: Statistic) -> list[FailureSummary]:
 
 
 def summarize_errors(errors: set[events.NonFatalError]) -> list[ErrorSummary]:
-    counts: dict[str, int] = {}
+    groups: dict[str, ErrorSummary] = {}
     for error in errors:
-        counts[error.info.title] = counts.get(error.info.title, 0) + 1
-    return [ErrorSummary(title=title, count=counts[title]) for title in sorted(counts)]
+        group = groups.setdefault(error.info.title, ErrorSummary(title=error.info.title, count=0, operations=[]))
+        group.count += 1
+        if error.related_to_operation and error.label not in group.operations:
+            group.operations.append(error.label)
+    for group in groups.values():
+        group.operations.sort()
+    return sorted(groups.values(), key=lambda group: group.title)
 
 
 def running_time(started_at: float | None, finished: events.EngineFinished | None) -> float | None:

@@ -118,6 +118,25 @@ def test_report_records_failures(ctx, cli, json_path):
     ]
 
 
+@pytest.mark.parametrize("command", [("run", "--phases=fuzzing"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
+def test_report_names_operations_with_errors(ctx, cli, app_runner, json_path, command):
+    broken = {
+        "parameters": [{"$ref": "#/components/parameters/Missing"}],
+        "responses": {"200": {"description": "OK"}},
+    }
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {"post": broken, "get": broken},
+            # An invalid path item is an error that belongs to no operation.
+            "/orders": {"$ref": "#/components/pathItems/Missing"},
+        }
+    )
+    cli.main(command[0], app_runner.openapi_url(app), command[1], f"--report-json-path={json_path}")
+    assert load_report(json_path)["errors"] == [
+        {"title": "Schema Error", "count": 3, "operations": ["GET /users", "POST /users"]}
+    ]
+
+
 def test_valid_rates_count_held_back_oversized_strings_with_other_coverage_cases(ctx, cli, json_path):
     api = ctx.openapi.apps.notes_with_size_limit()
 
@@ -173,7 +192,7 @@ def test_report_for_filters_matching_nothing(ctx, cli, json_path):
     )
 
 
-LOADING_ERRORS = [{"title": "Schema Loading Error", "count": 1}]
+LOADING_ERRORS = [{"title": "Schema Loading Error", "count": 1, "operations": []}]
 
 
 @pytest.fixture
@@ -379,7 +398,7 @@ def after_load_schema(context, schema):
         2,
         2,
         "error",
-        [{"title": "Hook Error", "count": 1}],
+        [{"title": "Hook Error", "count": 1, "operations": []}],
     ), result.stdout
 
 

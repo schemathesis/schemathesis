@@ -6,6 +6,7 @@
 
 - Testing SOAP 1.1 and 1.2 services described by WSDL 1.1, with the `soap` extra or Docker images.
 - `use_after_free`, `ensure_resource_availability` and `object_level_authorization` checks in `st fuzz`.
+- Names of affected operations for each entry in the JSON report's `errors`.
 - `ctx.fail_run` for extensions to fail a run, with reasons in the JSON report's `exit_reasons`. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - Replaying requests that make the server drop the connection, with `st replay`.
 
