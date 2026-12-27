@@ -10,7 +10,7 @@ import xmlschema
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from flask import Flask, Response, request
-from hypothesis import Phase
+from hypothesis import HealthCheck, Phase, given, seed, settings
 from hypothesis.errors import Unsatisfiable
 
 import schemathesis
@@ -806,8 +806,12 @@ def test_rpc_request_without_a_namespace():
     assert [child.tag for child in payload] == ["scale"]
 
 
+def encoded_wsdl(parts, types=tickets.ENCODED_TYPES):
+    return tickets.tickets_wsdl(operations={"Open": (parts, "")}, types=types, style="rpc", use="encoded")
+
+
 def load_encoded(parts, types=tickets.ENCODED_TYPES, old="", new=""):
-    document = tickets.tickets_wsdl(operations={"Open": (parts, "")}, types=types, style="rpc", use="encoded")
+    document = encoded_wsdl(parts, types)
     assert old in document
     return schemathesis.soap.from_file(document.replace(old, new))["Tickets"]["Open"]
 
@@ -1292,6 +1296,96 @@ def test_negative_rpc_requests_break_the_declared_parts():
         assert expected in text, text
 
 
+@pytest.mark.parametrize(
+    "type_",
+    ["xs:int", "xs:string", "tns:Contact", "tns:Labels", "tns:Tickets", "tns:Request", "tns:Animal"],
+    ids=["int", "string", "struct", "array", "array-of-structs", "nested-array", "derived-type"],
+)
+def test_negative_encoded_requests_are_refused_by_a_service_that_reads_them(type_):
+    animals = complex_type("Animal", sequence(NUMBER.replace("/>", ' minOccurs="0"/>'))) + derived_type(
+        "Cat", "tns:Animal", sequence('<xs:element name="labels" type="tns:Labels"/>')
+    )
+    for case in negative_cases(load_encoded(part(type_), tickets.ENCODED_TYPES + animals), 20):
+        assert case.meta.generation.mode.is_negative
+        assert case.meta.phase.data.description.startswith("- /value")
+        with pytest.raises((AssertionError, KeyError, ValueError)):
+            tickets.decode(case.as_transport_kwargs()["data"])
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"queue": "one"}, "- /queue: invalid literal for int() with base 10: 'one'"),
+        (
+            {"request": {"labels": {"other": {"name": "a"}}}},
+            "- /request/labels/other[1]: The element has other elements inside, its type allows only text",
+        ),
+        ({"request": {"labels": 5}}, "- /request/labels: The element has the text `5`, its type allows only elements"),
+        (
+            {"request": {"@xsi:type": "Other", "contact": {"active": "no"}, "related": [{"queue": "a"}]}},
+            None,
+        ),
+        (
+            {"request": {"contact": "a"}},
+            "- /request/contact: The element has the text `a`, its type allows only elements",
+        ),
+        # Written the same way as a valid value.
+        ({"queue": "1", "request": {"labels": [1, True, []], "contact": {"active": 1}}}, None),
+        # The encoding lets a message leave out a value or say that it is null.
+        ({}, None),
+        ({"queue": None, "request": {"labels": [None], "contact": None}}, None),
+        ({"other": 1, "queue": 1, "request": {"other": 1, "contact": {}}}, None),
+        ({"$value": "a"}, None),
+    ],
+    ids=[
+        "text",
+        "elements-in-an-item",
+        "text-in-an-array",
+        "undeclared-type",
+        "text-in-a-struct",
+        "same-xml",
+        "missing",
+        "nil",
+        "undeclared-members",
+        "text-of-the-message",
+    ],
+)
+def test_validity_of_an_encoded_request(body, expected):
+    (case,) = negative_cases(load_encoded(part("xs:int", "queue") + part("tns:Request", "request")), 1)
+    case.body = body
+    assert case.meta.generation.mode.is_negative is (expected is not None)
+    if expected is not None:
+        assert case.meta.phase.data.description == expected
+
+
+def test_valid_encoded_requests_are_not_negative():
+    operation = load_encoded(
+        part("tns:Request", "request") + part("tns:Point", "point"), tickets.ENCODED_TYPES + POINTS
+    )
+    for case, valid in zip(negative_cases(operation, 30), generate_many(operation.as_strategy(), 30), strict=False):
+        case.body = valid.body
+        assert case.meta.generation.mode.is_positive, case.body
+
+
+@pytest.mark.parametrize("type_", ["string", "boolean"])
+@pytest.mark.parametrize("attempt", range(6))
+def test_negative_encoded_requests_take_few_attempts(type_, attempt):
+    # The default limit on discarded examples applies.
+    @seed(attempt)
+    @settings(
+        max_examples=10,
+        database=None,
+        deadline=None,
+        phases=[Phase.generate],
+        suppress_health_check=[HealthCheck.too_slow],
+    )
+    @given(load_encoded(part(f"xs:{type_}")).as_strategy(generation_mode=GenerationMode.NEGATIVE))
+    def test(case):
+        assert case.meta.generation.mode.is_negative
+
+    test()
+
+
 def test_negative_requests_keep_declared_headers_valid():
     document = wsdl_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"')
     operation = schemathesis.soap.from_file(document)["Probe"]["Call"]
@@ -1307,9 +1401,10 @@ def test_negative_requests_keep_declared_headers_valid():
     [
         (wsdl_with("").replace('<wsdl:part name="parameters" element="tns:Request"/>', ""), {}),
         (wsdl_with(request_with(sequence(NUMBER))), {"body": {"x": 1}}),
-        (calculator_wsdl(ADDRESS).replace("literal", "encoded"), {}),
+        (encoded_wsdl(""), {}),
+        (encoded_wsdl(part("xs:anyType")), {}),
     ],
-    ids=["empty-message", "explicit-body", "encoded"],
+    ids=["empty-message", "explicit-body", "encoded-message-without-parts", "encoded-part-of-any-type"],
 )
 def test_nothing_to_negate(mode, document, kwargs):
     config = schemathesis.Config.from_dict({"generation": {"mode": mode}})

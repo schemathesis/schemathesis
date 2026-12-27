@@ -38,12 +38,12 @@ from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, Oper
 from schemathesis.specs.soap.authentication import check_credentials_are_required
 from schemathesis.specs.soap.configuration import fixed_body_values, with_fixed_values
 from schemathesis.specs.soap.content import members_of, read_headers
-from schemathesis.specs.soap.converter import HEADERS_KEY, RequestSchema, request_schema
+from schemathesis.specs.soap.converter import ANY_TYPE, HEADERS_KEY, RequestSchema, request_schema
 from schemathesis.specs.soap.database_errors import DatabaseError, find_database_error
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.faults import Fault, FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
-from schemathesis.specs.soap.negative import invalid_bodies, negative_cases
+from schemathesis.specs.soap.negative import allow_values_written_as_text, invalid_bodies, negative_cases
 from schemathesis.specs.soap.responses import (
     MalformedEnvelope,
     is_sent_before_service,
@@ -507,14 +507,22 @@ class SoapSchema(BaseSchema):
         schema = self._supported_schema(label)
         message = self.operations[label].input
         assert message is not None
-        # Nothing tells whether an encoded message breaks its types.
         is_encoded = message.use == "encoded"
-        if schema.schema is None or is_encoded or not isinstance(body, (NotSet, LinkedValues)):
+        # Only the values of the parts can break an encoded message.
+        is_breakable = not is_encoded or any(
+            part.type is not None and part.type.name != ANY_TYPE for part in message.parts
+        )
+        if schema.schema is None or not is_breakable or not isinstance(body, (NotSet, LinkedValues)):
             return None
         characters = _alphabet(generation)
         key = (label, characters, generation.allow_extra_parameters)
         if key not in self._invalid_values:
-            self._invalid_values[key] = invalid_bodies(schema.schema, label, characters, generation)
+            breakable = allow_values_written_as_text(schema.schema) if is_encoded else schema.schema
+            values = invalid_bodies(breakable, label, characters, generation)
+            if is_encoded:
+                # Many values are valid in the SOAP encoding. A filter draws again before it discards the test case.
+                values = values.filter(lambda generated: self._describe_violations(label, generated.value) is not None)
+            self._invalid_values[key] = values
         bodies = self._invalid_values[key]
         fixed = fixed_body_values(schema, configured_body_values(operation))
         if fixed:

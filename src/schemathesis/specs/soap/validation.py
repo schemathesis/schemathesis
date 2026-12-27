@@ -8,25 +8,37 @@ from itertools import islice
 from typing import TYPE_CHECKING
 
 from xmlschema.exceptions import XMLSchemaException
-from xmlschema.validators import XsdAnyAttribute, XsdAnyElement, XsdComplexType, XsdElement, XsdSimpleType
+from xmlschema.validators import (
+    XsdAnyAttribute,
+    XsdAnyElement,
+    XsdComplexType,
+    XsdElement,
+    XsdGroup,
+    XsdSimpleType,
+    XsdType,
+)
 from xmlschema.validators.helpers import decimal_validator
 
 from schemathesis.core.output import truncate_text
 from schemathesis.soap.checks import SoapSchemaViolation
+from schemathesis.specs.soap.content import members_of, read_content
+from schemathesis.specs.soap.converter import ANY_TYPE
+from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.responses import XSI_TYPE
-from schemathesis.specs.soap.wsdl import local_name
+from schemathesis.specs.soap.wsdl import UnsupportedMessage, local_name
+from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from xml.etree.ElementTree import Element
 
     from xmlschema import XMLSchemaValidationError
-    from xmlschema.validators import XsdType
 
     from schemathesis.specs.soap.faults import Fault
     from schemathesis.specs.soap.responses import SoapMessage
-    from schemathesis.specs.soap.wsdl import Operation
+    from schemathesis.specs.soap.wsdl import Message, Operation
 
+XSI_NIL = f"{{{XML_SCHEMA_INSTANCE_NAMESPACE}}}nil"
 XOP_INCLUDE = "{http://www.w3.org/2004/08/xop/include}Include"
 # Violations shown for one response, and the length of each.
 MAX_VIOLATIONS = 3
@@ -48,9 +60,11 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
                 _validate(label, declared[detail.tag], detail, message.namespaces)
         return
     output = operation.output
-    if output is None or output.use != "literal" or output.has_attachments:
+    if output is None or output.has_attachments or any(part.missing is not None for part in output.parts):
         return
-    if any(part.missing is not None for part in output.parts):
+    if output.use == "encoded":
+        _validate_encoded(label, operation, output, message)
+    if output.use != "literal":
         return
     if operation.style == "rpc":
         wrapper = f"{operation.name}Response"
@@ -73,6 +87,21 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
         _validate(label, element, message.payloads[0], message.namespaces)
 
 
+def _validate_encoded(label: str, operation: Operation, output: Message, message: SoapMessage) -> None:
+    """Raise a failure if a value in an encoded response is not of its type."""
+    # Other elements in the body are values that the response refers to.
+    if (operation.style, operation.soap_version, len(message.payloads)) != ("rpc", "1.1", 1):
+        return
+    (response,) = message.payloads
+    values = {local_name(element.tag): element for element in response}
+    if len(output.parts) == len(response) == 1:
+        # The name of the return value means nothing.
+        values = {output.parts[0].name: response[0]}
+    for part in output.parts:
+        if part.type is not None and part.name in values:
+            _validate(label, part.type, values[part.name], message.namespaces, is_encoded=True)
+
+
 def describe_violations(operation: Operation, message: SoapMessage) -> str | None:
     """How a request breaks the input message of the operation, or `None` if it does not."""
     assert operation.input is not None
@@ -81,12 +110,14 @@ def describe_violations(operation: Operation, message: SoapMessage) -> str | Non
     if operation.style == "rpc":
         accessors = {element.tag: element for payload in message.payloads for element in payload}
         types = {part.name: part.type for part in parts if part.type is not None}
+        is_encoded = operation.input.use == "encoded"
         for name, type_ in types.items():
             if name in accessors:
-                violations.extend(_read_violations(type_, accessors.pop(name), message.namespaces))
-            else:
+                violations.extend(_read_violations(type_, accessors.pop(name), message.namespaces, is_encoded))
+            elif not is_encoded:
                 violations.append((f"/{name}", f"- /{name}: The part is missing"))
-        violations.extend((f"/{name}", f"- /{name}: The message has no such part") for name in accessors)
+        if not is_encoded:
+            violations.extend((f"/{name}", f"- /{name}: The message has no such part") for name in accessors)
     else:
         elements = [part.element for part in parts if part.element is not None]
         for element, payload in zip(elements, message.payloads, strict=False):
@@ -115,8 +146,14 @@ def _names(tags: list[str]) -> str:
     return ", ".join(f"`{tag}`" for tag in tags) or "nothing"
 
 
-def _validate(label: str, declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str]) -> None:
-    violations = _read_violations(declaration, element, namespaces)
+def _validate(
+    label: str,
+    declaration: XsdElement | XsdType,
+    element: Element,
+    namespaces: dict[str, str],
+    is_encoded: bool = False,
+) -> None:
+    violations = _read_violations(declaration, element, namespaces, is_encoded)
     if violations:
         raise SoapSchemaViolation(
             operation=label,
@@ -126,12 +163,13 @@ def _validate(label: str, declaration: XsdElement | XsdType, element: Element, n
 
 
 def _read_violations(
-    declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str]
+    declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str], is_encoded: bool = False
 ) -> list[tuple[str, str]]:
     """Path and description of the first violations."""
     root = f"/{local_name(element.tag)}"
     violations = []
-    for path, reason in islice(_violations(declaration, element, namespaces), MAX_VIOLATIONS):
+    read = _encoded_violations if is_encoded else _violations
+    for path, reason in islice(read(declaration, element, namespaces), MAX_VIOLATIONS):
         path = _PREFIXES.sub("", path or root)
         violations.append((path, truncate_text(f"- {path}: {reason}", MAX_VIOLATION_LENGTH)))
     return violations
@@ -157,6 +195,67 @@ def _violations(
     # The response names a type the WSDL does not have, or one that does not fit.
     except (XMLSchemaException, KeyError, TypeError) as exc:
         yield None, str(exc.args[0]) if exc.args else str(exc)
+
+
+def _encoded_violations(
+    declaration: XsdElement | XsdType, element: Element, namespaces: dict[str, str]
+) -> Iterator[tuple[str | None, str | None]]:
+    """Values that no variation of the SOAP encoding allows.
+
+    A message can leave out values that are null or a default, write them elsewhere and not say which types they have.
+    """
+    assert isinstance(declaration, XsdType)
+    pending = [(f"/{local_name(element.tag)}", declaration, element)]
+    while pending:
+        path, type_, element = pending.pop()
+        if "href" in element.attrib or element.get(XSI_NIL) in ("true", "1") or type_.name == ANY_TYPE:
+            continue
+        simple = type_.content if isinstance(type_, XsdComplexType) else type_
+        if isinstance(simple, XsdSimpleType):
+            if len(element):
+                yield path, "The element has other elements inside, its type allows only text"
+            else:
+                yield from ((path, reason) for _, reason in _violations(simple, element, namespaces))
+            continue
+        assert isinstance(type_, XsdComplexType)
+        named = _named_type(type_, element, namespaces)
+        if named is None:
+            continue
+        text = (element.text or "").strip()
+        if text and not named.mixed:
+            yield path, f"The element has the text `{text}`, its type allows only elements"
+        pending.extend(reversed(_encoded_children(path, named, element)))
+
+
+def _named_type(type_: XsdComplexType, element: Element, namespaces: dict[str, str]) -> XsdComplexType | None:
+    """Type of an element in the SOAP encoding; `None` if it names one that is unknown or does not fit its own."""
+    if XSI_TYPE not in element.attrib:
+        return type_
+    prefix, _, name = element.attrib[XSI_TYPE].rpartition(":")
+    named = type_.maps.types.get(f"{{{namespaces.get(prefix)}}}{name}")
+    if is_encoded_array(type_):
+        # Arrays name the type they all derive from.
+        return type_ if named is not None and is_encoded_array(named) else None
+    return named if isinstance(named, XsdComplexType) and named.is_derived(type_) else None
+
+
+def _encoded_children(path: str, type_: XsdComplexType, element: Element) -> list[tuple[str, XsdType, Element]]:
+    """Elements inside a value with their paths and types."""
+    if is_encoded_array(type_):
+        try:
+            items = array_item_type(type_)
+        except UnsupportedMessage:
+            return []
+        return [(f"{path}/{local_name(child.tag)}[{index}]", items, child) for index, child in enumerate(element, 1)]
+    assert isinstance(type_.content, XsdGroup)
+    members = {member.element.local_name: member.element for member in members_of(read_content(type_.content))}
+    children: list[tuple[str, XsdType, Element]] = []
+    for child in element:
+        name = local_name(child.tag)
+        # An empty element has the default value of its declaration.
+        if name in members and (len(child) or child.text or members[name].value_constraint is None):
+            children.append((f"{path}/{name}", members[name].type, child))
+    return children
 
 
 def _is_attached(element: Element, declaration: XsdElement) -> bool:
