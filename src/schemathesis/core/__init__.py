@@ -89,6 +89,11 @@ class Specification:
         """Check if Schemathesis supports a given feature for this specification."""
         return feature in _FEATURES[self.kind]
 
+    @property
+    def optional_checks(self) -> frozenset[str]:
+        """Checks that run only if the configuration names them."""
+        return _OPTIONAL_CHECKS.get(self.kind, frozenset())
+
 
 class SpecificationKind(enum.StrEnum):
     """Specification of the given schema."""
@@ -153,6 +158,10 @@ _FEATURES: dict[SpecificationKind, frozenset[SpecificationFeature]] = {
             SpecificationFeature.HTTP_REPORTS,
         }
     ),
+}
+# Most SOAP frameworks do not check requests against the WSDL unless a service turns it on.
+_OPTIONAL_CHECKS: dict[SpecificationKind, frozenset[str]] = {
+    SpecificationKind.SOAP: frozenset({"negative_data_rejection"}),
 }
 
 

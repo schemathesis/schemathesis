@@ -28,7 +28,7 @@ def test_soap_run_finds_failure_in_linked_operations(ctx, cli, snapshot_cli):
 
 def test_soap_run_finds_accepted_invalid_requests_in_linked_operations(ctx, cli):
     server = ctx.soap.serve(tickets.tickets())
-    result = cli.run(server.wsdl_url, "--phases=stateful", "--seed=1")
+    result = cli.run(server.wsdl_url, "--phases=stateful", "--seed=1", "--checks=all")
     # The service closes a ticket only by the values from the response that opened it.
     assert re.search(
         r"The service accepted a request that does not match the WSDL:\n\n    - /CloseTicket: ", result.stdout
@@ -43,20 +43,47 @@ def soap_fault(code):
     return f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>Failed</faultstring></soap:Fault>", 500
 
 
+ACCEPTED = "Schema-violating request accepted"
+REPORT_ACCEPTED = {"negative_data_rejection": {"enabled": True}}
+
+
 @pytest.mark.parametrize(
-    ("response", "options", "expected"),
+    ("response", "options", "config", "expected"),
     [
-        ((CANCELLED, 200), [], {"Schema-violating request accepted"}),
-        ((CANCELLED, 200), ["--mode=positive"], set()),
-        ((CANCELLED, 200), ["--mode=negative"], {"Schema-violating request accepted"}),
-        (soap_fault("Client"), ["--mode=negative"], set()),
-        (soap_fault("Server"), ["--mode=negative"], {"Server error"}),
+        ((CANCELLED, 200), [], None, set()),
+        ((CANCELLED, 200), ["--exclude-checks=not_a_server_error"], None, set()),
+        ((CANCELLED, 200), ["--checks=negative_data_rejection"], None, {ACCEPTED}),
+        ((CANCELLED, 200), ["--checks=negative_data_rejection", "--mode=positive"], None, set()),
+        ((CANCELLED, 200), ["--checks=all"], None, {ACCEPTED}),
+        ((CANCELLED, 200), [], {"checks": REPORT_ACCEPTED}, {ACCEPTED}),
+        ((CANCELLED, 200), [], {"phases": {"fuzzing": {"checks": REPORT_ACCEPTED}}}, {ACCEPTED}),
+        (
+            (CANCELLED, 200),
+            [],
+            {"operations": [{"include-name": "Orders.CancelOrder", "checks": REPORT_ACCEPTED}]},
+            {ACCEPTED},
+        ),
+        ((CANCELLED, 200), ["--exclude-checks=negative_data_rejection"], {"checks": REPORT_ACCEPTED}, set()),
+        (soap_fault("Client"), ["--checks=all", "--mode=negative"], None, set()),
+        (soap_fault("Server"), ["--mode=negative"], None, {"Server error"}),
     ],
-    ids=["default", "positive", "negative", "client-fault", "server-fault"],
+    ids=[
+        "accepted",
+        "accepted-another-check-excluded",
+        "accepted-check-selected",
+        "accepted-valid-only",
+        "accepted-all-checks",
+        "accepted-check-in-config",
+        "accepted-check-in-phase-config",
+        "accepted-check-in-operation-config",
+        "accepted-check-in-config-but-excluded",
+        "client-fault",
+        "server-fault",
+    ],
 )
-def test_soap_invalid_requests(ctx, cli, response, options, expected):
+def test_soap_invalid_requests(ctx, cli, response, options, config, expected):
     server = ctx.soap.serve(orders.orders_with_response(lambda: response))
-    result = cli.run(server.wsdl_url, *RUN, "--include-name=Orders.CancelOrder", *options)
+    result = cli.run(server.wsdl_url, *RUN, "--include-name=Orders.CancelOrder", *options, config=config)
     assert set(re.findall(r"^- ST\d+ (.+)$", result.stdout, re.MULTILINE)) == expected, result.stdout
 
 

@@ -47,6 +47,7 @@ class CheckContextData:
             response_checks=ctx.checks.for_responses(),
             phase=phase,
             auth_enforced_operations=ctx.checks.auth_enforced_operations,
+            optional_checks=ctx.schema.specification.optional_checks,
         )
 
 

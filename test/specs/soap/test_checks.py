@@ -107,6 +107,21 @@ def test_accepted_invalid_request(respond, content, status_code, is_reported):
     case.validate_response(response, checks=[negative_data_rejection], transport_kwargs={"data": b"<other/>"})
 
 
+@pytest.mark.parametrize("is_selected", [True, False])
+def test_accepted_invalid_request_is_reported_if_the_check_is_selected(respond, is_selected):
+    operation = cancel_order()
+    if is_selected:
+        operation.schema.config.checks.update(included_check_names=["negative_data_rejection"])
+    (case,) = generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 1)
+    response = respond(envelope(CANCELLED))
+    if not is_selected:
+        assert case.validate_response(response) is None
+        return
+    with pytest.raises(FailureGroup) as exc:
+        case.validate_response(response)
+    assert [type(failure) for failure in exc.value.exceptions] == [AcceptedNegativeData]
+
+
 def test_accepted_valid_request_is_not_a_negative_data_failure(operation, respond):
     assert failures_of(operation, respond(envelope(CANCELLED)), negative_data_rejection) == []
 

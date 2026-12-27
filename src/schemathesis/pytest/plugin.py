@@ -535,7 +535,7 @@ def _open_writers(schema: SchemaMetadata, pytest_config: pytest.Config) -> list[
         api_title=schema.title,
         location=schema.location,
         base_url=schema.get_base_url() or None,
-        checks=enabled_checks(schema.config.checks_config_for()),
+        checks=enabled_checks(schema.config.checks_config_for(), optional=schema.specification.optional_checks),
         started_at=time.time(),
     )
 

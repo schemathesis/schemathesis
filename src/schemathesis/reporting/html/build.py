@@ -79,10 +79,10 @@ def request_name(operation: str, method: str, path: str) -> tuple[str | None, st
     return method, path
 
 
-def enabled_checks(config: ChecksConfig) -> list[str]:
+def enabled_checks(config: ChecksConfig, *, optional: frozenset[str]) -> list[str]:
     from schemathesis.checks import CHECKS, max_response_time
 
-    names = [check.__name__ for check in CHECKS.get_all() if config.get_by_name(name=check.__name__).enabled]
+    names = [name for name in CHECKS.get_all_names() if config.is_enabled(name, optional=optional)]
     if config.max_response_time.enabled:
         names.append(max_response_time.__name__)
     return sorted(names)

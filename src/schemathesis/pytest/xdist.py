@@ -348,7 +348,7 @@ def _serialize_writer_config(schema: SchemaMetadata) -> dict:
         "api_title": schema.title,
         "location": schema.location,
         "base_url": schema.get_base_url() or None,
-        "checks": enabled_checks(schema.config.checks_config_for()),
+        "checks": enabled_checks(schema.config.checks_config_for(), optional=schema.specification.optional_checks),
     }
 
 

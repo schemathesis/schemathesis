@@ -183,14 +183,14 @@ class CheckContext:
         response_checks: ResponseChecks | None = None,
         phase: PhaseName | None = None,
         auth_enforced_operations: set[str] | None = None,
+        optional_checks: frozenset[str] = frozenset(),
     ) -> None:
         self.config = config
         checks: list[CheckFunction] = []
         for check in CHECKS.get_all():
             if is_check_class(check):
                 continue
-            name = check.__name__
-            if config.get_by_name(name=name).enabled:
+            if config.is_enabled(check.__name__, optional=optional_checks):
                 checks.append(check)
         if config.max_response_time.enabled:
             checks.append(max_response_time)
