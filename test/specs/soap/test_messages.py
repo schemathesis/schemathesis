@@ -6,6 +6,7 @@ from decimal import Decimal
 from xml.etree import ElementTree
 
 import pytest
+import requests
 import xmlschema
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
@@ -35,6 +36,7 @@ from test.apps.catalog.soap.orders import (
     two_port_calculator_wsdl,
 )
 from test.apps.runtime import SoapApp
+from test.fixtures.app_runner import accept_connections
 from test.utils import run_given
 
 ADDRESS = "http://127.0.0.1:1/soap"
@@ -2226,6 +2228,81 @@ def test_ws_security_login_is_new_for_every_retry(ctx, login):
     case = schema["Calculator"]["Add"].Case(body={"pair": {"left": 1, "right": 2}, "scale": 3})
     assert case.call().status_code == 200
     assert login.outcomes == ["accepted", "accepted"]
+
+
+@pytest.fixture
+def call_over_socket():
+    # Calls a service that handles raw connections, and counts them.
+    listener = socket.create_server(("127.0.0.1", 0))
+    accepted = []
+
+    def start(handle):
+        def serve(connection):
+            accepted.append(connection)
+            with connection:
+                handle(connection)
+
+        accept_connections(listener, serve)
+        case = schemathesis.soap.from_file(calculator_wsdl(ADDRESS))["Calculator"]["Add"].Case(body={"scale": 1})
+        base_url = f"http://127.0.0.1:{listener.getsockname()[1]}/soap"
+        return lambda session, timeout: case.call(base_url=base_url, session=session, timeout=timeout), accepted
+
+    yield start
+    listener.close()
+
+
+ENVELOPE = f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body/></soap:Envelope>'.encode()
+CHUNKED_HEAD = b"HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nTransfer-Encoding: chunked\r\n\r\n"
+
+
+def read_request(connection):
+    with connection.makefile("rb") as stream:
+        head = b"".join(iter(stream.readline, b"\r\n")) if stream.peek(1) else b""
+        return bool(head) and bool(stream.read(int(re.search(rb"(?i)content-length: (\d+)", head).group(1))))
+
+
+def http_chunk(content):
+    return b"%x\r\n%s\r\n" % (len(content), content)
+
+
+def test_envelope_of_a_response_left_open(call_over_socket):
+    def handle(connection):
+        read_request(connection)
+        connection.sendall(CHUNKED_HEAD + http_chunk(ENVELOPE[:40]))
+        connection.sendall(http_chunk(ENVELOPE[40:]))
+        # Stays open until the client leaves. The first call leaves after its timeout.
+        connection.settimeout(3)
+        try:
+            connection.recv(1)
+        except TimeoutError:
+            connection.sendall(http_chunk(ENVELOPE) + http_chunk(b""))
+
+    call, accepted = call_over_socket(handle)
+    with requests.Session() as session:
+        assert [call(session, timeout).content for timeout in (0.5, 30, 30)] == [ENVELOPE] * 3
+    assert len(accepted) == 3
+
+
+def test_unfinished_envelope_of_a_response_left_open_is_a_timeout(call_over_socket):
+    def handle(connection):
+        read_request(connection)
+        connection.sendall(CHUNKED_HEAD + http_chunk(ENVELOPE[:40]))
+        connection.recv(1)
+
+    call, _ = call_over_socket(handle)
+    with requests.Session() as session, pytest.raises(requests.ReadTimeout):
+        call(session, 0.5)
+
+
+def test_finished_chunked_responses_keep_the_connection(call_over_socket):
+    def handle(connection):
+        while read_request(connection):
+            connection.sendall(CHUNKED_HEAD + http_chunk(ENVELOPE) + http_chunk(b"junk") + http_chunk(b""))
+
+    call, accepted = call_over_socket(handle)
+    with requests.Session() as session:
+        assert [call(session, 5).content for _ in range(3)] == [ENVELOPE + b"junk"] * 3
+    assert len(accepted) == 1
 
 
 def test_ws_security_login_with_http_credentials(ctx, login):

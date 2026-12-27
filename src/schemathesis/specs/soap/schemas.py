@@ -119,6 +119,8 @@ class SoapSchema(BaseSchema):
     _response_types: dict[str, dict[str, XsdType]] = field(default_factory=dict)
     # Values of enumerations in the request of an operation, by its label.
     _listed_values: dict[str, set[str]] = field(default_factory=dict)
+    # Operations that leave responses open after the envelope, e.g. to send notifications later.
+    _left_open: set[str] = field(default_factory=set)
 
     def __repr__(self) -> str:
         return f"<{self.__class__.__name__}>"
@@ -163,6 +165,7 @@ class SoapSchema(BaseSchema):
         cloned._invalid_values = self._invalid_values
         cloned._response_types = self._response_types
         cloned._listed_values = self._listed_values
+        cloned._left_open = self._left_open
         return cloned
 
     @property
@@ -422,6 +425,19 @@ class SoapSchema(BaseSchema):
                 meta.phase.data.description = description
             meta.update_validated_hash(ParameterLocation.BODY, case._hash_container(case.body))
         super().revalidate_case_metadata(case)
+
+    @override
+    def response_end_detector(self, operation: APIOperation) -> Callable[[bytearray, bool], bool]:
+        return partial(self._is_response_complete, operation.label)
+
+    def _is_response_complete(self, label: str, content: bytearray, is_silent: bool) -> bool:
+        # Stopping early costs the connection, so only operations that left a response open before do it.
+        if not is_silent and label not in self._left_open:
+            return False
+        if isinstance(read_envelope(bytes(content)), MalformedEnvelope):
+            return False
+        self._left_open.add(label)
+        return True
 
     @override
     def body_with_credentials(self, case: Case) -> bytes | None:

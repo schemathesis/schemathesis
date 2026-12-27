@@ -829,6 +829,13 @@ class BaseSchema(Mapping):
         """Body of `case` with configured credentials that go inside of it, new for every call; `None` without them."""
         return None
 
+    def response_end_detector(self, operation: APIOperation) -> Callable[[bytearray, bool], bool] | None:
+        """Tells from the content so far, and whether the server went silent, that a response is complete.
+
+        `None` if a response always ends with its HTTP body.
+        """
+        return None
+
     def evaluate_server_error(self, case: Case, response: Response) -> None:
         """Raise a failure if spec conventions flag the response as a server error, e.g. GraphQL 200 with `errors`."""
 
