@@ -115,7 +115,19 @@ checks.not_a_server_error.expected-statuses = ["2XX", "3XX", "4XX", 500]
 
 ## Services that accept invalid requests
 
-Some requests break the types in the WSDL on purpose. Server errors they cause are always reported. Accepted ones are not, because most SOAP frameworks do not check requests against the WSDL by default.
+Some requests break the types in the WSDL on purpose. Server errors they cause are always reported, with what is wrong in the request:
+
+```
+- ST101 Server error
+
+    SOAP fault `Server`: OverflowError: id is too large
+
+    The request does not match the WSDL:
+
+    - /CancelOrder/id: value has to be less than or equal than 1000
+```
+
+Accepted requests are not reported, because most SOAP frameworks do not check requests against the WSDL by default.
 
 If your service should reject them, turn on the [`negative_data_rejection`](../reference/checks.md#negative_data_rejection) check:
 
