@@ -3,6 +3,7 @@ from collections import Counter
 from urllib.parse import quote
 from uuid import uuid4
 
+import jsonschema_rs
 import pytest
 import requests
 from fastapi import FastAPI, Header, HTTPException
@@ -447,32 +448,7 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
     ] == []
 
 
-_GENERATED_USER = {"id": "generated", "role": "generated"}
-
-
-@pytest.mark.parametrize(
-    ("link_values", "expected"),
-    [
-        ({"requestBody": {"users": "$response.body#/users"}}, [{"id": "1", "role": "generated"}]),
-        ({"requestBody": "$response.body"}, [{"id": "1", "role": "generated"}]),
-        ({"parameters": {"body.users": "$response.body#/users"}}, [{"id": "1", "role": "generated"}]),
-        (
-            {"requestBody": {"users": [{"id": "$response.body#/users/0/id"}]}},
-            [{"id": "1", "role": "generated"}, _GENERATED_USER, _GENERATED_USER],
-        ),
-    ],
-    ids=["body-field", "whole-body", "body-field-parameter", "items-written-in-link"],
-)
-def test_link_sends_only_items_of_response_array(ctx, response_factory, link_values, expected):
-    user = {
-        "type": "object",
-        "properties": {
-            "id": {"type": "string", "enum": ["generated"]},
-            "role": {"type": "string", "enum": ["generated"]},
-        },
-        "required": ["id", "role"],
-        "additionalProperties": False,
-    }
+def _bodies_from_link(ctx, response_factory, request_body, link_values, config=None):
     schema = ctx.openapi.load_schema(
         {
             "/users": {
@@ -485,20 +461,9 @@ def test_link_sends_only_items_of_response_array(ctx, response_factory, link_val
                     }
                 }
             },
-            "/invites": {
-                "post": {
-                    "operationId": "inviteUsers",
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "object",
-                            "properties": {"users": {"type": "array", "items": user, "minItems": 3, "maxItems": 3}},
-                            "required": ["users"],
-                            "additionalProperties": False,
-                        }
-                    ),
-                }
-            },
-        }
+            "/invites": {"post": {"operationId": "inviteUsers", "requestBody": request_body}},
+        },
+        config=config,
     )
     source, target = schema["/users"]["GET"], schema["/invites"]["POST"]
     response = Response.from_requests(response_factory.requests(content=b'{"users": [{"id": "1"}]}'), True)
@@ -517,7 +482,7 @@ def test_link_sends_only_items_of_response_array(ctx, response_factory, link_val
     stateful_bodies = []
     fuzzing_bodies = []
 
-    @run_given(step=step_inputs, fuzzed=target.as_strategy(**candidate.overrides), max_examples=10)
+    @run_given(step=step_inputs, fuzzed=target.as_strategy(**candidate.overrides), max_examples=25)
     def test(step, fuzzed):
         if step.applied_parameters:
             stateful_bodies.append(step.case.body)
@@ -525,7 +490,179 @@ def test_link_sends_only_items_of_response_array(ctx, response_factory, link_val
 
     assert stateful_bodies
     assert fuzzing_bodies
-    assert [body for body in stateful_bodies + fuzzing_bodies if body != {"users": expected}] == []
+    return stateful_bodies + fuzzing_bodies
+
+
+_USER = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string", "enum": ["generated"]},
+        "role": {"type": "string", "enum": ["generated"]},
+    },
+    "required": ["id", "role"],
+    "additionalProperties": False,
+}
+_GENERATED_USER = {"id": "generated", "role": "generated"}
+
+
+@pytest.mark.parametrize(
+    ("link_values", "expected"),
+    [
+        ({"requestBody": {"users": "$response.body#/users"}}, [{"id": "1", "role": "generated"}]),
+        ({"requestBody": "$response.body"}, [{"id": "1", "role": "generated"}]),
+        ({"parameters": {"body.users": "$response.body#/users"}}, [{"id": "1", "role": "generated"}]),
+        (
+            {"requestBody": {"users": [{"id": "$response.body#/users/0/id"}]}},
+            [{"id": "1", "role": "generated"}, _GENERATED_USER, _GENERATED_USER],
+        ),
+    ],
+    ids=["body-field", "whole-body", "body-field-parameter", "items-written-in-link"],
+)
+def test_link_sends_only_items_of_response_array(ctx, response_factory, link_values, expected):
+    users = {"type": "array", "items": _USER, "minItems": 3, "maxItems": 3}
+    request_body = ctx.openapi.request_body(
+        {"type": "object", "properties": {"users": users}, "required": ["users"], "additionalProperties": False}
+    )
+    bodies = _bodies_from_link(ctx, response_factory, request_body, link_values)
+    assert [body for body in bodies if body != {"users": expected}] == []
+
+
+_MEMBER = {
+    "type": "object",
+    "properties": {"id": {"type": "string"}, "role": {"type": "string"}},
+    "required": ["id", "role"],
+    "additionalProperties": False,
+}
+_MEMBERS = {"type": "array", "items": _MEMBER}
+_LINKED_MEMBER = {"id": "$response.body#/users/0/id"}
+
+
+# The generated body may lack the array items and objects whose fields the link sets.
+@pytest.mark.parametrize(
+    ("body_schema", "is_required", "link_values"),
+    [
+        (
+            {"type": "object", "properties": {"members": _MEMBERS}},
+            True,
+            {"requestBody": {"members": [_LINKED_MEMBER]}},
+        ),
+        (
+            {"type": "object", "properties": {"members": _MEMBERS}, "required": ["members"]},
+            True,
+            {"requestBody": {"members": [_LINKED_MEMBER, _LINKED_MEMBER]}},
+        ),
+        (_MEMBERS, True, {"requestBody": [_LINKED_MEMBER]}),
+        ({"type": "object", "properties": {"member": _MEMBER}}, True, {"requestBody": {"member": _LINKED_MEMBER}}),
+        (
+            {"type": "object", "properties": {"member": _MEMBER}},
+            True,
+            {"parameters": {"body.member": _LINKED_MEMBER}},
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"member": {"oneOf": [{"type": "integer"}, _MEMBER]}},
+                "required": ["member"],
+            },
+            True,
+            {"requestBody": {"member": _LINKED_MEMBER}},
+        ),
+        (
+            {"type": "object", "properties": {"team": {"type": "object", "properties": {"members": _MEMBERS}}}},
+            True,
+            {"requestBody": {"team": {"members": [_LINKED_MEMBER]}}},
+        ),
+        (_MEMBER, False, {"requestBody": _LINKED_MEMBER}),
+    ],
+    ids=[
+        "array-item",
+        "several-array-items",
+        "whole-array",
+        "optional-object",
+        "optional-object-parameter",
+        "value-of-another-type",
+        "array-in-optional-object",
+        "optional-body",
+    ],
+)
+def test_link_fields_come_with_required_ones(ctx, response_factory, body_schema, is_required, link_values):
+    request_body = ctx.openapi.request_body(body_schema, required=is_required)
+    bodies = _bodies_from_link(ctx, response_factory, request_body, link_values)
+    validator = jsonschema_rs.validator_for(body_schema)
+    assert [body for body in bodies if not validator.is_valid(body)] == []
+
+
+@pytest.mark.parametrize(
+    ("member_schema", "link_value", "expected"),
+    [
+        ({"type": "string"}, _LINKED_MEMBER, {"id": "1"}),
+        (
+            {"type": "object", "enum": [{}], "additionalProperties": False},
+            {"unknown": _LINKED_MEMBER},
+            {"unknown": {"id": "1"}},
+        ),
+        (
+            {"type": "array", "items": _USER, "minItems": 1, "maxItems": 1},
+            [_LINKED_MEMBER] * 2,
+            [{"id": "1", "role": "generated"}, {"id": "1"}],
+        ),
+        ({"type": "array", "items": {"enum": ["a"]}, "maxItems": 0}, [_LINKED_MEMBER], [{"id": "1"}]),
+        (
+            {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {"email": {"type": "string", "format": "email", "maxLength": 2}},
+                    "required": ["email"],
+                },
+            },
+            [_LINKED_MEMBER],
+            [{"id": "1"}],
+        ),
+    ],
+    ids=["object-for-string", "undeclared-field", "too-many-items", "item-in-empty-array", "impossible-item"],
+)
+def test_link_values_sent_when_schema_does_not_allow_them(ctx, response_factory, member_schema, link_value, expected):
+    request_body = ctx.openapi.request_body(
+        {
+            "type": "object",
+            "properties": {"member": member_schema},
+            "required": ["member"],
+            "additionalProperties": False,
+        }
+    )
+    bodies = _bodies_from_link(ctx, response_factory, request_body, {"requestBody": {"member": link_value}})
+    assert [body for body in bodies if body != {"member": expected}] == []
+
+
+def test_link_values_sent_when_item_schema_is_invalid(ctx, response_factory):
+    media_type = "application/x-members"
+    schemathesis.openapi.media_type(media_type, st.just({"members": []}))
+    request_body = ctx.openapi.request_body(
+        {"type": "object", "properties": {"members": {"type": "array", "items": {"type": "unknown"}}}},
+        media_type=media_type,
+    )
+    bodies = _bodies_from_link(ctx, response_factory, request_body, {"requestBody": {"members": [_LINKED_MEMBER]}})
+    assert [body for body in bodies if body != {"members": [{"id": "1"}]}] == []
+
+
+def test_link_fields_come_with_configured_values(ctx, response_factory):
+    request_body = ctx.openapi.request_body(
+        {
+            "type": "object",
+            "properties": {"members": _MEMBERS, "team": {"type": "string"}},
+            "required": ["team"],
+            "additionalProperties": False,
+        }
+    )
+    bodies = _bodies_from_link(
+        ctx,
+        response_factory,
+        request_body,
+        {"requestBody": {"members": [_LINKED_MEMBER]}},
+        config=SchemathesisConfig.from_dict({"parameters": {"body.members[*].role": "admin", "body.team": "core"}}),
+    )
+    assert {(body["team"], member.get("role")) for body in bodies for member in body["members"]} == {("core", "admin")}
 
 
 def test_inferred_body_link_picks_from_every_listed_resource(ctx):

@@ -89,7 +89,13 @@ from .operations import (
     resolve_path_item,
 )
 from .serialization import _build_urlencoded_serializer
-from .stateful import LinkedBody, collect_transitions, create_state_machine, label_invalid_link_values
+from .stateful import (
+    LinkedBody,
+    collect_transitions,
+    create_state_machine,
+    label_invalid_link_values,
+    linked_cases,
+)
 from .utils import PathTemplate, compile_path_template, parse_spec_version, read_from_wire, with_declared_header_names
 from .validation import documents_checked_part, validate_documented_response
 
@@ -783,7 +789,7 @@ class OpenApiSchema(BaseSchema):
         )
         if linked is None:
             return strategy
-        return strategy.map(linked.apply)
+        return linked_cases(strategy, linked, phase)
 
     @override
     def get_parameter_serializer(self, operation: APIOperation, location: str) -> Callable | None:
