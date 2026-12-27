@@ -12,7 +12,7 @@ from schemathesis.cli.commands.run.handlers.base import BackgroundWriterHandler
 from schemathesis.cli.events import LoadingFinished
 from schemathesis.core.cache.io import effective_directory
 from schemathesis.engine import Status, events
-from schemathesis.engine.recorder import RecordedScenario
+from schemathesis.engine.recorder import RecordedScenario, in_report_order
 from schemathesis.reporting.crashes import (
     NETWORK_ERROR,
     CrashWriter,
@@ -111,10 +111,8 @@ def _run(
             failed |= _operation_labels(item.recorder, [*failing_case_ids, *dropped_case_ids])
             # In `st fuzz`, a dropped connection ends only its own step, so the scenario may still pass
             recorded_case_ids = dropped_case_ids if item.success else [*failing_case_ids, *dropped_case_ids]
-            # The writer keeps the first crash per failure, and the output reports the latest case of a shrunk one
-            if item.recorder.shrinks_failures:
-                recorded_case_ids.reverse()
-            for case_id in recorded_case_ids:
+            # The writer keeps the first crash per failure
+            for case_id in in_report_order(item.recorder, recorded_case_ids):
                 is_reported = case_id in item.reported_case_ids
                 if not is_reported and writer.has_written_all(recorder=item.recorder, failing_case_id=case_id):
                     continue

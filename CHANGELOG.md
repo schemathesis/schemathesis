@@ -153,6 +153,7 @@
 - Useless reproduce commands flooding the output when an ASGI application fails to start.
 - Flask or Werkzeug clients passed as `session` logged out by generated cookies.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.
+- Invalid requests shown for failures that valid requests also cause, with `--continue-on-failure`.
 - Hidden test failures under `pytest -n` when Allure reports are enabled without the `allure` extra.
 - Missing failures in Allure and JUnit reports under `pytest -n` when one test fails in different ways.
 - `No issues found` or `Warnings fail the run` shown for runs failed by an extension. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)

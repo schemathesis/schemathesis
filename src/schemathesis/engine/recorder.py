@@ -73,6 +73,20 @@ class RecordedScenario(Protocol):
     ) -> Iterator[Case]: ...  # pragma: no cover
 
 
+def in_report_order(recorder: RecordedScenario, case_ids: Iterable[str]) -> list[str]:
+    """Sort cases so that the first one with a failure is the one to report for it."""
+    if recorder.shrinks_failures:
+        # Hypothesis replays the minimal failing input last.
+        return list(case_ids)[::-1]
+
+    def is_invalid(case_id: str) -> bool:
+        meta = recorder.cases[case_id].value.meta
+        return meta is not None and meta.generation.mode.is_negative
+
+    # A failure on a valid request cannot be dismissed as a client mistake.
+    return sorted(case_ids, key=is_invalid)
+
+
 @dataclass
 class ScenarioRecorder:
     """Cases, their hierarchy, network interactions and check results of one scenario."""
