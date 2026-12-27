@@ -641,8 +641,9 @@ def test_crash_file_is_kept_when_request_sequence_does_not_show_a_fix(
 
     @app.route("/items/<id>", methods=["GET", "DELETE"])
     def one_item(id):
+        # Neither check reports 400 for an item that was never created
         if id not in map(str, created):
-            return {}, 200
+            return {}, 400
         if request.method == "DELETE":
             deleted.add(id)
             return "", 204
