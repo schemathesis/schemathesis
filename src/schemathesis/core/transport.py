@@ -78,6 +78,21 @@ def has_header(headers: Iterable[str], name: str) -> bool:
     return any(key.lower() == lowered for key in headers)
 
 
+def split_cookie_header(value: object) -> dict[str, str] | None:
+    """Cookies of a `Cookie` header, as written; `None` if it is not a list of differently named `name=value` pairs."""
+    if not isinstance(value, str):
+        return None
+    cookies: dict[str, str] = {}
+    for pair in value.split(";"):
+        name, separator, cookie_value = pair.partition("=")
+        name = name.strip()
+        if separator and name and name not in cookies:
+            cookies[name] = cookie_value.strip()
+        elif pair.strip():
+            return None
+    return cookies or None
+
+
 def response_content_type(response: Response) -> str | None:
     """The first `Content-Type` value of a response, or `None` when it has no such header."""
     values = response.headers.get("content-type")

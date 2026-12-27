@@ -63,6 +63,7 @@
 - Runtime errors and wrong `Content-Type` for `data` in multipart `case.call` requests to WSGI apps.
 - XML names, attributes and text nodes declared under `prefixItems` ignored in request bodies.
 - Unreadable or empty `files` and form `data` in `case.call` for operations declaring other media types.
+- `Cookie` headers replacing declared cookies, or missing from requests to WSGI apps.
 - Runtime error on `Decimal` examples, defaults and enum values in JSON bodies of `from_dict` schemas.
 - Runtime error on `files` passed to `case.call` for WSGI apps.
 - Generated cookie values with `%XX` sent unencoded, e.g. `a%3Bb` read by servers as `a;b`.

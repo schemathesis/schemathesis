@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit, urlunsplit
@@ -22,6 +22,7 @@ from schemathesis.transport import BaseTransport, SerializationContext
 from schemathesis.transport.prepare import (
     BODY_KWARGS,
     body_with_credentials,
+    get_header_cookies,
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
@@ -208,10 +209,13 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         auth = None
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
-            headers = {**get_session_headers(case, session), **(headers or {})}
+            merged_headers = requests.structures.CaseInsensitiveDict(get_session_headers(case, session))
+            merged_headers.update(headers or {})
+            headers = merged_headers
             # The session's own cookies go out unless the case sets or leaves out the same ones.
             own_cookies = {*(serialize_cookies(case) or {}), *get_removed_cookies(case)}
             own_cookies.difference_update(replaceable_login_cookies(case))
+            own_cookies.update(get_header_cookies(case, headers) or {})
             session_cookies = {
                 name: value for name, value in session.cookies.get_dict().items() if name not in own_cookies
             }
@@ -248,6 +252,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
         removed_headers = get_removed_headers(case)
+        header_cookies = get_header_cookies(case, headers)
+        if header_cookies is not None:
+            removed_headers = [*removed_headers, "Cookie"]
         data["headers"] = {
             name: value for name, value in data["headers"].items() if not has_header(removed_headers, name)
         }
@@ -256,9 +263,12 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         applied_auth = None if is_authorization_excluded else case._auth or auth
         authenticated = _authenticate(case, applied_auth, data) if applied_auth is not None else None
 
-        client = session or wsgi.get_client(application)
+        # The test client replaces a `Cookie` header with its own cookies, so one sent as written needs it to have none
+        is_cookie_header_sent = session is None and has_header(data["headers"], "Cookie")
+        client = session or wsgi.get_client(application, use_cookies=not is_cookie_header_sent)
         raise_app_exceptions = case.operation.schema.raise_app_exceptions
         passed_cookies = cookies or {}
+        chosen_cookies = {**(header_cookies or {}), **passed_cookies}
         case_cookies = serialize_cookies(case) or {}
         host = _cookie_host(data)
         if session is not None:
@@ -266,14 +276,16 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             for name in replaceable_login_cookies(case):
                 if session.get_cookie(name, domain=host) is not None:
                     case_cookies.pop(name, None)
-        cookies = prepare_cookies({**case_cookies, **passed_cookies})
+        cookies = prepare_cookies({**case_cookies, **chosen_cookies})
 
         config = case.operation.schema.config
         rate_limit = config.rate_limit_for(operation=case.operation)
 
         with (
             _capture_server_exception(application) as captured,
-            cookie_handler(client, cookies, get_removed_cookies(case), host),
+            nullcontext()
+            if is_cookie_header_sent
+            else cookie_handler(client, cookies, get_removed_cookies(case), host),
             ratelimit(rate_limit, config.base_url),
         ):
             data["environ_overrides"] = {**(data.get("environ_overrides") or {}), _CAPTURED_EXCEPTION_KEY: captured}
@@ -426,7 +438,9 @@ def cookie_handler(
             original = client.get_cookie(key, domain=host)
             if key in cookies:
                 # A `None` cookie goes with an empty value, as other transports send it.
-                client.set_cookie(key=key, value="" if cookies[key] is None else cookies[key], domain=host)
+                value = "" if cookies[key] is None else cookies[key]
+                value = _without_quotes(key, value) if isinstance(value, str) else value
+                client.set_cookie(key=key, value=value, domain=host)
             else:
                 client.delete_cookie(key=key, domain=host)
             replaced.append((key, original, client.get_cookie(key, domain=host)))
@@ -450,6 +464,15 @@ def cookie_handler(
                     httponly=original.http_only,
                     samesite=original.same_site,
                 )
+
+
+def _without_quotes(name: str, value: str) -> str:
+    """Text of a cookie value written in quotes, since the test client adds them itself."""
+    from werkzeug.sansio.http import parse_cookie
+
+    if value.startswith('"') and value.endswith('"'):
+        return parse_cookie(f"{name}={value}").get(name, value)
+    return value
 
 
 WSGI_TRANSPORT = WSGITransport()

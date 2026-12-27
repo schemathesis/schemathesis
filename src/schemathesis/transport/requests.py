@@ -40,6 +40,7 @@ from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
     body_with_credentials,
+    get_header_cookies,
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
@@ -251,10 +252,17 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         params = prepare_query(case)
 
+        case_cookies = serialize_cookies(case)
+        header_cookies = get_header_cookies(case, headers)
+        if header_cookies is not None:
+            # Next to this header, the client sends no other cookies
+            del final_headers["Cookie"]
+            case_cookies = {**(case_cookies or {}), **header_cookies}
+
         data = {
             "method": case.method,
             "url": url,
-            "cookies": serialize_cookies(case),
+            "cookies": case_cookies,
             "headers": final_headers,
             "params": params,
             **extra,
@@ -341,8 +349,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         session.headers = {}
         # The session's own cookies go out unless the case sets or leaves out the same ones, except for a generated login.
         case_cookies = data.get("cookies") or {}
+        chosen_cookies = {**(get_header_cookies(case, kwargs.get("headers")) or {}), **(kwargs.get("cookies") or {})}
         for name in replaceable_login_cookies(case):
-            if name in session.cookies and name not in (kwargs.get("cookies") or {}):
+            if name in session.cookies and name not in chosen_cookies:
                 case_cookies.pop(name, None)
         own_cookies = {*case_cookies, *get_removed_cookies(case)}
         session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in own_cookies}

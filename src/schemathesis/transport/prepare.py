@@ -22,7 +22,7 @@ from schemathesis.core.output.sanitization import (
 )
 from schemathesis.core.parameters import DelimitedValue, ParameterLocation
 from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, to_wire_string, to_wire_text
-from schemathesis.core.transport import USER_AGENT
+from schemathesis.core.transport import USER_AGENT, find_header, has_header, split_cookie_header
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario, FuzzingPhaseData, StatefulPhaseData
 from schemathesis.transport import SerializationContext, Serializer
 from schemathesis.transport.serialization import COOKIE_SAFE_CHARACTERS, encode_cookie_text
@@ -180,6 +180,29 @@ def serialize_cookies(case: Case) -> dict[str, Any] | None:
     return {name: _encode_cookie_value(value) for name, value in cookies.items()}
 
 
+def get_header_cookies(case: Case, headers: Mapping[str, Any] | None) -> dict[str, str] | None:
+    """Cookies from the `Cookie` header of `case` and the one in `headers`, which wins.
+
+    `None` if there is no such header, or it is not a list of cookies and has to be sent as written.
+    """
+    own = split_cookie_header(find_header((case.headers or {}).items(), "Cookie"))
+    if headers and has_header(headers, "Cookie"):
+        passed = split_cookie_header(find_header(headers.items(), "Cookie"))
+        cookies = {**(own or {}), **passed} if passed is not None else None
+    else:
+        cookies = own
+    if cookies is None:
+        return None
+    if has_header(get_removed_headers(case), "Cookie"):
+        return {}
+    # A negative case keeps the cookies it makes invalid or leaves out
+    negated = {
+        *get_removed_cookies(case),
+        *(_get_mutated_names(case, ParameterLocation.COOKIE) & {*(case.cookies or {})}),
+    }
+    return {name: value for name, value in cookies.items() if name not in negated}
+
+
 def _encode_cookie_value(value: object) -> object:
     # Containers the schema has no style for, such as undeclared cookies, go as percent-encoded JSON text
     if isinstance(value, (dict, list)):
@@ -236,17 +259,7 @@ def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, A
     """
     from requests.utils import default_headers
 
-    meta = case.meta
-    data = meta.phase.data if meta is not None and meta.generation.mode.is_negative else None
-    invalid: set[str] = set()
-    if isinstance(data, CoveragePhaseData):
-        if data.parameter_location == ParameterLocation.HEADER and data.parameter is not None:
-            invalid.add(data.parameter.lower())
-    elif isinstance(data, (FuzzingPhaseData, StatefulPhaseData)):
-        for mutation in data.mutations:
-            if mutation.parameter_location == ParameterLocation.HEADER and mutation.path:
-                # `parameter` may name a property inside the header; the path starts with the header itself.
-                invalid.add(str(mutation.path[0]).lower())
+    invalid = {name.lower() for name in _get_mutated_names(case, ParameterLocation.HEADER)}
     # Headers the case leaves out have no value of their own to send.
     own = {name.lower() for name in case.headers or {}}
     defaults = default_headers().items()
@@ -255,6 +268,23 @@ def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, A
         for name, value in case._without_hook_headers(session.headers).items()
         if name.lower() not in own or (name.lower() not in invalid and (name, value) not in defaults)
     }
+
+
+def _get_mutated_names(case: Case, location: ParameterLocation) -> set[str]:
+    """Names of the parameters at `location` that a negative case makes invalid."""
+    meta = case.meta
+    data = meta.phase.data if meta is not None and meta.generation.mode.is_negative else None
+    if isinstance(data, CoveragePhaseData):
+        if data.parameter_location == location and data.parameter is not None:
+            return {data.parameter}
+    elif isinstance(data, (FuzzingPhaseData, StatefulPhaseData)):
+        # `parameter` may name a property inside the parameter; the path starts with the parameter itself.
+        return {
+            str(mutation.path[0])
+            for mutation in data.mutations
+            if mutation.parameter_location == location and mutation.path
+        }
+    return set()
 
 
 def get_removed_cookies(case: Case) -> list[str]:

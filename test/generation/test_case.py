@@ -926,6 +926,76 @@ def test_call_overrides(ctx, echo_app, arg):
     assert {key: received[key] for key in original} == {"A": "X", "B": "Y"}
 
 
+def _echo_cookies(ctx, transport):
+    if transport == "asgi":
+        asgi_app = FastAPI()
+
+        @asgi_app.get("/users")
+        def asgi_users(request: Request):
+            return {"header": request.headers.get("Cookie"), "values": request.cookies}
+
+        return schemathesis.openapi.from_asgi("/openapi.json", asgi_app)["/users"]["GET"]
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
+
+    @app.route("/users")
+    def users():
+        return flask.jsonify(header=flask.request.headers.get("Cookie"), values=flask.request.cookies)
+
+    if transport == "wsgi":
+        return schemathesis.openapi.from_wsgi("/openapi.json", app)["/users"]["GET"]
+    return ctx.openapi.load_app_schema(app)["/users"]["GET"]
+
+
+@pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
+@pytest.mark.parametrize(
+    ("case_arguments", "call_arguments", "expected"),
+    [
+        ({}, {"headers": {"Cookie": "sid=a"}}, ["sid=a"]),
+        ({"cookies": {"lang": "en"}}, {"headers": {"Cookie": "sid=a"}}, ["lang=en", "sid=a"]),
+        ({"cookies": {"lang": "en"}}, {"headers": {"cookie": "sid=a;theme=dark"}}, ["lang=en", "sid=a", "theme=dark"]),
+        ({"cookies": {"lang": "en"}}, {"headers": {"Cookie": "sid=a;"}}, ["lang=en", "sid=a"]),
+        ({"cookies": {"lang": "en"}, "headers": {"Cookie": "sid=a"}}, {}, ["lang=en", "sid=a"]),
+        ({"cookies": {"sid": "own", "lang": "en"}}, {"headers": {"Cookie": "sid=a"}}, ["lang=en", "sid=a"]),
+        ({"headers": {"Cookie": "sid=a; lang=en"}}, {"headers": {"Cookie": "lang=de"}}, ["lang=de", "sid=a"]),
+        ({"headers": {"Cookie": "sid=a"}}, {"headers": {"Cookie": None}, "cookies": {"lang": "en"}}, ["lang=en"]),
+        ({}, {"headers": {"Cookie": "sid=a"}, "cookies": {"sid": "b"}}, ["sid=b"]),
+        ({}, {"headers": {"Cookie": "sid=a; flag"}}, ["flag", "sid=a"]),
+        ({}, {"headers": {"Cookie": "sid=a; sid=b"}}, ["sid=a", "sid=b"]),
+    ],
+    ids=[
+        "header-only",
+        "next-to-case-cookies",
+        "lowercase-several",
+        "trailing-semicolon",
+        "case-header",
+        "replaces-generated",
+        "case-and-passed-headers",
+        "removed-with-none",
+        "cookies-argument-wins",
+        "not-pairs",
+        "repeated-name",
+    ],
+)
+def test_call_sends_cookie_header_with_other_cookies(ctx, transport, case_arguments, call_arguments, expected):
+    case = _echo_cookies(ctx, transport).Case(**case_arguments)
+    response = case.call(**call_arguments)
+    assert sorted(response.json()["header"].split("; ")) == expected
+    assert sorted(response.request.headers["Cookie"].split("; ")) == expected
+
+
+@pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("a%2C=,b==", "a%2C=,b=="), ('"a b=="', "a b==")],
+    ids=["special-characters", "quoted"],
+)
+def test_call_sends_cookie_header_values_as_written(ctx, transport, value, expected):
+    case = _echo_cookies(ctx, transport).Case(cookies={"lang": "en"})
+    response = case.call(headers={"Cookie": f"sid={value}"})
+    assert response.json()["values"] == {"lang": "en", "sid": expected}
+    assert sorted(response.request.headers["Cookie"].split("; ")) == ["lang=en", f"sid={value}"]
+
+
 @pytest.mark.parametrize("container", ["query", "headers", "cookies"])
 def test_container_set_to_none_sends_no_values(ctx, echo_app, container):
     values = {"X-Key": "value"}
