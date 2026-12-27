@@ -63,7 +63,14 @@ Credentials in SOAP messages are not masked in output and reports.
 
 ### Calls without credentials
 
-If you configure a login with `Authorization`, `[auth.ws_security]` or an [auth provider](auth.md), [`ignored_auth`](../reference/checks.md#ignored_auth) repeats one accepted call of each operation without credentials. A service that still accepts it fails the check:
+To find operations that work without a login, turn on the [`ignored_auth`](../reference/checks.md#ignored_auth) check. It is off by default, because a WSDL usually does not say which operations are public:
+
+```toml
+[checks]
+ignored_auth.enabled = true
+```
+
+The check repeats one accepted call of each operation without the login you configured with `Authorization`, `[auth.ws_security]` or an [auth provider](auth.md). A service that still accepts it fails the check:
 
 ```
 - ST401 API accepts requests without authentication
@@ -71,7 +78,9 @@ If you configure a login with `Authorization`, `[auth.ws_security]` or an [auth 
     Expected a fault, 401 or 403 without credentials, got a regular response for `Orders.CancelOrder`
 ```
 
-A WSDL cannot say that an operation is public. Turn the check off for such operations in `schemathesis.toml`:
+If the message itself carries the credentials, such as a session id, set them in an auth provider. The check does not recognize message values from `[parameters]` or other hooks as credentials.
+
+Turn the check off for public operations:
 
 ```toml
 [[operations]]

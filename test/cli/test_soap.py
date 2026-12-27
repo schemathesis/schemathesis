@@ -528,7 +528,7 @@ def login_is_required(ctx, response, case):
     config = {"auth": login.config}
     result = cli.run(server.wsdl_url, "--mode=positive", "--phases=stateful", "--seed=1", config=config)
     assert "SOAP fault `Server`: No GetReceipt" in result.stdout
-    assert set(login.outcomes) == {"accepted", "0 logins"}
+    assert set(login.outcomes) == {"accepted"}
 
     login.outcomes.clear()
     result = cli.main("replay", "--keep", config=config)
@@ -605,8 +605,46 @@ def service_with_public_calls(ctx):
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_soap_ignored_auth(ctx, cli, snapshot_cli):
     server = ctx.soap.serve(orders.orders_with_response(lambda: (CANCELLED, 200)))
-    arguments = ("--include-name=Orders.CancelOrder", "--mode=positive", AUTHORIZATION)
+    arguments = ("--include-name=Orders.CancelOrder", "--mode=positive", "--checks=ignored_auth", AUTHORIZATION)
     assert cli.run(server.wsdl_url, *RUN, *arguments) == snapshot_cli
+
+
+REPORT_IGNORED_AUTH = {"ignored_auth": {"enabled": True}}
+
+
+@pytest.mark.parametrize(
+    ("options", "config", "is_reported"),
+    [
+        ([], None, False),
+        (["--exclude-checks=not_a_server_error"], None, False),
+        (["--checks=ignored_auth"], None, True),
+        (["--checks=all"], None, True),
+        ([], {"checks": REPORT_IGNORED_AUTH}, True),
+        ([], {"phases": {"fuzzing": {"checks": REPORT_IGNORED_AUTH}}}, True),
+        ([], {"operations": [{"include-name": "Tickets.OpenTicket", "checks": REPORT_IGNORED_AUTH}]}, True),
+        ([], {"operations": [{"include-name": "Tickets.CloseTicket", "checks": REPORT_IGNORED_AUTH}]}, False),
+        (["--exclude-checks=ignored_auth"], {"checks": REPORT_IGNORED_AUTH}, False),
+    ],
+    ids=[
+        "default",
+        "another-check-excluded",
+        "selected",
+        "all-checks",
+        "config",
+        "phase-config",
+        "operation-config",
+        "config-of-another-operation",
+        "config-but-excluded",
+    ],
+)
+def test_soap_calls_without_credentials_are_sent_if_the_check_is_on(
+    cli, service_with_public_calls, options, config, is_reported
+):
+    server, calls = service_with_public_calls
+    arguments = ("--include-name=Tickets.OpenTicket", "--mode=positive", AUTHORIZATION)
+    result = cli.run(server.wsdl_url, *RUN, *arguments, *options, config=config)
+    assert ("ST401 API accepts requests without authentication" in result.stdout) is is_reported, result.stdout
+    assert (("urn:tickets/OpenTicket", None) in calls) is is_reported
 
 
 @pytest.mark.parametrize(
@@ -641,7 +679,10 @@ def test_soap_call_without_credentials_is_sent_once_for_each_operation(cli, serv
 )
 def test_soap_public_operation(cli, service_with_public_calls, command):
     server, calls = service_with_public_calls
-    config = {"operations": [{"include-name": "Tickets.OpenTicket", "checks": {"ignored_auth": {"enabled": False}}}]}
+    config = {
+        "checks": REPORT_IGNORED_AUTH,
+        "operations": [{"include-name": "Tickets.OpenTicket", "checks": {"ignored_auth": {"enabled": False}}}],
+    }
     result = cli.main(
         command[0],
         server.wsdl_url,
@@ -663,7 +704,9 @@ from test.apps.catalog.soap import orders
 app = orders.calculator().server
 """
     )
-    result = cli.run("/soap?wsdl", f"--app={module}:app", "--mode=positive", *RUN, AUTHORIZATION)
+    result = cli.run(
+        "/soap?wsdl", f"--app={module}:app", "--mode=positive", "--checks=ignored_auth", *RUN, AUTHORIZATION
+    )
     assert "ST401 API accepts requests without authentication" in result.stdout, result.stdout
 
 
@@ -682,6 +725,7 @@ def test_soap_connection_dropped_without_credentials(ctx, cli, tmp_path):
         server.wsdl_url,
         "--include-name=Orders.CancelOrder",
         "--mode=positive",
+        "--checks=ignored_auth",
         f"--report-har-path={report}",
         *RUN,
         AUTHORIZATION,
