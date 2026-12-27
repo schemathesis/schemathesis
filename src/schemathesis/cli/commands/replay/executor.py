@@ -762,7 +762,7 @@ def _evaluate_checks(
         elif not schema.documents_checked_part(check.name, case.operation, response) and schema.documents_checked_part(
             check.name, case.operation, recorded_response
         ):
-            status = status_label(schema.response_status_code(response), schema.status_name_for_code)
+            status = status_label(response.status_code, schema.status_name_for_code)
             check_outcomes.append(
                 CheckOutcome(
                     name=check.name,

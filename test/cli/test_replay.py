@@ -1164,6 +1164,8 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
 
     outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
     assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
+    # The status the server sent, not the one its fault stands for.
+    assert set(re.findall(r"the (\d+) response", result.stdout)) <= {str(replayed[1])}
 
 
 @skip_on_windows
