@@ -5982,9 +5982,12 @@ if __name__ == "__main__":
 @pytest.mark.snapshot(replace_reproduce_with=False, replace_phase_statistic=True)
 @pytest.mark.usefixtures("short_restart_timeout")
 def test_stateful_crash(subprocess_runner, cli, snapshot_cli):
-    app = """
+    app = (
+        STOP_LISTENING
+        + """
 import os
 from flask import Flask, jsonify, request
+from werkzeug.serving import make_server
 
 app = Flask(__name__)
 
@@ -6071,13 +6074,15 @@ def create_user():
 
 @app.route("/users/<int:user_id>", methods=["GET"])
 def get_user(user_id):
-    # Crash during stateful testing when following the link
+    # Crash during stateful testing when following the link. A dying server could still accept the request sent again.
+    stop_listening(server)
     os._exit(1)
 
 if __name__ == "__main__":
-    port = int(os.environ["PORT"])
-    app.run(host="127.0.0.1", port=port, debug=False)
+    server = make_server("127.0.0.1", int(os.environ["PORT"]), app, threaded=True)
+    server.serve_forever()
 """
+    )
 
     port = subprocess_runner.run_app(app)
 
