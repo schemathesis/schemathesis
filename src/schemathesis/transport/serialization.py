@@ -65,7 +65,7 @@ def _encode_percent_escapes(value: object, as_written: Iterable[Collection[str]]
     return DelimitedValue(value, quote(value, safe=COOKIE_SAFE_CHARACTERS + ",", errors="surrogatepass"))
 
 
-def _quote_path_segment(value: str) -> str:
+def quote_path_segment(value: str) -> str:
     if value == ".":
         return "%2E"
     if value == "..":
@@ -84,7 +84,7 @@ def quote_generated(parameters: dict[str, Any], listed: Mapping[str, Collection[
         if isinstance(value, DelimitedValue):
             parameters[key] = EncodedPath(value.encoded)
         elif isinstance(value, str):
-            parameters[key] = _quote_path_segment(unquote(value) if value in listed.get(key, ()) else value)
+            parameters[key] = quote_path_segment(unquote(value) if value in listed.get(key, ()) else value)
     return parameters
 
 
@@ -106,7 +106,7 @@ def quote_all(parameters: dict[str, Any]) -> dict[str, Any]:
         elif isinstance(value, str):
             # Unquote first to keep quoting idempotent for already-escaped inputs.
             # E.g. "%2E" should stay escaped and not become a raw "."
-            parameters[key] = _quote_path_segment(unquote(value))
+            parameters[key] = quote_path_segment(unquote(value))
     return parameters
 
 

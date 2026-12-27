@@ -7,7 +7,12 @@ from schemathesis.core.result import Ok
 from schemathesis.core.transforms import Unresolvable
 from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOutput
 from schemathesis.specs.openapi.stateful import LinkedBody
-from schemathesis.specs.openapi.stateful.link_values import count_matches, select_match, with_body_fields
+from schemathesis.specs.openapi.stateful.link_values import (
+    count_matches,
+    linked_path_value,
+    select_match,
+    with_body_fields,
+)
 from schemathesis.specs.openapi.stateful.links import OpenApiLink
 
 if TYPE_CHECKING:
@@ -50,6 +55,8 @@ def collect_link_candidates(
                 if resolved is _FAILED_EXTRACTION:
                     failed = True
                     break
+                if container_name == "path_parameters":
+                    resolved = linked_path_value(param.definition, resolved)
                 container_overrides[param_name] = resolved
             if failed:
                 break

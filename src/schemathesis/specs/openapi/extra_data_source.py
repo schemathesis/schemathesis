@@ -5,7 +5,6 @@ import re
 import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, TypeAlias
-from urllib.parse import unquote
 
 import jsonschema_rs
 
@@ -34,7 +33,7 @@ from schemathesis.specs.openapi.stateful.dependencies.naming import (
     referenced_values,
     trailing_path_parameter,
 )
-from schemathesis.specs.openapi.utils import read_from_wire
+from schemathesis.specs.openapi.utils import decoded_path_values, read_from_wire
 
 if TYPE_CHECKING:
     from random import Random
@@ -330,12 +329,7 @@ def _path_parameters_as_read(operation: APIOperation, case: Case) -> dict[str, A
 
     Coverage sends them as text, e.g. `"2"`, which would never pair with a schema declaring an integer.
     """
-    # Generated values are stored percent-encoded; the server reads them decoded
-    decoded = {
-        name: unquote(value) if isinstance(value, str) else value
-        for name, value in (case.path_parameters or {}).items()
-    }
-    return read_from_wire(operation, ParameterLocation.PATH, decoded)
+    return read_from_wire(operation, ParameterLocation.PATH, decoded_path_values(case.path_parameters or {}))
 
 
 @dataclass(slots=True)

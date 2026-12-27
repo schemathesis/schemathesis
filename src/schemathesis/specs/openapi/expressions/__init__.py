@@ -72,6 +72,16 @@ def evaluate_wildcard(expr: Any, output: StepOutput) -> Any:
     return UNRESOLVABLE
 
 
+def may_be_percent_encoded(expr: str) -> bool:
+    """Whether `expr` gives text that may be percent-encoded: recorded path parameters, parts of URLs or constants."""
+    parsed = parser.parse(expr)
+    return all(isinstance(node, nodes.String) for node in parsed) or any(
+        (isinstance(node, nodes.NonBodyRequest) and node.location == "path")
+        or (isinstance(node, (nodes.NonBodyRequest, nodes.HeaderResponse, BodyResponse)) and node.extractor is not None)
+        for node in parsed
+    )
+
+
 def prefer_recorded(value: object, recorded: object) -> object:
     """`value` with each wildcard match narrowed to `recorded` when it is among the matches, else to the first one."""
     if isinstance(value, MultiMatch):

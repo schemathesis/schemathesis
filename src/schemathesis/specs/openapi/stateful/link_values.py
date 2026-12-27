@@ -8,8 +8,10 @@ from schemathesis.core import NOT_SET
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE, content_key
+from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation.stateful.state_machine import BASE_EXPLORATION_RATE
-from schemathesis.specs.openapi.expressions import MultiMatch
+from schemathesis.specs.openapi.expressions import MultiMatch, may_be_percent_encoded
+from schemathesis.transport.serialization import quote_path_segment
 
 if TYPE_CHECKING:
     from random import Random
@@ -88,6 +90,21 @@ def with_body_fields(body: Any, fields: dict[str, Any]) -> Any:
     return merge_link_body(body, fields)
 
 
+def linked_path_value(definition: object, value: Any) -> Any:
+    """`value` as cases store path parameters: percent-encoded, so an id like `a%41` is sent as `a%2541`, not `aA`."""
+    if isinstance(value, MultiMatch):
+        return MultiMatch([linked_path_value(definition, item) for item in value.values])
+    if (
+        not isinstance(value, str)
+        or not isinstance(definition, str)
+        or may_be_percent_encoded(definition)
+        # Cannot be sent; generation rejects it later.
+        or contains_lone_surrogate(value)
+    ):
+        return value
+    return quote_path_segment(value)
+
+
 def _choose_match_index(transition: Transition, random: Random) -> int:
     """Position of the list item that every wildcard value of this transition is taken from."""
     extracted = [param for container in transition.parameters.values() for param in container.values()]
@@ -130,7 +147,10 @@ def _usable_parameters(transition: Transition) -> Iterator[tuple[ContainerName, 
     for container, data in transition.parameters.items():
         for name, extracted in data.items():
             if isinstance(extracted.value, Ok) and extracted.value.ok() not in (None, UNRESOLVABLE):
-                yield container, name, extracted.is_required, extracted.value.ok()
+                value = extracted.value.ok()
+                if container == "path_parameters":
+                    value = linked_path_value(extracted.definition, value)
+                yield container, name, extracted.is_required, value
 
 
 def _parameter_use_probability(

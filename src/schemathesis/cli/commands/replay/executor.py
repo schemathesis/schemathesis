@@ -570,6 +570,7 @@ def _apply_identity(case: Case, identities: EscalatingAuthProvider, name: str) -
 def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_body: str) -> list[LinkedValue]:
     from schemathesis.specs.openapi.expressions import body_pointers
     from schemathesis.specs.openapi.stateful import merge_link_body
+    from schemathesis.specs.openapi.stateful.link_values import linked_path_value
 
     schema = case.operation.schema
     linked: list[LinkedValue] = []
@@ -578,6 +579,8 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
         location, _, name = key.partition(".")
         recorded = schema.read_link_value(case, ParameterLocation(location), name, expression, parent_body)
         value = schema.resolve_link_value(expression, parent_output, recorded)
+        if location == ParameterLocation.PATH:
+            value = linked_path_value(expression, value)
         linked.append(
             LinkedValue(
                 location=location,
