@@ -18,6 +18,7 @@ from xmlschema.validators import (
 
 from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content, read_headers
 from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
+from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.simple_types import simple_type
 from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, request_message
 
@@ -55,8 +56,10 @@ class RequestSchema:
 def request_schema(operation: Operation) -> RequestSchema:
     """Schemas of the message and SOAP header values of an operation; raises `UnsupportedMessage`."""
     message = request_message(operation)
-    converter = Converter()
-    headers, omitted = _headers(message, converter)
+    converter = Converter(is_encoded=message.use == "encoded")
+    # Only literal headers are supported, whatever the body uses.
+    headers_converter = Converter(is_encoded=False)
+    headers, omitted = _headers(message, headers_converter)
     schema: JsonSchemaObject | None
     if operation.style == "rpc":
         properties = {}
@@ -77,7 +80,7 @@ def request_schema(operation: Operation) -> RequestSchema:
             schema = converter.convert(partial(converter.element, message.parts[0].element, blocked={"restriction"}))
     return RequestSchema(
         schema=_with_definitions(schema, converter, omitted) if schema is not None else None,
-        headers=_with_definitions(headers, converter, omitted) if headers["properties"] else None,
+        headers=_with_definitions(headers, headers_converter, omitted) if headers["properties"] else None,
         omitted=dict(sorted(omitted.items())),
     )
 
@@ -133,7 +136,8 @@ class _Source:
 class Converter:
     """Converts the components of one message, keeping its complex types as shared definitions."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, is_encoded: bool) -> None:
+        self._is_encoded = is_encoded
         self.definitions: dict[str, JsonSchemaObject] = {}
         self._names: dict[_Source, str] = {}
         # Why optional parts of each definition are never generated.
@@ -162,7 +166,10 @@ class Converter:
         try:
             if source.blocked is None:
                 members: dict[str, str] = {}
-                self.definitions[name] = self._complex(source.type, members)
+                if self._is_encoded and is_encoded_array(source.type):
+                    self.definitions[name] = {"type": "array", "items": self.of_type(array_item_type(source.type))}
+                else:
+                    self.definitions[name] = self._complex(source.type, members)
                 self.omitted[name] = {f"{name}.{member}": reason for member, reason in members.items()}
             else:
                 self.definitions[name], reason = self._choice_of_types(source.type, source.blocked)
@@ -210,6 +217,9 @@ class Converter:
         if type_.name == ANY_TYPE:
             # Sent as an empty element.
             return _object({}, [])
+        if is_encoded_array(type_):
+            # Every array type is derived from the one without a type of its items.
+            return self._reference(_Source(type_))
         blocked = DERIVATIONS & {*blocked, *type_.block.split()}
         has_derived = any(allowed is not type_ for allowed in _allowed_types(type_, blocked).values())
         return self._reference(_Source(type_, blocked if has_derived else None))
@@ -276,7 +286,7 @@ class Converter:
                 continue
             key = f"{ATTRIBUTE_PREFIX}{name}"
             try:
-                properties[key] = _attribute(attribute)
+                properties[key] = self._attribute(attribute)
             except UnsupportedMessage as exc:
                 # A valid message can leave an optional attribute out.
                 if attribute.use == "required":
@@ -290,6 +300,12 @@ class Converter:
             particles = self.particles(read_content(content), omitted)
             return _object({**properties, **particles["properties"]}, [*required, *particles["required"]])
         return _object({**properties, TEXT_KEY: simple_type(content)}, [*required, TEXT_KEY])
+
+    def _attribute(self, attribute: XsdAttribute) -> JsonSchemaObject:
+        if self._is_encoded:
+            # The encoding has a place only for elements.
+            raise UnsupportedMessage('attribute in a message with `use="encoded"`')
+        return {"const": attribute.fixed} if attribute.fixed is not None else simple_type(attribute.type)
 
     def particles(self, particles: list[Particle], omitted: dict[str, str]) -> JsonSchemaObject:
         """Object with the elements and groups that come together; records why optional ones are left out."""
@@ -357,7 +373,3 @@ def _allowed_types(declared: XsdComplexType, blocked: Set[str]) -> dict[str, Xsd
 def _omit(particle: Particle, exc: UnsupportedMessage, omitted: dict[str, str]) -> None:
     for member in members_of([particle]):
         omitted.setdefault(member.key, exc.reason)
-
-
-def _attribute(attribute: XsdAttribute) -> JsonSchemaObject:
-    return {"const": attribute.fixed} if attribute.fixed is not None else simple_type(attribute.type)

@@ -21,8 +21,9 @@ from schemathesis.generation.stateful.links import (
 )
 from schemathesis.specs.soap.content import Member, members_of, read_content
 from schemathesis.specs.soap.converter import ATTRIBUTE_PREFIX, TEXT_KEY
+from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.responses import MalformedEnvelope, read_message
-from schemathesis.specs.soap.wsdl import local_name
+from schemathesis.specs.soap.wsdl import UnsupportedMessage, local_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
     from schemathesis.specs.soap.wsdl import Message, Operation
 
 
+# Name of the items of an encoded array in paths. Services give them any name.
+ANY_ELEMENT = "*"
 # Text or a number, or an object with the text and attributes of an element.
 LinkValue: TypeAlias = "str | int | dict[str, JsonValue]"
 
@@ -104,6 +107,7 @@ def _is_linkable(type_: XsdType) -> bool:
     return (
         isinstance(type_, XsdComplexType)
         and not type_.abstract
+        and not is_encoded_array(type_)
         and not _has_elements(type_)
         and bool(_attributes(type_))
     )
@@ -183,7 +187,7 @@ def response_types(operation: Operation) -> dict[str, XsdType]:
 
 def _message_children(operation: Operation, message: Message | None, *, in_groups: bool) -> list[_Child]:
     """Elements directly inside the only child of a SOAP body."""
-    if message is None or message.use != "literal":
+    if message is None:
         return []
     if operation.style == "rpc":
         return [
@@ -197,6 +201,11 @@ def _message_children(operation: Operation, message: Message | None, *, in_group
 
 
 def _type_children(type_: XsdType, *, in_groups: bool) -> list[_Child]:
+    if is_encoded_array(type_):
+        try:
+            return [_Child(ANY_ELEMENT, array_item_type(type_), is_list=True, is_required=False)]
+        except UnsupportedMessage:
+            return []
     if not isinstance(type_, XsdComplexType) or not isinstance(type_.content, XsdGroup):
         return []
     content = read_content(type_.content)
@@ -266,7 +275,7 @@ def _read_items(node: Element, places: Mapping[str, _Place]) -> list[dict[str, L
 
 
 def _read_children(node: Element, element: str, places: Mapping[str, _Place]) -> list[dict[str, LinkedField]]:
-    children = [child for child in node if local_name(child.tag) == element]
+    children = [child for child in node if element in (local_name(child.tag), ANY_ELEMENT)]
     found: list[dict[str, LinkedField]] = []
     for position, child in enumerate(children, 1):
         step = element if len(children) == 1 else f"{element}[{position}]"
@@ -296,7 +305,7 @@ def response_value(response: Response, path: str, types: Mapping[str, XsdType]) 
     nodes = message.payloads
     for step in elements.split("/"):
         name, _, position = step.partition("[")
-        nodes = [child for node in nodes for child in node if local_name(child.tag) == name]
+        nodes = [child for node in nodes for child in node if name in (local_name(child.tag), ANY_ELEMENT)]
         if position:
             nodes = nodes[: int(position.removesuffix("]"))][-1:]
     values = (_read_value(node, attribute, type_) for node in nodes)

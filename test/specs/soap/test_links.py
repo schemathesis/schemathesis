@@ -1,3 +1,5 @@
+from functools import partial
+
 import pytest
 from hypothesis import settings
 
@@ -18,6 +20,7 @@ from schemathesis.specs.soap.stateful import LinkedValues, infer_links
 from test.apps.catalog.soap import orders, tickets
 
 OPEN, CLOSE, RECEIPT = "Tickets.OpenTicket", "Tickets.CloseTicket", "Tickets.GetReceipt"
+FIRST, SECOND = "T-00000000000a", "T-00000000000b"
 CLOSE_LINK = BodyLink(OPEN, CLOSE, {"ticket": "item/ticket", "queue": "item/queue"})
 RECEIPT_LINK = BodyLink(CLOSE, RECEIPT, {"receipt": "receipt"})
 
@@ -70,8 +73,12 @@ def test_values_reach_operations_that_take_them(ctx):
 
 @pytest.mark.parametrize(
     ("service", "operation"),
-    [(tickets.folders, "Tickets.RenameFolder"), (tickets.ticket_list, CLOSE)],
-    ids=["attributes", "last-item-of-a-list"],
+    [
+        (tickets.folders, "Tickets.RenameFolder"),
+        (tickets.ticket_list, CLOSE),
+        (partial(tickets.encoded_tickets, fails=True), CLOSE),
+    ],
+    ids=["attributes", "last-item-of-a-list", "last-item-of-an-encoded-array"],
 )
 def test_values_of_other_kinds_reach_operations_that_take_them(ctx, service, operation):
     schema = schemathesis.soap.from_url(ctx.soap.serve(service()).wsdl_url)
@@ -226,13 +233,12 @@ def test_infer_links_from_message_parts():
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        ('use="literal"', 'use="encoded"'),
         ('<wsdl:output message="tns:OpenTicketResponse"/>', ""),
         ('<wsdl:part name="parameters" element="tns:OpenTicketResponse"/>', ""),
         ('element="tns:OpenTicketResponse"', 'type="tns:Ticket"'),
         ('element="tns:OpenTicketResponse"', 'element="tns:total"'),
     ],
-    ids=["encoded", "one-way", "empty", "type-in-the-document-style", "simple"],
+    ids=["one-way", "empty", "type-in-the-document-style", "simple"],
 )
 def test_operations_without_links(old, new):
     types = f'{tickets.TYPES}<xs:element name="total" type="xs:int"/>'
@@ -240,6 +246,50 @@ def test_operations_without_links(old, new):
     document = tickets.tickets_wsdl(operations=operations, types=types)
     assert old in document
     assert links_of(schemathesis.soap.from_file(document.replace(old, new))) == []
+
+
+def load_encoded(types=tickets.ENCODED_TYPES, use="encoded", **operations):
+    operations = {**tickets.ENCODED_OPERATIONS, **operations}
+    return schemathesis.soap.from_file(tickets.tickets_wsdl(operations=operations, types=types, style="rpc", use=use))
+
+
+OPEN_ALL = "Tickets.OpenTickets"
+QUEUES = element("queues", "tns:Queues")
+GROUPS = tickets.array_type("Groups", "tns:Tickets[]")
+
+
+@pytest.mark.parametrize(
+    ("types", "returned", "taken", "expected"),
+    [
+        ("", element("tickets", "tns:Tickets"), CODE, {"ticket": "tickets/*/ticket"}),
+        (GROUPS, element("groups", "tns:Groups"), CODE, {"ticket": "groups/*/*/ticket"}),
+        ("", CODE, CODE, {"ticket": "ticket"}),
+        # An array has no value of its own to pass on.
+        (tickets.array_type("Queues", "xs:int[]"), QUEUES, QUEUES, None),
+        (tickets.array_type("Queues", "xs:int[,]"), QUEUES, element("total", "xs:int"), None),
+    ],
+    ids=["array", "array-of-arrays", "simple", "same-array", "unsupported-array"],
+)
+def test_infer_links_from_encoded_messages(types, returned, taken, expected):
+    schema = load_encoded(tickets.ENCODED_TYPES + types, OpenTickets=(SUBJECT, returned), CloseTicket=(taken, ""))
+    assert links_of(schema) == ([BodyLink(OPEN_ALL, CLOSE, expected)] if expected else [])
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        ("tickets/*/ticket", FIRST),
+        ("tickets/*[2]/ticket", SECOND),
+        ("tickets/*[5]/ticket", SECOND),
+        ("tickets/*[2]/queue", UNRESOLVABLE),
+    ],
+    ids=["first", "position", "shorter-array", "nil"],
+)
+def test_value_from_an_encoded_array(resolve, path, expected):
+    items = f'''<item><ticket>{FIRST}</ticket><queue>1</queue></item>
+      <Ticket><queue xmlns:i="{tickets.XSI}" i:nil="true"/><ticket>{SECOND}</ticket></Ticket>'''
+    content = returned(f'<tickets xmlns="">{items}</tickets>', "OpenTickets")
+    assert resolve(load_encoded(), path, content, "OpenTickets") == expected
 
 
 def test_infer_links_from_a_shared_element():
@@ -259,7 +309,6 @@ def test_type_that_contains_itself(resolve):
     assert resolve(schema, "item/ticket", returned(content)) == "T-00000000000b"
 
 
-FIRST, SECOND = "T-00000000000a", "T-00000000000b"
 FAULT = "<soap:Fault><faultcode>soap:Client</faultcode><faultstring>No</faultstring></soap:Fault>"
 
 

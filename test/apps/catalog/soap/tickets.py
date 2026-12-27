@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import re
 import uuid
 from xml.etree import ElementTree
@@ -38,6 +39,7 @@ def tickets_wsdl(
     operations: dict[str, tuple[str, str]] = OPERATIONS,
     types: str = TYPES,
     style: str = "document",
+    use: str = "literal",
 ) -> str:
     """WSDL of a service with `operations`; in the rpc style, each of their elements is a message part."""
     elements = messages = port_type = binding = ""
@@ -56,7 +58,7 @@ def tickets_wsdl(
             f'<wsdl:operation name="{name}"><wsdl:input message="tns:{name}"/>'
             f'<wsdl:output message="tns:{name}Response"/></wsdl:operation>'
         )
-        body = '<soap:body use="literal" namespace="urn:tickets"/>'
+        body = f'<soap:body use="{use}" namespace="urn:tickets"/>'
         binding += (
             f'<wsdl:operation name="{name}"><soap:operation soapAction="urn:tickets/{name}"/>'
             f"<wsdl:input>{body}</wsdl:input><wsdl:output>{body}</wsdl:output></wsdl:operation>"
@@ -212,6 +214,129 @@ def ticket_list() -> SoapApp:
             return _answer(operation, f"<total>3</total>{items}", "Client")
         closed = (payload.findtext("{urn:tickets}ticket"), payload.findtext("{urn:tickets}queue"))
         return _answer(operation, None, "Server" if closed in last else "Client")
+
+    return SoapApp(server=app)
+
+
+ENCODING = "http://schemas.xmlsoap.org/soap/encoding/"
+XSD = "http://www.w3.org/2001/XMLSchema"
+XSI = "http://www.w3.org/2001/XMLSchema-instance"
+
+
+def array_type(name: str, items: str) -> str:
+    """Type of an array in the SOAP encoding, e.g. with `xs:int[]` for `items`."""
+    return f"""<xs:complexType name="{name}"><xs:complexContent>
+    <xs:restriction xmlns:enc="{ENCODING}" base="enc:Array"><xs:attribute ref="enc:arrayType"
+      xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" wsdl:arrayType="{items}"/></xs:restriction>
+  </xs:complexContent></xs:complexType>"""
+
+
+# Operations of an rpc/encoded service, where the values for one are in the array that the other returns.
+ENCODED_TYPES = f"""{TYPES}{array_type("Labels", "xs:string[]")}{array_type("Tickets", "tns:Ticket[]")}
+  <xs:complexType name="Contact"><xs:all><xs:element name="email" type="xs:string" nillable="true"/>
+    <xs:element name="active" type="xs:boolean" minOccurs="0"/></xs:all></xs:complexType>
+  <xs:complexType name="Request"><xs:sequence><xs:element name="labels" type="tns:Labels"/>
+    <xs:element name="contact" type="tns:Contact"/>
+    <xs:element name="related" type="tns:Tickets" minOccurs="0"/></xs:sequence></xs:complexType>"""
+ENCODED_OPERATIONS = {
+    "OpenTickets": (
+        '<xs:element name="subject" type="xs:string"/><xs:element name="request" type="tns:Request"/>',
+        '<xs:element name="tickets" type="tns:Tickets"/>',
+    ),
+    "CloseTicket": (
+        '<xs:element name="ticket" type="tns:Code"/><xs:element name="queue" type="xs:int"/>',
+        '<xs:element name="closed" type="xs:boolean"/>',
+    ),
+}
+
+
+class EncodedReader:
+    """Reads a request in the SOAP encoding only by what the request itself says about types."""
+
+    def __init__(self, content: bytes) -> None:
+        self.types: dict[ElementTree.Element, tuple[str, str]] = {}
+        # Type and number of the items that arrays declare.
+        self.arrays: dict[ElementTree.Element, tuple[tuple[str, str], int]] = {}
+        self.root = self._parse(content)
+
+    def _parse(self, content: bytes) -> ElementTree.Element:
+        namespaces: list[tuple[str, str]] = []
+
+        def resolve(name: str) -> tuple[str, str]:
+            prefix, _, local = name.rpartition(":")
+            return next(uri for known, uri in reversed(namespaces) if known == prefix), local
+
+        events = ElementTree.iterparse(io.BytesIO(content), ("start-ns", "end-ns", "start"))
+        for event, item in events:
+            if event == "start-ns":
+                namespaces.append(item)
+            elif event == "end-ns":
+                namespaces.pop()
+            else:
+                if f"{{{XSI}}}type" in item.attrib:
+                    self.types[item] = resolve(item.attrib[f"{{{XSI}}}type"])
+                if f"{{{ENCODING}}}arrayType" in item.attrib:
+                    name, _, size = item.attrib[f"{{{ENCODING}}}arrayType"].removesuffix("]").partition("[")
+                    self.arrays[item] = (resolve(name), int(size))
+        return events.root
+
+    def read(self, element: ElementTree.Element) -> object:
+        if element.get(f"{{{XSI}}}nil") == "true":
+            return None
+        type_ = self.types[element]
+        if type_ == (ENCODING, "Array"):
+            items, size = self.arrays[element]
+            assert size == len(element)
+            assert {self.types.get(child, items) for child in element} <= {items, type_}
+            return [self.read(child) for child in element]
+        text = element.text or ""
+        if type_ == (XSD, "int"):
+            return int(text)
+        if type_ == (XSD, "boolean"):
+            return {"true": True, "false": False}[text]
+        if type_ in ((XSD, "string"), ("urn:tickets", "Code")):
+            return text
+        return {child.tag: self.read(child) for child in element}
+
+
+def decode(content: bytes) -> tuple[str, dict[str, object]]:
+    """Operation and arguments of a request in the SOAP encoding."""
+    reader = EncodedReader(content)
+    payload = reader.root[-1][0]
+    assert payload.get(f"{{{ENVELOPES['1.1']}}}encodingStyle") == ENCODING
+    return payload.tag.removeprefix("{urn:tickets}"), {child.tag: reader.read(child) for child in payload}
+
+
+def encoded_tickets(*, fails: bool = False) -> SoapApp:
+    """Rpc/encoded service that opens three tickets at once; if it `fails`, it does for the last one when closing it."""
+    app = Flask("encoded-tickets")
+    received = app.config["received"] = []
+    last: set[tuple[object, object]] = set()
+
+    @app.route("/soap", methods=["GET", "POST"])
+    def soap() -> Response:
+        if request.method == "GET":
+            document = tickets_wsdl(request.base_url, ENCODED_OPERATIONS, ENCODED_TYPES, style="rpc", use="encoded")
+            return Response(document, content_type="text/xml")
+        operation, arguments = decode(request.get_data())
+        received.append(arguments)
+        if operation == "CloseTicket":
+            if fails and (arguments["ticket"], arguments["queue"]) in last:
+                return _answer(operation, None, "Server")
+            return _answer(operation, '<closed xmlns="">true</closed>', "Client")
+        codes = [uuid.uuid4().hex[:12] for _ in range(3)]
+        opened = [(f"T-{code}", int(code[:6], 16)) for code in codes]
+        last.add(opened[-1])
+        items = "".join(
+            f'<item xsi:type="t:Ticket"><queue xsi:type="xsd:int">{queue}</queue>'
+            f'<ticket xsi:type="t:Code">{ticket}</ticket></item>'
+            for ticket, queue in opened
+        )
+        content = (
+            f'<tickets xmlns="" xmlns:t="urn:tickets" xmlns:xsd="{XSD}" xmlns:xsi="{XSI}" xmlns:enc="{ENCODING}" '
+            f'xsi:type="enc:Array" enc:arrayType="t:Ticket[3]">{items}</tickets>'
+        )
+        return _answer(operation, content, "Client")
 
     return SoapApp(server=app)
 

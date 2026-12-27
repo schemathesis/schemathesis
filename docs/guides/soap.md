@@ -181,7 +181,8 @@ For services in the same process, use [`from_wsgi` and `from_asgi`](../reference
 ## Current limitations
 
 - Only the fuzzing and [stateful](../explanations/stateful.md) [phases](../explanations/data-generation.md#testing-phases) run.
-- Operations with attachments or `use="encoded"` messages are reported as errors and not tested.
+- Operations with attachments are reported as errors and not tested.
+- `use="encoded"` messages work only in rpc-style SOAP 1.1 operations. Schemathesis sends them only valid requests and does not check responses against their types.
 - Optional elements and attributes of unsupported types are left out of requests and reported as [`unsupported_field`](../reference/warnings.md#unsupported_field) warnings.
 - WS-Addressing headers are sent only if the WSDL declares them as SOAP headers, and WS-Security covers only the [login](#authentication), without signatures, encryption or timestamps. Add others with a [`requests` auth class](auth.md#third-party-authentication), which receives the whole envelope as `request.body`.
 - [Fuzz dictionaries](fuzz-dictionary.md) do not apply. Set fixed values or use a `map_body` hook.
