@@ -144,7 +144,12 @@ def _replay_with_retries(
 
     for _ in range(MAX_REPLAY_ATTEMPTS):
         attempt = _replay_sequence(
-            crash.sequence, base_url=base_url, session=session, schema=schema, operation=operation
+            crash.sequence,
+            base_url=base_url,
+            session=session,
+            schema=schema,
+            operation=operation,
+            has_responded=outcome is not None or rejected_attempt is not None,
         )
         if not attempt.check_outcomes:
             # The replay aborted before it could evaluate anything; further attempts would abort the same way.
@@ -282,7 +287,12 @@ def _replay_sequence(
     session: requests.Session,
     schema: BaseSchema,
     operation: APIOperation | None,
+    has_responded: bool,
 ) -> ReplayOutcome:
+    """Send every step once.
+
+    `has_responded` tells whether the server responded to an earlier attempt.
+    """
     from requests import RequestException
 
     from schemathesis.auths import AuthContext, set_on_case
@@ -375,11 +385,11 @@ def _replay_sequence(
             # Passed explicitly, so configured headers win over recorded ones, as in a run.
             response = case.call(base_url=base_url, session=session, headers=dict(session.headers))
         except Exception as exc:
-            # A server that responded to an earlier step and refuses this one went away in between.
+            # Any request can crash the server, and a server that responded before and refuses this one went away.
             if (
-                step.response_status is None
+                sequence[-1].response_status is None
                 and isinstance(exc, RequestException)
-                and (is_dropped_connection(exc) or (step_outcomes and never_reached_server(exc)))
+                and (is_dropped_connection(exc) or ((step_outcomes or has_responded) and never_reached_server(exc)))
             ):
                 note = " ".join(get_request_error_extras(exc))
                 return ReplayOutcome(
