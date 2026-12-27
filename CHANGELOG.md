@@ -127,6 +127,8 @@
 - Internal error on malformed Open API links, like `links` given as a list.
 - `No progress can be made` error in stateful tests when some links or GraphQL IDs can never be used.
 - Stateful phase ending early when data for one GraphQL or gRPC operation cannot be generated.
+- Runtime error on links that reuse array path or query parameters.
+- Failures not reported when links send valid arrays as text, like `1,2`.
 - Stateful phase sending almost no requests to APIs with thousands of links between operations.
 
 #### Error feedback

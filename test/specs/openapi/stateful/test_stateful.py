@@ -6,6 +6,7 @@ import pytest
 import requests
 from fastapi import FastAPI, Header, HTTPException
 from hypothesis import HealthCheck, Phase, settings
+from hypothesis import strategies as st
 from hypothesis.control import current_build_context
 from hypothesis.errors import InvalidDefinition
 from hypothesis.internal.conjecture.data import Status
@@ -1566,6 +1567,73 @@ def test_linked_whole_float_sent_as_integer(ctx, response_factory, link_values, 
             values.append(input.case.path_parameters["userId"])
 
     assert {type(value) for value in values} == {int}
+
+
+@pytest.mark.parametrize(
+    ("target_items", "expected"),
+    [({}, GenerationMode.POSITIVE), ({"maxLength": 2, "maximum": 2}, GenerationMode.NEGATIVE)],
+    ids=["valid", "invalid"],
+)
+@pytest.mark.parametrize(
+    "items", [{"enum": ["a b", "c/d"]}, {"type": "integer", "minimum": 100}], ids=["text", "integer"]
+)
+@pytest.mark.parametrize(
+    ("location", "style"),
+    [
+        ("path", {}),
+        ("path", {"style": "label", "explode": True}),
+        ("query", {"explode": False}),
+        ("query", {"explode": True}),
+        ("query", {"style": "pipeDelimited", "explode": False}),
+        ("header", {}),
+    ],
+    ids=["path", "path-label", "query", "query-exploded", "query-pipes", "header"],
+)
+def test_linked_array_is_validated_by_its_items(ctx, response_factory, location, style, items, target_items, expected):
+    def ids(items):
+        schema = {"type": "array", "minItems": 2, "maxItems": 3, "items": items}
+        return {"name": "ids", "in": location, "required": True, "schema": schema, **style}
+
+    suffix = "/{ids}" if location == "path" else ""
+    schema = ctx.openapi.load_schema(
+        {
+            f"/users{suffix}": {
+                "get": {
+                    "parameters": [ids(items)],
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "links": {
+                                "GetOrders": {
+                                    "operationId": "getOrders",
+                                    "parameters": {"ids": f"$request.{location}.ids"},
+                                }
+                            },
+                        }
+                    },
+                }
+            },
+            f"/orders{suffix}": {
+                "get": {
+                    "operationId": "getOrders",
+                    "parameters": [ids({"type": items.get("type", "string"), **target_items})],
+                }
+            },
+        }
+    )
+    source = schema[f"/users{suffix}"]["GET"]
+    [link] = collect_transitions([source, schema[f"/orders{suffix}"]["GET"]]).operations[source.label].outgoing
+    response = Response.from_requests(response_factory.requests(content=b"{}", status_code=200), True)
+    modes = set()
+
+    @run_given(case=source.as_strategy(), data=st.data(), max_examples=10)
+    def test(case, data):
+        output = StepOutput(response=response, case=case)
+        step = data.draw(step_input_builder(target=link.target, link=link, modes=[GenerationMode.POSITIVE])(output))
+        if step.applied_parameters:
+            modes.add(step.case.meta.generation.mode)
+
+    assert modes == {expected}
 
 
 @pytest.mark.parametrize(

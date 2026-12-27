@@ -1616,6 +1616,79 @@ def test_request_refused_by_a_temporary_condition_is_sent_again(ctx, cli, status
 
 @pytest.mark.parametrize(
     "command",
+    [("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=10")],
+    ids=["run", "fuzz"],
+)
+@pytest.mark.parametrize("location", ["path", "query"])
+@pytest.mark.parametrize("target", ["parameter", "body-field-parameter", "body-field", "whole-body"])
+def test_link_reuses_array_parameter(ctx, cli, target, location, command):
+    def ids(items):
+        parameter = ctx.openapi.parameter(location, "ids", {"type": "array", "minItems": 2, "items": items})
+        return {**parameter, "explode": False}
+
+    source = f"$request.{location}.ids"
+    link = {
+        "parameter": {"parameters": {"ids": source}},
+        "body-field": {"requestBody": {"ids": source}},
+        "body-field-parameter": {"parameters": {"body.ids": source}},
+        "whole-body": {"requestBody": source, "x-schemathesis": {"merge_body": False}},
+    }[target]
+    suffix = "/{ids}" if location == "path" else ""
+    app = ctx.openapi.make_flask_app(
+        {
+            f"/users{suffix}": {
+                "get": {
+                    "parameters": [ids({"enum": ["linked-1", "linked-2"]})],
+                    "responses": {
+                        "200": {"description": "OK", "links": {"Order": {"operationId": "createOrder", **link}}}
+                    },
+                }
+            },
+            f"/orders{suffix}": {
+                "post": {
+                    "operationId": "createOrder",
+                    "parameters": [ids({"type": "string"})],
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": ["object", "string"], "properties": {"ids": {"type": "string"}}}
+                    ),
+                }
+            },
+        }
+    )
+
+    def users(ids=None):
+        return jsonify({})
+
+    def orders(ids=None):
+        body = request.get_json(silent=True)
+        sent = {
+            "parameter": ids or request.args.get("ids"),
+            "whole-body": body,
+        }.get(target, body.get("ids") if isinstance(body, dict) else None)
+        is_linked = isinstance(sent, str) and set(sent.split(",")) <= {"linked-1", "linked-2"}
+        return jsonify({}), 500 if is_linked else 200
+
+    route = "/<ids>" if location == "path" else ""
+    app.add_url_rule(f"/users{route}", view_func=users)
+    app.add_url_rule(f"/orders{route}", view_func=orders, methods=["POST"])
+
+    result = cli.main(
+        command[0],
+        ctx.openapi.serve(app).schema_url,
+        *command[1:],
+        "--mode=positive",
+        "--seed=1",
+        "-c",
+        "not_a_server_error",
+    )
+
+    assert re.findall(r"Server error|Runtime Error", result.output.split("SUMMARY")[1]) == ["Server error"], (
+        result.output
+    )
+
+
+@pytest.mark.parametrize(
+    "command",
     [("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=60")],
     ids=["run", "fuzz"],
 )

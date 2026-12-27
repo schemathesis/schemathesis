@@ -16,7 +16,12 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.jsonschema.types import to_json_type_name
 from schemathesis.core.output import escape_surrogates
-from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation
+from schemathesis.core.parameters import (
+    NAMED_PARAMETER_LOCATIONS,
+    ContainerName,
+    ParameterLocation,
+    plain_body_value,
+)
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation.stateful.state_machine import ExtractedParam, StepOutput, Transition
@@ -273,6 +278,8 @@ class OpenApiLink:
                 value = Ok(eval_fn(parameter.expression, output))
             except Exception as exc:
                 value = Err(exc)
+            if parameter.container_name == "body" and isinstance(value, Ok):
+                value = Ok(plain_body_value(value.ok()))
             container[parameter.name] = ExtractedParam(
                 definition=parameter.expression, value=value, is_required=parameter.is_required
             )
@@ -283,9 +290,10 @@ class OpenApiLink:
             value: Result[Any, Exception]
             try:
                 if self.is_inferred:
-                    value = Ok(expressions.evaluate_wildcard(self.body, output))
+                    body = expressions.evaluate_wildcard(self.body, output)
                 else:
-                    value = Ok(expressions.evaluate(self.body, output, evaluate_nested=True))
+                    body = expressions.evaluate(self.body, output, evaluate_nested=True)
+                value = Ok(plain_body_value(body))
             except Exception as exc:
                 value = Err(exc)
             return ExtractedParam(definition=self.body, value=value, is_required=True)
