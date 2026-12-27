@@ -89,6 +89,8 @@ A SOAP fault says who is responsible. `Server` and `Receiver` faults are server 
     SOAP fault `Server`: TypeError: object of type 'NoneType' has no len()
 ```
 
+A raw database error, such as `SQLSTATE[42S22]` or `You have an error in your SQL syntax`, is a server error in any response.
+
 Responses are also checked against the WSDL:
 
 - [`ST120`](../reference/failures.md#st120): the response is not a valid SOAP envelope

@@ -39,6 +39,7 @@ from schemathesis.specs.soap.authentication import check_credentials_are_require
 from schemathesis.specs.soap.configuration import fixed_body_values, with_fixed_values
 from schemathesis.specs.soap.content import members_of, read_headers
 from schemathesis.specs.soap.converter import HEADERS_KEY, RequestSchema, request_schema
+from schemathesis.specs.soap.database_errors import DatabaseError, find_database_error
 from schemathesis.specs.soap.envelope import InvalidValue, add_headers, write_envelope
 from schemathesis.specs.soap.faults import Fault, FaultKind
 from schemathesis.specs.soap.formats import alphabet, message_values
@@ -563,14 +564,14 @@ class SoapSchema(BaseSchema):
 
     @override
     def default_call_outcome(self, case: Case, response: Response) -> CallOutcome:
-        kind = self._fault_kind(response)
+        kind = self._error_kind(response)
         if kind is None:
             return super().default_call_outcome(case, response)
         return CallOutcome.REJECTED if kind is FaultKind.REJECTION else CallOutcome.UNINFORMATIVE
 
     @override
     def response_status_code(self, response: Response) -> int:
-        kind = self._fault_kind(response)
+        kind = self._error_kind(response)
         if kind is FaultKind.SERVER_ERROR:
             return SERVER_ERROR_STATUS
         if kind is FaultKind.REJECTION and response.status_code not in ACCESS_STATUSES:
@@ -580,7 +581,7 @@ class SoapSchema(BaseSchema):
     @override
     def is_response_status_expected(self, response: Response, expected_statuses: list[str]) -> bool:
         is_expected = super().is_response_status_expected(response, expected_statuses)
-        kind = self._fault_kind(response)
+        kind = self._error_kind(response)
         if kind is None:
             return is_expected
         if kind is not FaultKind.SERVER_ERROR:
@@ -598,7 +599,7 @@ class SoapSchema(BaseSchema):
         if isinstance(message, MalformedEnvelope):
             return not is_sent_before_service(message, response)
         if check_name == "not_a_server_error":
-            return self._fault_kind(response) is not FaultKind.UNKNOWN
+            return self._error_kind(response) is not FaultKind.UNKNOWN
         return message.fault is None or has_declared_detail(operation.definition.raw, message.fault)
 
     @override
@@ -609,8 +610,29 @@ class SoapSchema(BaseSchema):
             check_name, case.operation, response
         )
 
+    def _find_database_error(self, response: Response) -> DatabaseError | None:
+        """The database error in a response that does not say that the service failed."""
+        kind = self._fault_kind(response)
+        if kind is FaultKind.SERVER_ERROR or (kind is None and response.status_code >= 500):
+            return None
+        return find_database_error(response)
+
+    def _error_kind(self, response: Response) -> FaultKind | None:
+        """Who is responsible for the error in a response; `None` if it reports no error."""
+        if self._find_database_error(response) is not None:
+            return FaultKind.SERVER_ERROR
+        return self._fault_kind(response)
+
     @override
     def server_error(self, case: Case, response: Response) -> ServerError:
+        error = self._find_database_error(response)
+        if error is not None:
+            return ServerError(
+                operation=case.operation.label,
+                status_code=response.status_code,
+                message=f"Database error in the response: {error.message}",
+                origin=error.origin,
+            )
         fault = self._read_fault(response)
         if fault is None:
             return super().server_error(case, response)
