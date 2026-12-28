@@ -291,6 +291,18 @@ class EngineContext:
             return self.extra_data_source
         return None
 
+    def record_origin(self, case: Case, response: Response) -> None:
+        """Note which resources in the response the API had before the run."""
+        if self.extra_data_source is not None:
+            self.extra_data_source.record_origin(operation=case.operation, response=response, case=case)
+
+    def deletes_existing_data(self, case: Case) -> bool:
+        """Whether `case` deletes a resource the API had before the run."""
+        # The run may depend on such data, for example on the account it signs in with.
+        return self.extra_data_source is not None and self.extra_data_source.deletes_existing_data(
+            operation=case.operation, case=case
+        )
+
     def constants_value_source(self) -> ConstantsPool | None:
         # The pool is read-only during draws and values are picked with randomness drawn through Hypothesis, so strategies stay reproducible.
         if self.constants_pool.is_empty():

@@ -671,6 +671,8 @@ def _run_forever_thread(
                 # A failure is reported once, with the scenario that first sent the input.
                 skipped_duplicate = True
                 continue
+            if ctx.deletes_existing_data(case):
+                continue
             recorder.record_case(
                 case=case,
                 parent_id=link.transition.parent_id if link is not None else None,
@@ -691,6 +693,7 @@ def _run_forever_thread(
             recorder.record_response(case_id=case.id, response=response)
             responses_by_case[case.id] = [*rate_limited, response]
             record_auth_outcome(case, response.status_code)
+            ctx.record_origin(case, response)
             last_step = (operation, case, response)
 
         if skipped_duplicate and not recorder.cases:

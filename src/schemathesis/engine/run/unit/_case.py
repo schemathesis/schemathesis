@@ -127,13 +127,7 @@ def _response_outcome(case: Case, recorder: ScenarioRecorder) -> ResponseOutcome
 
 
 def _deletes_existing_data(case: Case, ctx: EngineContext) -> bool:
-    # Data the API had before the run may be what the run depends on, such as the account it signs in with.
-    return (
-        ctx.extra_data_source is not None
-        and case.meta is not None
-        and case.meta.phase.name is TestPhase.FUZZING
-        and ctx.extra_data_source.deletes_existing_data(operation=case.operation, case=case)
-    )
+    return case.meta is not None and case.meta.phase.name is TestPhase.FUZZING and ctx.deletes_existing_data(case)
 
 
 def _call_and_validate_once(*, case: Case, ctx: EngineContext, scenario: Scenario) -> None:
