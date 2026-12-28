@@ -1489,15 +1489,30 @@ def test_call_network_error_masks_sensitive_query(ctx, server, error, expected):
 
 @pytest.mark.parametrize("transport", ["requests", "wsgi", "asgi"])
 @pytest.mark.parametrize(
-    ("headers", "expected"),
+    ("arguments", "expected"),
     [
-        (None, "-H 'Authorization: [Filtered]' -H 'x-tenant: session'"),
-        ({"X-Tenant": "passed"}, "-H 'Authorization: [Filtered]' -H 'X-Tenant: passed'"),
-        ({"Cookie": "lang=passed"}, "-H 'Authorization: [Filtered]' -H 'x-tenant: session' -H 'Cookie: lang=passed'"),
+        ({}, "-H 'x-tenant: session' {url}"),
+        ({"headers": {"X-Tenant": "passed"}}, "-H 'X-Tenant: passed' {url}"),
+        ({"headers": {"Cookie": "lang=passed"}}, "-H 'x-tenant: session' -H 'Cookie: lang=passed' {url}"),
+        ({"cookies": {"lang": "passed"}}, "-H 'x-tenant: session' -H 'Cookie: lang=passed' {url}"),
+        (
+            {"headers": {"Cookie": "flag"}, "cookies": {"lang": "passed"}},
+            "-H 'x-tenant: session' -H 'Cookie: [Filtered]' {url}",
+        ),
+        ({"params": {"page": "2"}}, "-H 'x-tenant: session' '{url}?page=2'"),
+        ({"params": "api_key=s3cr3t"}, "-H 'x-tenant: session' '{url}?api_key=%5BFiltered%5D'"),
     ],
-    ids=["session", "session-and-call", "cookie-in-session-and-call"],
+    ids=[
+        "session",
+        "session-and-call",
+        "cookie-in-session-and-call",
+        "cookies",
+        "header-not-pairs-and-cookies",
+        "params",
+        "sensitive-params",
+    ],
 )
-def test_reproduction_command_of_failed_call_has_session_headers(ctx, transport, headers, expected):
+def test_reproduction_command_of_failed_call_has_session_and_passed_values(ctx, transport, arguments, expected):
     async def asgi_app(scope, receive, send):
         raise ZeroDivisionError
 
@@ -1506,13 +1521,14 @@ def test_reproduction_command_of_failed_call_has_session_headers(ctx, transport,
 
     session = requests.Session()
     session.headers.update({"Authorization": "Bearer s3cr3t", "x-tenant": "session"})
-    if headers and "Cookie" in headers:
+    if "Cookie" in arguments.get("headers", {}):
         session.headers["cookie"] = "lang=session"
     app = {"requests": None, "wsgi": wsgi_app, "asgi": asgi_app}[transport]
     case = ctx.openapi.load_operation("GET /items").Case()
     with refusing_url() as base_url, pytest.raises((requests.ConnectionError, ZeroDivisionError)) as exc_info:
-        case.call(base_url=base_url, session=session, headers=headers, **({"app": app} if app else {}))
-    assert exc_info.value.__notes__ == [f"\nReproduce with:\n\n    curl -X GET {expected} {base_url}/items"]
+        case.call(base_url=base_url, session=session, **arguments, **({"app": app} if app else {}))
+    command = f"curl -X GET -H 'Authorization: [Filtered]' {expected.format(url=f'{base_url}/items')}"
+    assert exc_info.value.__notes__ == [f"\nReproduce with:\n\n    {command}"]
 
 
 def test_merge_at():

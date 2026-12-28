@@ -381,6 +381,27 @@ def test_reproduce_with_overridden_base_url(ctx, tmp_path, validate):
     )
 
 
+@pytest.mark.parametrize("in_process", [False, True], ids=["network", "wsgi"])
+def test_reproduce_validated_response_after_another_call(ctx, in_process):
+    api = ctx.openapi.apps.failure()
+    case = schemathesis.openapi.from_url(api.schema_url)["/api/failure"]["GET"].Case(query={"page": "1", "size": "5"})
+    session = requests.Session()
+    session.params = {"tenant": "a"}
+    kwargs = {"session": session, "app": api.wsgi_app} if in_process else {"session": session}
+    params, cookies = {"page": "2"}, {"lang": "en"}
+    response = case.call(params=params, cookies=cookies, **kwargs)
+    params["page"] = cookies["lang"] = "changed"
+    case.call(params={"page": "3"}, cookies={"lang": "de"}, **kwargs)
+    with pytest.raises(FailureGroup) as exc_info:
+        case.validate_response(response)
+    insecure = " --insecure" if in_process else ""
+    assert exc_info.value.message == (
+        "Schemathesis found 1 distinct failure\n\n- ST101 Server error\n\n[500] Internal Server Error:\n\n"
+        "    `500: Internal Server Error`\n\nReproduce with:\n\n"
+        f"    curl -X GET -H 'Cookie: lang=en'{insecure} '{api.base_url}/api/failure?tenant=a&page=2&size=5'\n\n"
+    )
+
+
 @pytest.mark.parametrize("validate", [_call_then_validate, _send_then_validate])
 def test_reproduce_after_same_host_redirect(ctx, app_runner, validate):
     app = ctx.openapi.make_flask_app(

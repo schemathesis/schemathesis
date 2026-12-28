@@ -362,6 +362,8 @@ class Response:
     _override: Override | None
     # Whether the request sent credentials the caller passed as `auth` or `session.auth`.
     _explicit_auth: bool
+    # Query the case was sent with, next to the one in the base URL; `None` if there was none or it is not known.
+    _query: Mapping[str, Any] | str | None
     # Turns `content` into display text for failure output, for bodies that are not text.
     render_content: Callable[[bytes], str | None] | None
     # Replaces "[<code>] <reason>" in failure output, for responses whose status is not an HTTP status.
@@ -385,6 +387,7 @@ class Response:
         "_encoded_body",
         "_override",
         "_explicit_auth",
+        "_query",
         "render_content",
         "status_line",
         "app_exception",
@@ -405,6 +408,7 @@ class Response:
         stream_cut_short: bool = False,
         _override: Override | None = None,
         _explicit_auth: bool = False,
+        _query: Mapping[str, Any] | str | None = None,
         render_content: Callable[[bytes], str | None] | None = None,
         status_line: str | None = None,
         app_exception: BaseException | None = None,
@@ -425,6 +429,7 @@ class Response:
         self.stream_cut_short = stream_cut_short
         self._override = _override
         self._explicit_auth = _explicit_auth
+        self._query = _query
         self.render_content = render_content
         self.status_line = status_line
         self.app_exception = app_exception
@@ -479,6 +484,7 @@ class Response:
         verify: bool,
         _override: Override | None = None,
         _explicit_auth: bool = False,
+        _query: Mapping[str, Any] | str | None = None,
     ) -> Response:
         raw = response.raw
         raw_headers = raw.headers if raw is not None else {}
@@ -499,6 +505,7 @@ class Response:
             stream_cut_short=getattr(response, STREAM_CUT_SHORT_ATTRIBUTE, False),
             _override=_override,
             _explicit_auth=_explicit_auth,
+            _query=_query,
             app_exception=getattr(response, APP_EXCEPTION_ATTRIBUTE, None),
         )
 

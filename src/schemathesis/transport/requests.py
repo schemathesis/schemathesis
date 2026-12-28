@@ -339,6 +339,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                     }
                 ),
                 _explicit_auth=values.has_caller_auth,
+                _query=values.query,
             )
         except requests.exceptions.RequestException as exc:
             _mask_quoted_url(exc, config.output.sanitization)

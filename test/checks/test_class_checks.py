@@ -507,7 +507,7 @@ def test_failure_after_extra_requests_shows_every_response(ctx):
     case = schemathesis.openapi.from_url(api.schema_url)["/value"]["GET"].Case()
 
     with pytest.raises(FailureGroup) as exc:
-        case.call_and_validate(checks=[compare_versions])
+        case.call_and_validate(checks=[compare_versions], params={"page": "2"})
 
     assert exc.value.message == (
         "Schemathesis found 1 distinct failure\n\n"
@@ -520,8 +520,8 @@ def test_failure_after_extra_requests_shows_every_response(ctx):
         "[200] OK:\n\n"
         '    `{"version":"v3"}`\n\n'
         "Reproduce with:\n\n"
-        f"    curl -X GET {api.base_url}/value\n"
+        f"    curl -X GET '{api.base_url}/value?page=2'\n"
         "    # candidate\n"
-        f"    curl -X GET {api.base_url}/v2/value\n"
-        f"    curl -X GET {api.base_url}/v3/value\n\n"
+        f"    curl -X GET '{api.base_url}/v2/value?page=2'\n"
+        f"    curl -X GET '{api.base_url}/v3/value?page=2'\n\n"
     )
