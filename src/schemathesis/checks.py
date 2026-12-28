@@ -23,7 +23,7 @@ from schemathesis.core.failures import (
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.registries import Registry
-from schemathesis.core.transport import CallOutcome, Response
+from schemathesis.core.transport import CallOutcome, Response, has_header
 from schemathesis.engine import Status
 from schemathesis.generation.meta import MEDIA_TYPE_PROBES, CoverageScenario, coverage_scenario
 from schemathesis.generation.overrides import Override
@@ -142,6 +142,15 @@ class CheckInternals:
         """Send `probe` as a child of `parent` with the given transport settings."""
         if parent.operation.app is not None:
             kwargs.setdefault("app", parent.operation.app)
+        headers = kwargs.get("headers")
+        if headers:
+            in_effect = probe._without_hook_headers(headers)
+            # A header of the parent that the probe leaves out was replaced by the check, not removed by a hook.
+            kwargs["headers"] = {
+                name: value
+                for name, value in headers.items()
+                if name in in_effect or (has_header(parent.headers, name) and not has_header(probe.headers, name))
+            }
         self.record_case(parent_id=parent.id, case=probe)
         probe.settle_metadata()
         response = parent.operation.schema.transport.send(probe, **kwargs)
