@@ -696,8 +696,12 @@ def run_checks(
             except (Exception, SystemExit) as exc:
                 import requests
 
-                if ctx.internals.recorder is not None and not isinstance(exc, requests.RequestException):
-                    ctx.internals.recorder.record_check_error(name=name, case_id=case.id)
+                recorder = ctx.internals.recorder
+                if recorder is not None:
+                    if isinstance(exc, requests.RequestException):
+                        recorder.record_check_request_error(name=name, case=case, error=exc)
+                    else:
+                        recorder.record_check_error(name=name, case_id=case.id)
                 if isinstance(exc, SystemExit):
                     # Left alone, it silently ends the thread that tests the operation.
                     raise UnexpectedExit(exc) from exc

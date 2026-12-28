@@ -170,6 +170,7 @@
 - GraphQL operations not found by `st replay` when root types have custom names, like `RootQuery`.
 - Shell injection in reproduce commands and WFC scripts via crafted methods or paths in schemas.
 - Outdated wording like `422 Unprocessable Entity` in `ignored_auth` and schema loading errors before Python 3.13.
+- Wrong request in errors, reports and `st replay` when the server drops a check's request.
 - Useless reproduce commands flooding the output when an ASGI application fails to start.
 - Flask or Werkzeug clients passed as `session` logged out by generated cookies.
 - HTML report showing `Stopped by user` when a custom event handler fails mid-run.

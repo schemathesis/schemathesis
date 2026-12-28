@@ -30,7 +30,7 @@ from schemathesis.wfc.escalation import record_auth_outcome
 
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
-    from schemathesis.engine.context import EngineContext, TransportKwargs
+    from schemathesis.engine.context import EngineContext
     from schemathesis.engine.run.unit._scenario import Scenario
     from schemathesis.schemas import APIOperation
 
@@ -161,7 +161,7 @@ def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenari
         exc = InvalidSchema.from_malformed_media_type(
             exc, case.media_type, path=case.operation.path, method=case.operation.method
         )
-    network_error = _as_unrecoverable_network_error(exc, case, ctx, scenario.transport_kwargs)
+    network_error = _as_unrecoverable_network_error(exc, case, ctx, scenario)
     status = check_server_status(exc, case, ctx, scenario.recorder)
     if network_error is not None:
         # The server likely crashed; report only the original crash, not each refused connection
@@ -175,14 +175,16 @@ def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenari
 
 
 def _as_unrecoverable_network_error(
-    exc: Exception, case: Case, ctx: EngineContext, transport_kwargs: TransportKwargs
+    exc: Exception, case: Case, ctx: EngineContext, scenario: Scenario
 ) -> UnrecoverableNetworkError | None:
     if not isinstance(exc, TRANSPORT_ERRORS):
         return None
     suspect = ctx.server.find_suspect(exc)
     if suspect is None and not is_unrecoverable_network_error(exc):
         return None
-    code_sample = build_crash_sample(case, exc, transport_kwargs, suspect=suspect)
+    # A check may have sent the failed request.
+    sent = scenario.recorder.find_sent_case(exc) or case
+    code_sample = build_crash_sample(sent, exc, scenario.transport_kwargs, suspect=suspect)
     return UnrecoverableNetworkError(error=exc, code_sample=code_sample, case=case, has_suspect=suspect is not None)
 
 

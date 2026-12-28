@@ -342,6 +342,10 @@ class CrashWriter:
         if dropped is not None:
             fingerprint = _network_error_fingerprint(recorder, operation, dropped)
             return _crash_filename(operation, NETWORK_ERROR, fingerprint) in self._written
+        for name, dropped in _checks_with_dropped_requests(recorder, failing_case_id):
+            fingerprint = _network_error_fingerprint(recorder, operation, dropped)
+            if _crash_filename(operation, name, fingerprint) not in self._written:
+                return False
         for check in _reproducible_checks(recorder, failing_case_id):
             assert check.failure_info is not None
             failure = check.failure_info.failure
@@ -436,16 +440,29 @@ def _dropped_connection(recorder: RecordedScenario, case_id: str) -> DroppedConn
     return interaction.dropped_connection if interaction is not None else None
 
 
+def _checks_with_dropped_requests(recorder: RecordedScenario, case_id: str) -> list[tuple[str, DroppedConnection]]:
+    """Names of the checks that failed because the server dropped a request they sent."""
+    return [
+        (check.name, check.dropped_connection)
+        for check in recorder.checks.get(case_id, [])
+        if check.dropped_connection is not None
+    ]
+
+
 def build_crashes_from_recorder(
     *,
     recorder: RecordedScenario,
     failing_case_id: str,
     sanitization: SanitizationConfig,
 ) -> list[CrashFile]:
-    """Build one `CrashFile` per failing check on the terminal case, or one for its dropped connection."""
+    """Build one `CrashFile` per failing check on the terminal case, or one for its dropped connection.
+
+    A check whose own request was dropped has no failure; replay runs it again on the terminal case.
+    """
     failing_checks = _reproducible_checks(recorder, failing_case_id)
     dropped = _dropped_connection(recorder, failing_case_id)
-    if not failing_checks and dropped is None:
+    dropped_by_check = _checks_with_dropped_requests(recorder, failing_case_id)
+    if not failing_checks and dropped is None and not dropped_by_check:
         return []
 
     # Some failures (e.g. use-after-free) need a sibling case the parent chain omits; include those too.
@@ -600,6 +617,20 @@ def build_crashes_from_recorder(
             )
         ]
     crashes: list[CrashFile] = []
+    for name, error in dropped_by_check:
+        label = terminal_case.operation.label
+        checks = [CrashCheck(name=name, status=Status.ERROR.value, message=error.message)]
+        crashes.append(
+            CrashFile(
+                operation=label,
+                method=terminal_case.method,
+                path_template=terminal_case.path,
+                fingerprint=_network_error_fingerprint(recorder, label, error),
+                case_id=terminal_case.id,
+                code_sample=terminal_case.as_reproduction_command(headers=base_sequence[-1].request_headers),
+                sequence=[*base_sequence[:-1], replace(base_sequence[-1], checks=checks)],
+            )
+        )
     for check in failing_checks:
         failure_info = check.failure_info
         assert failure_info is not None
