@@ -195,6 +195,7 @@
 - Internal error or incomplete crash files when hooks set `case.query` to a string or pairs.
 - Internal errors and false failures when `case.cookies`, `case.headers` or `case.query` is set to `None`.
 - Reproduction commands for `HEAD` requests hanging or failing in curl.
+- Internal error on failed requests with IDs taken from filtered lists, like `?fields=a,b`.
 
 #### Python API
 
