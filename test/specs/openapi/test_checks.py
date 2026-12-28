@@ -533,12 +533,12 @@ def test_has_only_additional_properties_with_large_quantifier_pattern(ctx):
     assert has_only_additional_properties_in_non_body_parameters(case) is True
 
 
-def _boolean_parameter_case(ctx, location, value):
+def _scalar_parameter_case(ctx, location, schema, value):
     operation = ctx.openapi.load_operation(
         "GET /test",
         {
             "parameters": [
-                ctx.openapi.parameter(location.value, "flag", {"type": "boolean"}),
+                ctx.openapi.parameter(location.value, "flag", schema),
             ]
         },
     )
@@ -553,20 +553,32 @@ def _boolean_parameter_case(ctx, location, value):
     )
 
 
-_BOOLEAN_PARAMETER_LOCATIONS = [ParameterLocation.QUERY, ParameterLocation.HEADER, ParameterLocation.COOKIE]
+_SCALAR_PARAMETER_LOCATIONS = [ParameterLocation.QUERY, ParameterLocation.HEADER, ParameterLocation.COOKIE]
 
 
-@pytest.mark.parametrize("location", _BOOLEAN_PARAMETER_LOCATIONS, ids=["query", "header", "cookie"])
-def test_negative_data_rejection_ignores_extras_next_to_boolean_wire_value(ctx, response_factory, location):
-    # Booleans reach the check already as the text the wire sends.
-    case = _boolean_parameter_case(ctx, location, "false")
+@pytest.mark.parametrize("location", _SCALAR_PARAMETER_LOCATIONS, ids=["query", "header", "cookie"])
+@pytest.mark.parametrize(
+    ("schema", "value"),
+    [({"type": "boolean"}, "false"), ({"type": "integer", "minimum": 1}, "1"), ({"type": "number"}, "0.5")],
+    ids=["boolean", "integer", "number"],
+)
+def test_negative_data_rejection_ignores_extras_next_to_scalar_wire_value(
+    ctx, response_factory, location, schema, value
+):
+    # Scalars reach the check already as the text the wire sends.
+    case = _scalar_parameter_case(ctx, location, schema, value)
     assert has_only_additional_properties_in_non_body_parameters(case) is True
     assert negative_data_rejection(check_context(), response_factory.requests(), case) is None
 
 
-@pytest.mark.parametrize("location", _BOOLEAN_PARAMETER_LOCATIONS, ids=["query", "header", "cookie"])
-def test_negative_data_rejection_reports_invalid_boolean_next_to_extras(ctx, response_factory, location):
-    case = _boolean_parameter_case(ctx, location, "maybe")
+@pytest.mark.parametrize("location", _SCALAR_PARAMETER_LOCATIONS, ids=["query", "header", "cookie"])
+@pytest.mark.parametrize(
+    ("schema", "value"),
+    [({"type": "boolean"}, "maybe"), ({"type": "integer", "minimum": 1}, "0"), ({"type": "number"}, "half")],
+    ids=["boolean", "integer", "number"],
+)
+def test_negative_data_rejection_reports_invalid_scalar_next_to_extras(ctx, response_factory, location, schema, value):
+    case = _scalar_parameter_case(ctx, location, schema, value)
     assert has_only_additional_properties_in_non_body_parameters(case) is False
     with pytest.raises(AcceptedNegativeData):
         negative_data_rejection(check_context(), response_factory.requests(), case)

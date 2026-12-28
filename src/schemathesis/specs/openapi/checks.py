@@ -2034,20 +2034,28 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
 
             try:
                 value_without_additional_properties = _declared_values(value, container, properties, validator_cls)
+                # Nulls and numbers are sent as text, but in a mutated parameter that text may be a negated string.
                 if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)):
-                    # Generated nulls are sent as the text `null`, but in a mutated parameter it may be a negated string.
                     mutated = {
                         mutation.parameter
                         for mutation in phase_data.mutations
                         if mutation.parameter_location == location
                     }
-                    for name, item in value_without_additional_properties.items():
-                        if (
-                            name not in mutated
-                            and isinstance(item, str)
-                            and reads_as_null(item, make_validator(properties.get(name, {}), validator_cls).is_valid)
-                        ):
-                            value_without_additional_properties[name] = None
+                else:
+                    mutated = {phase_data.parameter} if phase_data.parameter_location == location else set()
+                for name, item in value_without_additional_properties.items():
+                    if name in mutated or not isinstance(item, str):
+                        continue
+                    parameter_schema = properties.get(name, {})
+                    is_valid_value = make_validator(parameter_schema, validator_cls).is_valid
+                    if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and reads_as_null(
+                        item, is_valid_value
+                    ):
+                        value_without_additional_properties[name] = None
+                    elif not is_valid_value(item):
+                        number = coerce_wire_string(item, parameter_types(parameter_schema))
+                        if number is not None:
+                            value_without_additional_properties[name] = number
                 is_valid = make_validator(schema, validator_cls).is_valid(value_without_additional_properties)
             except Exception:
                 # A pattern valid in Python but not in ECMA 262 leaves validity unknown; skip this location
