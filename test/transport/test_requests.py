@@ -10,6 +10,7 @@ from http.client import RemoteDisconnected, parse_headers
 import pytest
 import requests
 import trustme
+from flask import jsonify, request
 from urllib3.exceptions import ProtocolError
 
 import schemathesis
@@ -135,6 +136,29 @@ def test_session_with_non_http_adapter_mount_still_sends_request(ctx):
         session.mount("custom://", requests.adapters.BaseAdapter())
         assert case.call(session=session).status_code == 200
         session.adapters.pop("custom://")
+
+
+def test_login_in_session_sent_with_overlapping_calls(ctx, app_runner):
+    app = ctx.openapi.make_flask_app(
+        {path: {"get": {"responses": {"200": {"description": "OK"}}}} for path in ("/outer", "/inner")}
+    )
+    session = requests.Session()
+    session.auth = ("user", "pass")
+
+    @app.route("/outer")
+    def outer():
+        # Sent while the session is still busy with the outer request.
+        inner = schema["/inner"]["GET"].Case().call(session=session)
+        return jsonify([request.authorization.username, *inner.json()])
+
+    @app.route("/inner")
+    def inner():
+        return jsonify([request.authorization and request.authorization.username])
+
+    schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+
+    assert schema["/outer"]["GET"].Case().call(session=session).json() == ["user", "user"]
+    assert session.auth == ("user", "pass")
 
 
 @pytest.mark.parametrize(

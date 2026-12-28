@@ -1321,9 +1321,10 @@ def test_call_uses_configured_tls_verify(ctx, echo_app):
     assert schema["/users"]["GET"].Case().call().verify is False
 
 
-def _session_with_headers(headers):
+def _session_with_headers(headers, auth=None):
     session = requests.Session()
     session.headers.update(headers)
+    session.auth = auth
     return session
 
 
@@ -1336,6 +1337,11 @@ def _session_with_headers(headers):
         ({"headers": {"authorization": "Bearer configured"}}, {}, "Bearer configured"),
         ({}, {"headers": {"Authorization": "Bearer caller"}}, "Bearer caller"),
         ({}, {"session": _session_with_headers({"Authorization": "Bearer session"})}, "Bearer session"),
+        (
+            {},
+            {"session": _session_with_headers({"Authorization": "Bearer session"}, ("user", "pass")), "auth": None},
+            "Bearer session",
+        ),
         ({}, {}, "Basic bmV0cmM6c2VjcmV0"),
     ],
     ids=[
@@ -1344,6 +1350,7 @@ def _session_with_headers(headers):
         "configured-header-lowercase",
         "caller-header",
         "session-header",
+        "session-header-without-auth",
         "generated",
     ],
 )

@@ -555,6 +555,18 @@ def test_call_without_auth_drops_credentials_once(ctx, transport, configure, cre
 
 
 @pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
+def test_auth_object_of_schema_sent_over_session_one(ctx, transport):
+    schema = _load_credentials_echo(ctx, transport)
+    session = requests.Session()
+    session.auth = ("another", "login")
+    _configure_requests_auth(schema, session)
+    case = schema["/me"]["GET"].Case()
+    apply_configured_auth(case)
+
+    assert case.call(session=session).json() == BASIC
+
+
+@pytest.mark.parametrize("transport", ["network", "asgi", "wsgi"])
 def test_call_without_auth_sends_passed_credentials(ctx, transport):
     schema = _load_credentials_echo(ctx, transport)
     session = requests.Session()

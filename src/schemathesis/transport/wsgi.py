@@ -9,7 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from typing_extensions import override
 
-from schemathesis.core import Body, NotSet, media_types
+from schemathesis.core import NOT_SET, Body, NotSet, media_types
 from schemathesis.core.app_output import inside_application
 from schemathesis.core.rate_limit import ratelimit
 from schemathesis.core.timing import Instant
@@ -22,8 +22,6 @@ from schemathesis.transport import BaseTransport, SerializationContext
 from schemathesis.transport.prepare import (
     BODY_KWARGS,
     body_with_credentials,
-    drops_auth,
-    is_authorization_negated,
     is_form_data,
     is_sent_as,
     normalize_base_url,
@@ -34,7 +32,7 @@ from schemathesis.transport.prepare import (
     replaces_body,
     serialize_body,
 )
-from schemathesis.transport.request_values import RequestValues, choose_request_values
+from schemathesis.transport.request_values import Auth, RequestValues, choose_request_values
 from schemathesis.transport.requests import (
     REQUESTS_TRANSPORT,
     encode_non_object_multipart,
@@ -56,7 +54,7 @@ def _is_raw_multipart(media_type: str, payload: object) -> bool:
 
 def _authenticate(
     case: Case,
-    auth: Callable[[requests.PreparedRequest], requests.PreparedRequest] | tuple[str, str],
+    auth: Auth,
     data: dict[str, Any],
 ) -> requests.PreparedRequest:
     """Apply a `requests` auth to the request in `data`; handshake auths need a network round-trip and change nothing.
@@ -193,6 +191,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         **kwargs: Any,
     ) -> Response:
         import requests
+        from werkzeug.datastructures import Authorization
 
         # Werkzeug clients have no headers of their own.
         network_session = session if isinstance(session, requests.Session) else None
@@ -204,19 +203,18 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             headers=kwargs.pop("headers", None),
             params=params,
             cookies=passed_cookies,
+            auth=kwargs.get("auth", NOT_SET),
         )
         timeout = kwargs.pop("timeout", None)
         # Socket-level settings have no in-process equivalent.
         for name in ("max_redirects", "verify", "cert", "proxies"):
             kwargs.pop(name, None)
-        auth = None
         session_cookies: dict[str, Any] = {}
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
             hidden = values.hidden_cookies
             session_cookies = {name: value for name, value in session.cookies.get_dict().items() if name not in hidden}
             passed_cookies = {**session_cookies, **passed_cookies}
-            auth = None if drops_auth(kwargs) or is_authorization_negated(case) else session.auth
             session = None
         application = kwargs.pop("app")
         base_url = normalize_base_url(kwargs.pop("base_url", None), host=wsgi.HOST)
@@ -250,14 +248,11 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         data["headers"] = {
             name: value for name, value in data["headers"].items() if not has_header(removed_headers, name)
         }
-        is_authorization_excluded = has_header(removed_headers, "Authorization")
-        # The passed auth takes precedence over the one of the case, then the session, as it does for network calls.
-        applied_auth = None if is_authorization_excluded else case._auth or auth
-        passed_auth = kwargs.get("auth")
+        authenticated = None
         # The test client itself accepts werkzeug's own `Authorization`.
-        if isinstance(passed_auth, tuple) or callable(passed_auth):
-            applied_auth = data.pop("auth")
-        authenticated = _authenticate(case, applied_auth, data) if applied_auth is not None else None
+        if values.auth is not None and not isinstance(values.auth, Authorization):
+            data.pop("auth", None)
+            authenticated = _authenticate(case, values.auth, data)
 
         # The test client replaces a `Cookie` header with its own cookies, so one sent as written needs it to have none
         is_cookie_header_sent = session is None and has_header(data["headers"], "Cookie")
@@ -302,7 +297,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         requests_kwargs = REQUESTS_TRANSPORT.serialize_with_values(
             case,
-            replace(values, cookies=cookies),
+            replace(values, cookies=cookies, auth=None),
             {"base_url": base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST), **body},
         )
         # The reported request is the one sent, with the caller's body rather than the generated one.
@@ -348,7 +343,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             _override=Override.from_send_kwargs(
                 {"headers": values.added_headers, "params": params, "cookies": passed_cookies}
             ),
-            _explicit_auth=kwargs.get("auth") is not None or (auth is not None and not is_authorization_excluded),
+            _explicit_auth=values.has_caller_auth,
             app_exception=captured.exception,
         )
 
