@@ -18,6 +18,7 @@ from schemathesis.core.behaviors import BehaviorFeature, Exchange, Source, is_wr
 from schemathesis.core.errors import HookExecutionError, IncorrectUsage, format_exception
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.marks import Mark
+from schemathesis.core.parameters import ValueSource
 from schemathesis.core.transport import CallOutcome, Response
 from schemathesis.filters import FilterSet, OperationContext, attach_filter_chain
 from schemathesis.generation.suggestions import HOOKS_SOURCE
@@ -392,7 +393,7 @@ def call_map_case(hook: Callable, context: HookContext, case: Case) -> Case:
     mapped = hook(context, case)
     # The coverage phase skips cases for which the hook returns nothing.
     if mapped is not None:
-        mapped._record_hook_headers(before)
+        mapped._record_hook_headers(before, ValueSource.DATA_GENERATION_HOOK)
     return mapped
 
 
@@ -410,7 +411,7 @@ def _call_flatmap_case(hook: Callable, context: HookContext, case: Case) -> st.S
     before = dict(case.headers)
 
     def record(mapped: Case) -> Case:
-        mapped._record_hook_headers(before)
+        mapped._record_hook_headers(before, ValueSource.DATA_GENERATION_HOOK)
         return mapped
 
     strategy = hook(context, case)

@@ -831,6 +831,27 @@ def test_before_call_changes_header_of_session_and_call(ctx):
     ] == [("hook", "hook", "call")] * 2
 
 
+@pytest.mark.parametrize("sends_case", [False, True], ids=["sets-header", "sends-case"])
+def test_before_call_header_wins_over_map_case_and_call(ctx, sends_case):
+    api = ctx.openapi.apps.success()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        case.headers["X-Key"] = "before-call"
+
+    @schemathesis.hook
+    def map_case(context, case):
+        if sends_case:
+            case.call()
+        else:
+            case.headers["X-Key"] = "map-case"
+        return case
+
+    (case,) = examples.generate_many(schema["/api/success"]["GET"].as_strategy(), 1)
+    assert case.call(headers={"X-Key": "call"}).request.headers["X-Key"] == "before-call"
+
+
 @pytest.mark.parametrize("spec", ["openapi", "graphql"])
 @pytest.mark.parametrize("name", ["map_case", "map_headers"])
 def test_headers_passed_by_test_win_over_data_generation_hooks(ctx, name, spec):

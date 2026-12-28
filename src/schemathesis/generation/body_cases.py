@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 from schemathesis import auths
 from schemathesis.core import NotSet
 from schemathesis.core.control import SkipTest
+from schemathesis.core.parameters import ValueSource
 from schemathesis.core.timing import Instant
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.reporting import UnsatisfiableSchema, unsatisfiable_cause
@@ -75,7 +76,7 @@ def draw_case(
         ),
     )
     headers = parameters.get("headers")
-    case._record_hook_headers(headers if isinstance(headers, dict) else {})
+    case._record_hook_headers(headers if isinstance(headers, dict) else {}, ValueSource.DATA_GENERATION_HOOK)
     auths.set_on_case(case, auths.AuthContext(operation=operation, app=operation.app), auth_storage)
     return case
 
