@@ -143,8 +143,15 @@ def iter_outputs_from_response(
     elif not isinstance(schema, dict):
         return None
 
+    target_resolver, resolved = maybe_resolve_with_resolver(schema, current_resolver, allow_boolean=True)
     example_output = _output_from_examples(
-        schema=schema, method=method, path=path, response=response, state=state, resolver=current_resolver
+        schema=schema,
+        shape=_schema_from_examples(resolved, target_resolver, response),
+        method=method,
+        path=path,
+        response=response,
+        state=state,
+        resolver=current_resolver,
     )
     if example_output is not None:
         yield example_output
@@ -190,7 +197,7 @@ def iter_outputs_from_response(
     parent_ref = schema.get("$ref")
     # The same `$ref` text names different schemas in different documents.
     parent_uri = resolve_reference_uri(current_resolver.base_uri, parent_ref) if isinstance(parent_ref, str) else None
-    current_resolver, resolved = maybe_resolve_with_resolver(schema, current_resolver, allow_boolean=True)
+    current_resolver = target_resolver
 
     # Envelopes like `{data: {...}}` or `{result: {...}, status: ..., time: ...}`
     pointer = None
@@ -332,14 +339,14 @@ def iter_outputs_from_response(
 def _output_from_examples(
     *,
     schema: JsonSchemaObject,
+    shape: JsonSchemaObject | None,
     method: str,
     path: str,
     response: OpenApiResponse,
     state: InferenceState,
     resolver: Resolver,
 ) -> OutputSlot | None:
-    """The resource that examples show when the response schema declares no fields; `None` if they do not identify it."""
-    shape = _schema_from_examples(schema, resolver, response)
+    """The resource that `shape`, the schema of the response's examples, identifies, if any."""
     if shape is None:
         return None
     # `GET /orders` returning `["N_1", "N_2"]` lists Order identifiers
@@ -388,39 +395,42 @@ def _output_from_examples(
 
 
 # Keywords that describe the fields or items of a value
-_SHAPE_KEYWORDS = (
-    "const",
-    "if",
-    "prefixItems",
-    "required",
-    "properties",
-    "patternProperties",
-    "additionalProperties",
-    "items",
-    "allOf",
-    "anyOf",
-    "oneOf",
-    "enum",
+_SHAPE_KEYWORDS = frozenset(
+    {
+        "const",
+        "if",
+        "prefixItems",
+        "required",
+        "properties",
+        "patternProperties",
+        "additionalProperties",
+        "items",
+        "allOf",
+        "anyOf",
+        "oneOf",
+        "enum",
+    }
 )
 
 
 def _schema_from_examples(
-    schema: JsonSchemaObject, resolver: Resolver, response: OpenApiResponse
+    resolved: Mapping[str, Any], resolver: Resolver, response: OpenApiResponse
 ) -> JsonSchemaObject | None:
     """Schema of the response's examples when its own one declares no fields; `None` if it does or no example fits."""
-    resolver, resolved = maybe_resolve_with_resolver(schema, resolver)
-    types = get_types(cast(dict, resolved))
     described = resolved
     if resolved.get("type") == "array" and isinstance(resolved.get("items"), dict):
         _, described = maybe_resolve_with_resolver(resolved["items"], resolver)
         if not _may_be_object(described):
             return None
     # `additionalProperties: true` allows any field without naming one.
-    if any(described.get(keyword) not in (None, True, {}, []) for keyword in _SHAPE_KEYWORDS):
+    if any(described[keyword] not in (None, True, {}, []) for keyword in _SHAPE_KEYWORDS & described.keys()):
         return None
     examples = list(response.iter_raw_schema_examples())
     if "example" in resolved:
         examples.append(resolved["example"])
+    if not examples:
+        return None
+    types = get_types(cast(dict, resolved))
     shapes = [
         schema_from_value(example)
         for example in examples
