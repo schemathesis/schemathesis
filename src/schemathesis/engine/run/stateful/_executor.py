@@ -1,6 +1,7 @@
 from __future__ import annotations  # noqa: I001
 
 import queue
+import sys
 import time
 import unittest
 from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
@@ -10,7 +11,14 @@ import hypothesis
 import requests
 from hypothesis import reject
 from hypothesis.control import current_build_context
-from hypothesis.errors import Flaky, HypothesisWarning, InvalidDefinition, Unsatisfiable, UnsatisfiedAssumption
+from hypothesis.errors import (
+    Flaky,
+    HypothesisException,
+    HypothesisWarning,
+    InvalidDefinition,
+    Unsatisfiable,
+    UnsatisfiedAssumption,
+)
 from hypothesis.stateful import Rule
 
 from schemathesis.checks import CheckContext, CheckFunction, validate
@@ -479,6 +487,29 @@ def _hold_suite_recorder(
         suite_recorders.append(recorder)
 
 
+def _keep_scenario_error(ctx: StatefulContext, exc: BaseException | None) -> None:
+    """Keep the first error that ended a scenario of the suite; failed checks are reported when they happen."""
+    if (
+        ctx.scenario_error is None
+        and isinstance(exc, Exception)
+        and not isinstance(exc, HypothesisException)
+        and not is_inconsistent_replay(exc)
+    ):
+        ctx.scenario_error = exc
+
+
+def _report_suite_errors(ctx: StatefulContext, error_events: list[events.EngineEvent]) -> bool:
+    """Report each error once; `True` when the suite ended without its first error, which is reported too."""
+    error = ctx.scenario_error
+    is_missing = error is not None and not any(isinstance(event, events.NonFatalError) for event in error_events)
+    if error is not None and is_missing:
+        error_events = [*error_events, _stateful_error(error)]
+    for event in error_events:
+        if not isinstance(event, events.NonFatalError) or ctx.mark_error_reported(event.value):
+            ctx.event_queue.put(event)
+    return is_missing
+
+
 def _report_unbuildable_operations(ctx: StatefulContext) -> bool:
     """Report operations left out since the last report; `True` when there were any."""
     unreported = ctx.take_unreported_unbuildable()
@@ -645,6 +676,7 @@ def instrument(
             )
 
         def teardown(self) -> None:
+            _keep_scenario_error(ctx, sys.exception())
             build_ctx = current_build_context()
             ctx.event_queue.put(
                 events.ScenarioFinished(
@@ -734,8 +766,8 @@ def execute_state_machine_loop(
                     engine=engine,
                     ctx=ctx,
                 )
-                for error_event in error_events:
-                    event_queue.put(error_event)
+                if _report_suite_errors(ctx, error_events) and suite_status is not Status.INTERRUPTED:
+                    suite_status = Status.ERROR
             finally:
                 if _report_unbuildable_operations(ctx):
                     suite_status = Status.ERROR

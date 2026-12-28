@@ -142,17 +142,29 @@ def before_call(context, case, kwargs):
     assert cli.run(api.schema_url, f"--phases={phase}", "--max-examples=1", hooks=module) == snapshot_cli
 
 
+# An error on the first call only does not repeat when Hypothesis replays the scenario.
+@pytest.mark.parametrize("errors", ["repeat(True)", "chain([True], repeat(False))"], ids=["every-call", "first-call"])
 @pytest.mark.snapshot(replace_phase_statistic=True)
-def test_before_call_error_in_stateful_phase(ctx, cli, snapshot_cli):
+def test_before_call_error_in_stateful_phase(ctx, cli, snapshot_cli, errors):
     api = ctx.openapi.apps.users_crud()
     module = ctx.write_pymodule(
-        """
+        f"""
+from itertools import chain, repeat
+
+errors = {errors}
+
 @schemathesis.hook
 def before_call(context, case, kwargs):
-    raise ValueError("boom")
+    if next(errors):
+        raise ValueError("boom")
         """
     )
-    assert cli.run(api.schema_url, "--phases=stateful", "--max-examples=1", hooks=module) == snapshot_cli
+    assert (
+        cli.run(
+            api.schema_url, "--phases=stateful", "--max-examples=1", "--checks=content_type_conformance", hooks=module
+        )
+        == snapshot_cli
+    )
 
 
 # A delay on the first call only does not repeat when Hypothesis replays the test case.
