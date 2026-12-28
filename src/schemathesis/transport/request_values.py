@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeAlias
 
 from schemathesis.auths import replaceable_login_cookies
+from schemathesis.core import NOT_SET, NotSet
 from schemathesis.transport.prepare import (
     get_header_cookies,
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
     get_session_params,
+    is_authorization_negated,
     merge_params,
     prepare_cookies,
     prepare_headers,
@@ -25,6 +27,8 @@ if TYPE_CHECKING:
     from requests.structures import CaseInsensitiveDict
 
     from schemathesis.generation.case import Case
+
+Auth: TypeAlias = "Callable[[requests.PreparedRequest], requests.PreparedRequest] | tuple[str, str]"
 
 
 @dataclass(slots=True)
@@ -46,6 +50,9 @@ class RequestValues:
     is_cookie_header_split: bool
     # A query string if some values have to be sent exactly as they are written.
     query: Mapping[str, Any] | str | None
+    auth: Auth | None
+    # Whether the caller passed credentials as `auth` or keeps them in the session.
+    has_caller_auth: bool
 
     @property
     def hidden_cookies(self) -> set[str]:
@@ -60,6 +67,7 @@ def choose_request_values(
     headers: Mapping[str, object] | None = None,
     params: Mapping[str, Any] | str | None = None,
     cookies: Mapping[str, Any] | None = None,
+    auth: Auth | NotSet | None = NOT_SET,
 ) -> RequestValues:
     """Values to send `case` with, given the `session` it goes through and what the caller passes."""
     from requests.structures import CaseInsensitiveDict
@@ -77,6 +85,8 @@ def choose_request_values(
         for name in generated_logins:
             if name in session.cookies:
                 request_cookies.pop(name, None)
+
+    chosen_auth, has_caller_auth = _choose_auth(case, session, auth)
     return RequestValues(
         headers=prepare_headers(case, added_headers),
         added_headers=added_headers,
@@ -86,6 +96,8 @@ def choose_request_values(
         generated_logins=generated_logins,
         is_cookie_header_split=header_cookies is not None,
         query=_choose_query(case, session, params),
+        auth=chosen_auth,
+        has_caller_auth=has_caller_auth,
     )
 
 
@@ -103,3 +115,15 @@ def _choose_query(
     if not isinstance(query, Mapping):
         return query
     return {**get_session_params(case, session.params), **query}
+
+
+def _choose_auth(
+    case: Case, session: requests.Session | None, passed: Auth | NotSet | None
+) -> tuple[Auth | None, bool]:
+    """Auth to send, and whether the caller has set one."""
+    if not isinstance(passed, NotSet):
+        return passed, passed is not None
+    if is_authorization_negated(case):
+        return None, False
+    session_auth = session.auth if session is not None else None
+    return case._auth or session_auth, session_auth is not None

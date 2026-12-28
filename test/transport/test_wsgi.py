@@ -14,6 +14,7 @@ import requests
 from flask import Flask, Response, abort, got_request_exception, jsonify, request
 from requests.auth import HTTPBasicAuth
 from werkzeug import Client
+from werkzeug.datastructures import Authorization
 from werkzeug.exceptions import HTTPException
 
 import schemathesis
@@ -470,6 +471,22 @@ def test_auth_passed_to_call_replaces_session_one(ctx, auth):
     expected = ["Basic dXNlcjpwYXNz", None]
     assert response.json() == expected
     assert [response.request.headers.get(name) for name in ("Authorization", "X-Signature")] == expected
+
+
+def test_werkzeug_auth_passed_to_call_replaces_session_one(ctx):
+    app = Flask(__name__)
+
+    @app.route("/me")
+    def me():
+        return jsonify([request.headers.get("Authorization"), request.headers.get("X-Signature")])
+
+    session = requests.Session()
+    session.auth = sign_request
+    auth = Authorization("basic", {"username": "user", "password": "pass"})
+
+    response = ctx.openapi.load_operation("GET /me").Case().call(app=app, session=session, auth=auth)
+
+    assert response.json() == ["Basic dXNlcjpwYXNz", None]
 
 
 def add_token(request):

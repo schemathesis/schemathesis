@@ -4,7 +4,8 @@ import binascii
 import inspect
 import json
 import os
-from collections.abc import Iterator, Mapping, MutableMapping
+from collections.abc import Generator, Iterator, Mapping
+from contextlib import contextmanager
 from functools import partial
 from http.client import RemoteDisconnected
 from io import BytesIO
@@ -18,7 +19,7 @@ from typing_extensions import override
 from urllib3.exceptions import DecodeError, MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.filepost import encode_multipart_formdata
 
-from schemathesis.core import Body, NotSet, media_types
+from schemathesis.core import NOT_SET, Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
 from schemathesis.core.jsonschema import get_types, resolve_ref_in_bundle_of
@@ -149,20 +150,40 @@ class ManagedCookiesSession(SameHostRedirectsSession):
 _NO_HOST = "invalid"
 
 
-def _refuses_login_of_host(
-    case: Case, data: dict[str, Any], kwargs: dict[str, Any], values: RequestValues, session: requests.Session | None
-) -> bool:
+def _refuses_login_of_host(case: Case, data: dict[str, Any], kwargs: dict[str, Any], values: RequestValues) -> bool:
     """Whether the login that the URL or netrc has for the host must stay out of the request."""
     if data.get("auth") is not None:
         return False
     if drops_auth(kwargs) or is_authorization_negated(case):
         return True
-    if (session is not None and session.auth) or "Authorization" not in data["headers"]:
+    if "Authorization" not in data["headers"]:
         return False
     if case._has_explicit_auth:
         return True
     configured = case.operation.schema.config.headers_for(operation=case.operation)
     return has_header(values.added_headers or {}, "Authorization") or has_header(configured, "Authorization")
+
+
+@contextmanager
+def _without_own_values(session: requests.Session, values: RequestValues) -> Generator[None]:
+    """Keep the session from adding its own values to a request that already has the chosen ones."""
+    headers, params = session.headers, session.params
+    hidden = values.hidden_cookies
+    # Other cookies stay, as the client matches them with the URL.
+    cookies = [(cookie, cookie.domain) for cookie in session.cookies if cookie.name in hidden]
+    session.headers = {}
+    if isinstance(params, Mapping):
+        session.params = {}
+    for cookie, _ in cookies:
+        # Kept in the session, so a response can still replace or delete it.
+        cookie.domain = _NO_HOST
+    try:
+        yield
+    finally:
+        session.headers = headers
+        session.params = params
+        for cookie, domain in cookies:
+            cookie.domain = domain
 
 
 class RequestsTransport(BaseTransport["requests.Session"]):
@@ -202,8 +223,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         extra = serialize_body(case, serializer, kwargs)
 
-        if case._auth is not None:
-            extra["auth"] = case._auth
+        if values.auth is not None:
+            extra["auth"] = values.auth
 
         # Additional headers from serializer
         additional_headers = extra.pop("headers", None)
@@ -229,9 +250,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         return data
 
-    def _build_request_data(
-        self, case: Case, values: RequestValues, kwargs: dict[str, Any], session: requests.Session | None
-    ) -> dict[str, Any]:
+    def _build_request_data(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Merge the serialized case with transport settings from config and explicit keyword arguments."""
         settings = case.operation.schema.config.request_settings_for(operation=case.operation)
         data = self.serialize_with_values(case, values, kwargs)
@@ -251,7 +270,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if proxies is not None:
             data.setdefault("proxies", proxies)
         # A request without auth gets the login from the URL or netrc, which replaces any `Authorization` header.
-        if _refuses_login_of_host(case, data, kwargs, values, session):
+        if _refuses_login_of_host(case, data, kwargs, values):
             data["auth"] = lambda request: request
         return data
 
@@ -269,40 +288,26 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             headers=kwargs.get("headers"),
             params=kwargs.get("params"),
             cookies=kwargs.get("cookies"),
+            auth=kwargs.get("auth", NOT_SET),
         )
-        data = self._build_request_data(case, values, kwargs, session)
+        data = self._build_request_data(case, values, kwargs)
         # Unless redirects are configured, a documented redirect is the response under test, not its target.
         if max_redirects == 0 or (
             max_redirects is None and any(code.startswith("3") for code in case.operation.responses.status_codes)
         ):
             data.setdefault("allow_redirects", False)
 
-        current_session_headers: MutableMapping[str, Any] = {}
-        current_session_auth = None
-        current_session_params = session.params if session is not None else {}
-
         if session is None:
             require_absolute_url(data, case.operation.schema.declared_base_url)
             session = SameHostRedirectsSession()
             close_session = True
         else:
-            current_session_headers = session.headers
-            if session.auth is not None and (drops_auth(kwargs) or is_authorization_negated(case)):
-                current_session_auth = session.auth
-                session.auth = None
             close_session = False
         # `requests` raises on any redirect when `max_redirects` is 0, even with redirect following disabled.
         if max_redirects:
             session.max_redirects = max_redirects
-        session.headers = {}
-        if isinstance(session.params, Mapping):
-            session.params = {}
         hidden = values.hidden_cookies
         session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in hidden}
-        hidden_cookies = [(cookie, cookie.domain) for cookie in session.cookies if cookie.name in hidden]
-        for cookie, _ in hidden_cookies:
-            # Kept in the session, so a response can still replace or delete it.
-            cookie.domain = _NO_HOST
 
         verify = data.get("verify", True)
 
@@ -310,7 +315,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             rate_limit = config.rate_limit_for(operation=case.operation)
             retries = config.request_retries_for(operation=case.operation) or 0
             max_stream_events = config.max_stream_events_for(operation=case.operation)
-            with ratelimit(rate_limit, config.base_url):
+            with _without_own_values(session, values), ratelimit(rate_limit, config.base_url):
                 response = retry_on_transport_errors(
                     partial(
                         _request_resending_on_dropped_connection,
@@ -333,18 +338,12 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                         "cookies": {**session_cookies, **(kwargs.get("cookies") or {})},
                     }
                 ),
-                _explicit_auth=kwargs.get("auth") is not None or session.auth is not None,
+                _explicit_auth=values.has_caller_auth,
             )
         except requests.exceptions.RequestException as exc:
             _mask_quoted_url(exc, config.output.sanitization)
             raise
         finally:
-            session.headers = current_session_headers
-            session.params = current_session_params
-            if current_session_auth is not None:
-                session.auth = current_session_auth
-            for cookie, domain in hidden_cookies:
-                cookie.domain = domain
             if close_session:
                 session.close()
             elif isinstance(session, ManagedCookiesSession):
