@@ -138,6 +138,7 @@
 - Read-only fields inside objects that inferred links send in request bodies.
 - Missing or wrong inferred links for operations that declare several successful responses with bodies.
 - Path values from links with `%XX` sent decoded, e.g. `a%41` as `aA`.
+- Linked values rarely sent in stateful tests that wait out `429` responses.
 - `st replay` reporting failures as fixed for linked path values with `/` or `?`.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Inferred links ignoring fields of response examples when the response schema declares none.

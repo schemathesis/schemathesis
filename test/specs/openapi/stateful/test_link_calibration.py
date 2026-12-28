@@ -24,6 +24,7 @@ from test.apps.catalog.openapi.modifiers.stateful import (
     CorrectLinkPlainTextRejection,
     EnsureResourceAvailability,
     ParserBlamesUnrelated,
+    RateLimitEveryOtherRequest,
     SingleLink,
     WrongBodyLinkParserAttributed,
     WrongLinkParserAttributed,
@@ -323,3 +324,11 @@ def test_calibration_attribution_e2e(
         )
         for transition_id, score in observer.frozen_scores.items():
             assert score.use_probability >= DEFAULT_USE_PROBABILITY, f"{transition_id!r} ({name}): demoted ({score!r})"
+
+
+def test_link_is_scored_by_the_response_after_a_waited_out_rate_limit(calibration_engine_factory):
+    observer = calibration_engine_factory(SingleLink(), RateLimitEveryOtherRequest(), rate_limit="auto")
+    observer.begin_suite()
+    assert [(score.successes > 0, score.failures, score.unattributed) for score in observer.frozen_scores.values()] == [
+        (True, 0, 0)
+    ]

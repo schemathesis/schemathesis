@@ -165,6 +165,22 @@ class FailAfterRequests:
 
 
 @dataclass(slots=True)
+class RateLimitEveryOtherRequest:
+    # Requests to one user are refused until they are sent again.
+    def apply(self, app: Flask, store: UserStore) -> None:
+        served = {"count": 0}
+
+        @app.before_request
+        def refuse() -> tuple[str, int, dict[str, str]] | None:
+            if not request.path.startswith("/users/"):
+                return None
+            served["count"] += 1
+            if served["count"] % 2:
+                return "", 429, {"Retry-After": "0"}
+            return None
+
+
+@dataclass(slots=True)
 class MultipleIncomingLinksWithSameStatus:
     def apply(self, app: Flask, store: UserStore) -> None:
         spec = app.config["schema"]

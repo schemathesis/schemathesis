@@ -635,6 +635,7 @@ def instrument(
 
         def setup(self) -> None:
             self._current_input: StepInput | None = None
+            self._last_response: Response | None = None
             scenario_started = events.ScenarioStarted(
                 label=None, phase=PhaseName.STATEFUL_TESTING, suite_id=self.suite_id
             )
@@ -650,16 +651,18 @@ def instrument(
             return super().before_call(case)
 
         def step(self, input: StepInput) -> StepOutput | None:
-            # _current_input is set here and consumed once in validate_response(), then cleared.
-            # validate_response() is called at most once per step by the Hypothesis state machine.
             self._current_input = input
             return _run_step(self, input.case, engine=engine, ctx=ctx, unique_inputs=unique_inputs)
+
+        def after_call(self, response: Response, case: Case) -> None:
+            super().after_call(response, case)
+            self._last_response = response
 
         def validate_response(
             self, response: Response, case: Case, additional_checks: tuple[CheckFunction, ...] = (), **kwargs: Any
         ) -> None:
-            step_input = self._current_input
-            self._current_input = None
+            # A rate limit that was waited out says nothing about the link; the response to the last attempt does.
+            step_input = self._current_input if response is self._last_response else None
             _validate_step_response(
                 response,
                 case,
