@@ -210,9 +210,10 @@ def merge_params_override(data: dict[str, Any], key: str, params_override: Any) 
 class RequestsTransport(BaseTransport["requests.Session"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
-        return self._serialize(case, choose_request_values(case, headers=kwargs.get("headers")), kwargs)
+        return self.serialize_with_values(case, choose_request_values(case, headers=kwargs.get("headers")), kwargs)
 
-    def _serialize(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
+    def serialize_with_values(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Prepare the case for sending with the already chosen `values`."""
         base_url = kwargs.get("base_url")
         params_override = kwargs.get("params")
         cookies = kwargs.get("cookies")
@@ -285,7 +286,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
     ) -> dict[str, Any]:
         """Merge the serialized case with transport settings from config and explicit keyword arguments."""
         settings = case.operation.schema.config.request_settings_for(operation=case.operation)
-        data = self._serialize(case, values, kwargs)
+        data = self.serialize_with_values(case, values, kwargs)
 
         if settings.verify is not None:
             data.setdefault("verify", settings.verify)

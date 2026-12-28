@@ -57,11 +57,11 @@ from schemathesis.transport.prepare import (
     QueryParameters,
     base_url_from_request_url,
     drops_auth,
-    get_session_headers,
     normalize_params,
     params_by_name,
     prepare_path,
 )
+from schemathesis.transport.request_values import choose_request_values
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
@@ -648,9 +648,9 @@ class Case(Generic[OperationT]):
             try:
                 # No request reproduces a failed application startup
                 if not transport_._is_startup_error(exc):
-                    if isinstance(session, requests.Session):
-                        headers = {**get_session_headers(self, session), **(headers or {})}
-                    curl = sent.as_reproduction_command(headers=headers, verify=verify)
+                    network_session = session if isinstance(session, requests.Session) else None
+                    values = choose_request_values(self, session=network_session, headers=headers)
+                    curl = sent.as_reproduction_command(headers=values.added_headers, verify=verify)
                     exc.add_note(f"\nReproduce with:\n\n    {curl}")
             except Exception:
                 # Curl generation can fail for the same reason, e.g. a malformed path template; keep the original error

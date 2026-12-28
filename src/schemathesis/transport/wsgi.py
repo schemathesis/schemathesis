@@ -25,21 +25,19 @@ from schemathesis.transport.prepare import (
     drops_auth,
     get_header_cookies,
     get_removed_cookies,
-    get_removed_headers,
-    get_session_headers,
     get_session_params,
     is_form_data,
     is_sent_as,
     normalize_base_url,
     normalize_params,
     prepare_cookies,
-    prepare_headers,
     prepare_path,
     prepare_url,
     replaces_body,
     serialize_body,
     serialize_cookies,
 )
+from schemathesis.transport.request_values import RequestValues, choose_request_values
 from schemathesis.transport.requests import (
     REQUESTS_TRANSPORT,
     encode_non_object_multipart,
@@ -140,12 +138,15 @@ def _encode_multipart_fields(data: Any) -> tuple[bytes, str]:
 class WSGITransport(BaseTransport["werkzeug.Client"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
-        headers = kwargs.get("headers")
+        return self.serialize_with_values(case, choose_request_values(case, headers=kwargs.get("headers")), kwargs)
+
+    def serialize_with_values(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
+        """Prepare the case for sending with the already chosen `values`."""
         params_override = kwargs.get("params")
         session_params = kwargs.get("session_params")
         base_url = kwargs.get("base_url")
 
-        final_headers = prepare_headers(case, headers)
+        final_headers = values.headers.copy()
 
         media_type = case.media_type
 
@@ -213,7 +214,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
     ) -> Response:
         import requests
 
-        headers = kwargs.pop("headers", None)
+        # Werkzeug clients have no headers of their own.
+        network_session = session if isinstance(session, requests.Session) else None
+        values = choose_request_values(case, session=network_session, headers=kwargs.pop("headers", None))
         params = kwargs.pop("params", None)
         cookies = kwargs.pop("cookies", None)
         timeout = kwargs.pop("timeout", None)
@@ -224,13 +227,10 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         session_params: dict[str, Any] = {}
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
-            merged_headers = requests.structures.CaseInsensitiveDict(get_session_headers(case, session))
-            merged_headers.update(headers or {})
-            headers = merged_headers
             # The session's own cookies go out unless the case sets or leaves out the same ones.
             own_cookies = {*(serialize_cookies(case) or {}), *get_removed_cookies(case)}
             own_cookies.difference_update(replaceable_login_cookies(case))
-            own_cookies.update(get_header_cookies(case, headers) or {})
+            own_cookies.update(get_header_cookies(case, values.added_headers) or {})
             session_cookies = {
                 name: value for name, value in session.cookies.get_dict().items() if name not in own_cookies
             }
@@ -249,10 +249,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             files = kwargs.pop("files")
             # Without files, `data` still replaces the generated body.
             kwargs.setdefault("data", None)
-        sent_headers = headers
         if files or is_form_data(kwargs.get("data")):
-            passed_headers = requests.structures.CaseInsensitiveDict({**(case.headers or {}), **(headers or {})})
-            declared = passed_headers.get("Content-Type")
+            declared = values.headers.get("Content-Type")
             is_multipart = media_types.is_multipart(declared)
             # Encoded once: file objects can be read only one time, and the reported request needs the same body.
             if is_multipart and not files:
@@ -261,17 +259,16 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
                 kwargs["data"], content_type = _encode_form(files, kwargs["data"])
             kwargs.pop("json", None)
             if declared is None or is_multipart:
-                sent_headers = requests.structures.CaseInsensitiveDict(headers or {})
-                sent_headers["Content-Type"] = content_type
+                values.headers["Content-Type"] = content_type
 
         body = {key: kwargs[key] for key in BODY_KWARGS if key in kwargs}
-        data = self.serialize_case(
-            case, headers=sent_headers, params=params, base_url=base_url, session_params=session_params, **body
+        data = self.serialize_with_values(
+            case, values, {"params": params, "base_url": base_url, "session_params": session_params, **body}
         )
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
-        removed_headers = get_removed_headers(case)
-        header_cookies = get_header_cookies(case, headers)
+        removed_headers = values.left_out_headers
+        header_cookies = get_header_cookies(case, values.added_headers)
         if header_cookies is not None:
             removed_headers = [*removed_headers, "Cookie"]
         data["headers"] = {
@@ -328,13 +325,15 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             passed_cookies = {**client_cookies, **passed_cookies}
             cookies = {**client_cookies, **cookies}
 
-        requests_kwargs = REQUESTS_TRANSPORT.serialize_case(
+        requests_kwargs = REQUESTS_TRANSPORT.serialize_with_values(
             case,
-            base_url=base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST),
-            headers=sent_headers,
-            params=params,
-            cookies=cookies,
-            **body,
+            values,
+            {
+                "base_url": base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST),
+                "params": params,
+                "cookies": cookies,
+                **body,
+            },
         )
         if session_params:
             requests_kwargs["params"] = _merge_session_params(requests_kwargs["params"], session_params)
@@ -378,7 +377,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             encoding=response.mimetype_params.get("charset"),
             verify=False,
             stream_cut_short=stream_cut_short,
-            _override=Override.from_send_kwargs({"headers": headers, "params": params, "cookies": passed_cookies}),
+            _override=Override.from_send_kwargs(
+                {"headers": values.added_headers, "params": params, "cookies": passed_cookies}
+            ),
             _explicit_auth=kwargs.get("auth") is not None or (auth is not None and not is_authorization_excluded),
             app_exception=captured.exception,
         )
