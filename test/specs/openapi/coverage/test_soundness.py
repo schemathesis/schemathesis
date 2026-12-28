@@ -223,6 +223,15 @@ def test_generated_body_values_match_their_mode_from_metaschema(validator_cls, m
         ),
         (
             DRAFT2020,
+            {
+                "allOf": [
+                    {"properties": {"a": {"type": "integer"}}, "unevaluatedProperties": False},
+                    {"properties": {"b": {"type": "integer"}}, "unevaluatedProperties": False},
+                ]
+            },
+        ),
+        (
+            DRAFT2020,
             {"allOf": [{"type": "array", "items": {"type": "integer"}, "minItems": 1}, {"unevaluatedItems": False}]},
         ),
         (DRAFT4, {"allOf": [{"type": "integer", "minimum": 3, "exclusiveMinimum": True}, {"minimum": 5}]}),
@@ -231,6 +240,7 @@ def test_generated_body_values_match_their_mode_from_metaschema(validator_cls, m
     ids=[
         "unevaluated-properties-in-branch",
         "unevaluated-properties-beside-outer-properties",
+        "unevaluated-properties-in-every-branch",
         "unevaluated-items-in-branch",
         "exclusive-minimum-flag-with-sibling-minimum",
         "exclusive-maximum-flag-with-sibling-maximum",

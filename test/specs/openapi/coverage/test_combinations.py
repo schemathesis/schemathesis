@@ -5785,27 +5785,56 @@ def test_required_undeclared_property_beside_unevaluated_properties(ctx_factory,
 
 
 @pytest.mark.parametrize(
-    ("target", "siblings", "nested"),
+    ("target", "siblings", "wrap"),
     [
         (
             {"type": "object", "properties": {"id": {"type": "string"}}},
             {"properties": {"name": {"type": "string"}}, "required": ["id"], "unevaluatedProperties": False},
-            False,
+            lambda schema: schema,
         ),
         (
             {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
             {"properties": {"name": {"type": "string"}}, "unevaluatedProperties": False},
-            False,
+            lambda schema: schema,
         ),
-        ({"type": "array", "prefixItems": [{"type": "string"}], "minItems": 1}, {"unevaluatedItems": False}, False),
-        ({"type": "array", "prefixItems": [{"type": "string"}], "minItems": 1}, {"unevaluatedItems": False}, True),
+        (
+            {"type": "array", "prefixItems": [{"type": "string"}], "minItems": 1},
+            {"unevaluatedItems": False},
+            lambda schema: schema,
+        ),
+        (
+            {"type": "array", "prefixItems": [{"type": "string"}], "minItems": 1},
+            {"unevaluatedItems": False},
+            lambda schema: {"type": "object", "properties": {"item": schema}, "required": ["item"]},
+        ),
+        (
+            {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+            {"properties": {"name": {"type": "string"}}, "unevaluatedProperties": False},
+            lambda schema: {"allOf": [schema]},
+        ),
+        (
+            {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+            {"unevaluatedProperties": False},
+            lambda schema: {"allOf": [{"minProperties": 1}, schema]},
+        ),
+        (
+            {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+            {"unevaluatedProperties": False},
+            lambda schema: {"type": "object", "properties": {"item": {"allOf": [schema]}}, "required": ["item"]},
+        ),
     ],
-    ids=["required-beside-reference", "required-in-target", "items", "items-in-property"],
+    ids=[
+        "required-beside-reference",
+        "required-in-target",
+        "items",
+        "items-in-property",
+        "in-all-of",
+        "in-all-of-with-other-branch",
+        "in-all-of-in-property",
+    ],
 )
-def test_unevaluated_keywords_beside_reference_see_its_target(ctx_factory, target, siblings, nested):
-    schema = {"$ref": "#/$defs/Item", **siblings}
-    if nested:
-        schema = {"type": "object", "properties": {"item": schema}, "required": ["item"]}
+def test_unevaluated_keywords_beside_reference_see_its_target(ctx_factory, target, siblings, wrap):
+    schema = wrap({"$ref": "#/$defs/Item", **siblings})
     root_schema = {**schema, "$defs": {"Item": target}}
     validator = jsonschema_rs.Draft202012Validator(root_schema)
     for mode in GenerationMode:
@@ -5817,6 +5846,28 @@ def test_unevaluated_keywords_beside_reference_see_its_target(ctx_factory, targe
         )
         values = cover_schema(ctx, schema)
         assert {validator.is_valid(value) for value in values} == {mode == GenerationMode.POSITIVE}
+
+
+@pytest.mark.parametrize("extra", [{}, {"description": "Item"}], ids=["bare", "annotated"])
+def test_all_of_with_one_branch_covers_the_same_values_as_the_branch(ctx_factory, extra):
+    branch = {
+        "type": "object",
+        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
+        "required": ["id"],
+        "unevaluatedProperties": False,
+    }
+    alone, wrapped = [
+        cover_schema(
+            ctx_factory(
+                location=ParameterLocation.BODY,
+                generation_modes=[GenerationMode.POSITIVE],
+                validator_cls=jsonschema_rs.Draft202012Validator,
+            ),
+            schema,
+        )
+        for schema in (branch, {"allOf": [branch], **extra})
+    ]
+    assert wrapped == alone
 
 
 # 80 strings match the pattern, so batches of 64 fill up but no draw ever reaches `minItems` of 100.
