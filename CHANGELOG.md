@@ -137,6 +137,7 @@
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
 - Inferred links ignoring fields of response examples when the response schema declares none.
 - `st replay` failing to send requests with link values that headers cannot hold.
+- `st replay` marking failures as fixed after replacing generated request values with linked ones.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - `st replay` marking failures as fixed after requesting another list item for IDs like `a b`.
 - No Open API links followed in stateful tests when any path has an unresolvable `$ref`.

@@ -1,18 +1,19 @@
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, replace
 from itertools import chain, repeat
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, is_unsatisfiable, iter_composed
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import UNRESOLVABLE, content_key
+from schemathesis.core.transforms import UNRESOLVABLE, content_key, to_wire_string
 from schemathesis.core.validation import contains_lone_surrogate, is_sendable_header
 from schemathesis.generation.stateful.state_machine import BASE_EXPLORATION_RATE
-from schemathesis.specs.openapi.expressions import MultiMatch, may_be_percent_encoded
+from schemathesis.specs.openapi.expressions import MultiMatch, may_be_percent_encoded, prefer_recorded
 from schemathesis.transport.serialization import quote_path_segment
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
     from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
     from schemathesis.generation.case import Case
-    from schemathesis.generation.stateful.state_machine import Transition
+    from schemathesis.generation.stateful.state_machine import ExtractedParam, Transition
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +109,71 @@ def with_body_fields(body: Any, fields: dict[str, Any], definition: object) -> A
     from schemathesis.specs.openapi.stateful import merge_link_body
 
     return merge_link_body(body, fields, definition)
+
+
+def without_generated_values(
+    transition: Transition, case: Case, applied_parameters: Collection[tuple[ParameterLocation, str | None]]
+) -> Transition:
+    """`transition` without extracted values that the link did not set and `case` does not have.
+
+    Generation reuses values of earlier responses, so `case` may have the linked value anyway.
+    """
+    parameters = {
+        container: {
+            name: extracted
+            for name, extracted in data.items()
+            if (CONTAINER_TO_LOCATION[container], name) in applied_parameters
+            or not _is_generated_parameter(case, CONTAINER_TO_LOCATION[container], name, extracted)
+        }
+        for container, data in transition.parameters.items()
+    }
+    return replace(
+        transition,
+        parameters=parameters,
+        request_body=_without_generated_fields(transition.request_body, case.body, applied_parameters),
+    )
+
+
+def _is_generated_parameter(case: Case, location: ParameterLocation, name: str, extracted: ExtractedParam) -> bool:
+    if not isinstance(extracted.value, Ok) or extracted.value.ok() is UNRESOLVABLE:
+        return False
+    values = case.get_container(location)
+    if not isinstance(values, Mapping) or name not in values:
+        return True
+    linked = extracted.value.ok()
+    if location == ParameterLocation.BODY:
+        return not _has_linked_value(values[name], linked, extracted.definition)
+    sent = to_wire_string(values[name])
+    if location == ParameterLocation.PATH:
+        # Cases store path values percent-encoded, while responses hold them as is
+        sent = unquote(sent)
+    matches = linked.values if isinstance(linked, MultiMatch) else [linked]
+    return sent not in map(to_wire_string, matches)
+
+
+def _without_generated_fields(
+    extracted: ExtractedParam | None, body: object, applied_parameters: Collection[tuple[ParameterLocation, str | None]]
+) -> ExtractedParam | None:
+    linked = extracted.value.ok() if extracted is not None and isinstance(extracted.value, Ok) else None
+    if extracted is None or not isinstance(linked, dict) or not isinstance(extracted.definition, dict):
+        return extracted
+    sent = body if isinstance(body, dict) else {}
+    definition = {
+        name: item
+        for name, item in extracted.definition.items()
+        # A name written as an expression is not in the extracted value
+        if name not in linked
+        or (ParameterLocation.BODY, name) in applied_parameters
+        or (name in sent and _has_linked_value(sent[name], linked[name], item))
+    }
+    return replace(extracted, definition=definition or None)
+
+
+def _has_linked_value(sent: object, linked: Any, definition: object) -> bool:
+    from schemathesis.specs.openapi.stateful import merge_link_body
+
+    match: Any = prefer_recorded(linked, sent)
+    return merge_link_body(sent, match, definition) == sent
 
 
 def without_read_only_fields(case: Case, linked: JsonValue, recorded: object = NOT_SET) -> JsonValue:
