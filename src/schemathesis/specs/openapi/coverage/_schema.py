@@ -870,7 +870,7 @@ class CoverageContext:
                 rest = {key: value for key, value in schema.items() if key != "$ref"}
                 if isinstance(resolved, dict) and any(key not in ANNOTATION_KEYWORDS for key in rest):
                     # Keywords beside the reference constrain the value too.
-                    return self._generate_from_resolved({"allOf": [resolved, rest]})
+                    return self._generate_from_resolved(_target_with_siblings(resolved, rest))
                 return self._generate_from_resolved(resolved)
         return self._generate_from_resolved(schema)
 
@@ -1745,12 +1745,22 @@ def _intersect_types(current: Any, value: Any) -> Any:
     return shared[0] if len(shared) == 1 else shared
 
 
+def _target_with_siblings(target: JsonSchemaObject, siblings: JsonSchemaObject) -> JsonSchemaObject:
+    """A schema for values that satisfy a `$ref` target and the keywords written beside the reference."""
+    # Inside a branch, these keywords would not see the names or items that the target declares.
+    unevaluated = {
+        key: value for key, value in siblings.items() if key in ("unevaluatedProperties", "unevaluatedItems")
+    }
+    rest = {key: value for key, value in siblings.items() if key not in unevaluated}
+    return {**unevaluated, "allOf": [target, rest]}
+
+
 def _merge_ref_siblings(ctx: CoverageContext, resolved: JsonSchemaObject, schema: JsonSchemaObject) -> JsonSchema:
     """The `$ref` target combined with the keywords written beside the reference."""
     rest = {key: value for key, value in schema.items() if key != "$ref"}
     if ctx.validator_cls is not jsonschema_rs.Draft4Validator and any(key not in ANNOTATION_KEYWORDS for key in rest):
         # Later drafts apply keywords beside `$ref` with the target, so a looser sibling must not replace its bound.
-        both = {"allOf": [resolved, rest]}
+        both = _target_with_siblings(resolved, rest)
         return _merge_all_of(both) or both
     # Deep-merge so sibling `properties`/`required` extend the resolved schema; discriminator pinning yields this shape.
     merged = {**resolved}
@@ -3183,7 +3193,9 @@ def _get_template_schema(schema: JsonSchemaObject, ty: str, ctx: CoverageContext
         if properties is not None:
             required = schema.get("required", [])
             additional = schema.get("additionalProperties", True)
-            if additional is not False:
+            # `unevaluatedProperties` skips declared names, so the ones it has to check stay undeclared.
+            is_unevaluated = "unevaluatedProperties" in schema and "additionalProperties" not in schema
+            if additional is not False and not is_unevaluated:
                 # A required undeclared name takes the `additionalProperties` schema, unless a pattern matches it.
                 patterns = _pattern_property_regexes(schema)
                 extra: dict[str, JsonSchemaObject] = {

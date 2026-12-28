@@ -5753,6 +5753,72 @@ def test_positive_object_with_a_large_min_properties_keeps_whole_object_keywords
     assert (bool(values), [len(value) for value in values if not validator.is_valid(value)]) == (satisfiable, [])
 
 
+@pytest.mark.parametrize(
+    ("extra", "satisfiable"),
+    [
+        ({"unevaluatedProperties": {"type": "integer"}}, True),
+        ({"unevaluatedProperties": False}, False),
+        ({"unevaluatedProperties": False, "patternProperties": {"^id$": {"type": "integer"}}}, True),
+        ({"unevaluatedProperties": False, "additionalProperties": {"type": "integer"}}, True),
+        ({"unevaluatedProperties": {"type": "integer"}, "allOf": [{"properties": {"id": {"type": "string"}}}]}, True),
+        (
+            {
+                "unevaluatedProperties": {"type": "integer"},
+                "if": {"required": ["id"]},
+                "then": {"properties": {"id": {"type": "string"}}},
+            },
+            True,
+        ),
+    ],
+    ids=["schema", "false", "pattern", "additional-properties", "declared-in-all-of", "declared-in-then"],
+)
+def test_required_undeclared_property_beside_unevaluated_properties(ctx_factory, extra, satisfiable):
+    schema = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["id"], **extra}
+    ctx = ctx_factory(
+        location=ParameterLocation.BODY,
+        generation_modes=[GenerationMode.POSITIVE],
+        validator_cls=jsonschema_rs.Draft202012Validator,
+    )
+    validator = jsonschema_rs.Draft202012Validator(schema)
+    values = cover_schema(ctx, schema)
+    assert (bool(values), [value for value in values if not validator.is_valid(value)]) == (satisfiable, [])
+
+
+@pytest.mark.parametrize(
+    ("target", "siblings", "nested"),
+    [
+        (
+            {"type": "object", "properties": {"id": {"type": "string"}}},
+            {"properties": {"name": {"type": "string"}}, "required": ["id"], "unevaluatedProperties": False},
+            False,
+        ),
+        (
+            {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]},
+            {"properties": {"name": {"type": "string"}}, "unevaluatedProperties": False},
+            False,
+        ),
+        ({"type": "array", "prefixItems": [{"type": "string"}], "minItems": 1}, {"unevaluatedItems": False}, False),
+        ({"type": "array", "prefixItems": [{"type": "string"}], "minItems": 1}, {"unevaluatedItems": False}, True),
+    ],
+    ids=["required-beside-reference", "required-in-target", "items", "items-in-property"],
+)
+def test_unevaluated_keywords_beside_reference_see_its_target(ctx_factory, target, siblings, nested):
+    schema = {"$ref": "#/$defs/Item", **siblings}
+    if nested:
+        schema = {"type": "object", "properties": {"item": schema}, "required": ["item"]}
+    root_schema = {**schema, "$defs": {"Item": target}}
+    validator = jsonschema_rs.Draft202012Validator(root_schema)
+    for mode in GenerationMode:
+        ctx = ctx_factory(
+            location=ParameterLocation.BODY,
+            generation_modes=[mode],
+            validator_cls=jsonschema_rs.Draft202012Validator,
+            root_schema=root_schema,
+        )
+        values = cover_schema(ctx, schema)
+        assert {validator.is_valid(value) for value in values} == {mode == GenerationMode.POSITIVE}
+
+
 # 80 strings match the pattern, so batches of 64 fill up but no draw ever reaches `minItems` of 100.
 def test_unique_array_min_items_past_its_item_domain_is_unsatisfiable(ctx_factory):
     schema = {
