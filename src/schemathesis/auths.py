@@ -56,6 +56,19 @@ Auth = TypeVar("Auth")
 
 
 @dataclass(slots=True)
+class GeneratedCredential:
+    """A generated value of a login cookie, or of a credential that explicit ones may make unused."""
+
+    location: ParameterLocation
+    name: str
+    value: Any
+    # Whether only some of the accepted security requirements need it.
+    is_alternative: bool
+    # Whether a hook may have set it.
+    may_be_hooked: bool
+
+
+@dataclass(slots=True)
 class AuthContext:
     """Runtime context passed to authentication providers during token generation.
 
@@ -650,19 +663,14 @@ def set_on_generated_case(
 
     __tracebackhide__ = True
     schema = case.operation.schema
-    if case.cookies and (has_hooks is None or not has_hooks(ParameterLocation.COOKIE)):
-        login_cookies = [(ParameterLocation.COOKIE, name) for name in schema.login_cookies(case.operation)]
-        case._generated_login_cookies = {
-            name: value for _, name, value in _generated_values(case, login_cookies, provided)
-        }
-    generated = _generated_values(case, schema.alternative_credentials(case.operation), provided)
+    generated = _find_generated_credentials(case, provided, has_hooks)
     set_on_case(case, context, auth_storage)
     # Configured auth satisfies one security requirement; random credentials for the others can only get it rejected.
     if case._has_explicit_auth:
-        _drop_generated_credentials(case, generated)
+        _drop_alternatives(case, [credential for credential in generated if credential.is_alternative])
+        case._generated_credentials = [credential for credential in generated if not credential.is_alternative]
         return
     case._generated_credentials = generated
-    case._unhooked_credentials = [entry for entry in generated if has_hooks is None or not has_hooks(entry[0])]
     if schema.auth.is_defined:
         declared = schema.alternative_credentials(case.operation, include_required=True)
         credentials = _generated_values(case, declared, provided)
@@ -673,6 +681,28 @@ def set_on_generated_case(
             # A later change of user still has to notice values that hooks set in their place.
             credentials = [(location, name, None) for location, name, _ in left_out]
         case._replaceable_credentials = credentials
+
+
+def _find_generated_credentials(
+    case: Case,
+    provided: frozenset[tuple[ParameterLocation, str]],
+    has_hooks: Callable[[ParameterLocation], bool] | None,
+) -> list[GeneratedCredential]:
+    schema = case.operation.schema
+    alternatives = schema.alternative_credentials(case.operation)
+    names = dict.fromkeys(alternatives)
+    if case.cookies:
+        names.update(dict.fromkeys((ParameterLocation.COOKIE, name) for name in schema.login_cookies(case.operation)))
+    return [
+        GeneratedCredential(
+            location=location,
+            name=name,
+            value=value,
+            is_alternative=(location, name) in alternatives,
+            may_be_hooked=has_hooks is not None and has_hooks(location),
+        )
+        for location, name, value in _generated_values(case, list(names), provided)
+    ]
 
 
 def _generated_values(
@@ -700,19 +730,23 @@ def drop_credentials_unused_with(
     `session`.
     """
     schema = case.operation.schema
-    if not case._generated_credentials or schema.is_security_param_negated(case):
+    alternatives = [credential for credential in case._generated_credentials if credential.is_alternative]
+    if not alternatives or schema.is_security_param_negated(case):
         return
     headers = {**schema.config.headers_for(operation=case.operation), **headers}
     if headers or cookies:
         unused = schema.unused_credentials(case.operation, headers, cookies)
-        _drop_generated_credentials(case, [entry for entry in case._generated_credentials if entry[:2] in unused])
+        _drop_alternatives(case, [item for item in alternatives if (item.location, item.name) in unused])
     login_headers, login_cookies = _login_kept_in(session, schema.login_cookies(case.operation))
     if auth is not None:
         login_headers["Authorization"] = auth
     if login_headers or login_cookies:
         unused = schema.unused_credentials(case.operation, {**headers, **login_headers}, {**cookies, **login_cookies})
         # Hooks may have set the others, and such values are sent next to the login.
-        _drop_generated_credentials(case, [entry for entry in case._unhooked_credentials if entry[:2] in unused])
+        _drop_alternatives(
+            case,
+            [item for item in alternatives if (item.location, item.name) in unused and not item.may_be_hooked],
+        )
 
 
 def _login_kept_in(
@@ -729,6 +763,12 @@ def _login_kept_in(
     return {}, dict.fromkeys(name for name in cookie_names if session.get_cookie(name) is not None)
 
 
+def _drop_alternatives(case: Case, alternatives: list[GeneratedCredential]) -> None:
+    _drop_generated_credentials(
+        case, [(credential.location, credential.name, credential.value) for credential in alternatives]
+    )
+
+
 def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocation, str, Any]]) -> None:
     for location, name, value in generated:
         container = case.get_container(location)
@@ -739,10 +779,12 @@ def _drop_generated_credentials(case: Case, generated: list[tuple[ParameterLocat
 def replaceable_login_cookies(case: Case) -> list[str]:
     """Login cookies of `case` that a login kept in the session replaces: generated, unedited and not negated."""
     return [
-        name
-        for name, value in case._generated_login_cookies.items()
-        if (case.cookies or {}).get(name) is value
-        and not _should_skip_auth_for_negative_testing(case, name, ParameterLocation.COOKIE)
+        credential.name
+        for credential in case._generated_credentials
+        if credential.location == ParameterLocation.COOKIE
+        and not credential.may_be_hooked
+        and (case.cookies or {}).get(credential.name) is credential.value
+        and not _should_skip_auth_for_negative_testing(case, credential.name, ParameterLocation.COOKIE)
     ]
 
 
