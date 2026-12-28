@@ -14,7 +14,6 @@ from urllib.request import getproxies
 
 import requests
 from requests.adapters import HTTPAdapter
-from requests.structures import CaseInsensitiveDict
 from typing_extensions import override
 from urllib3.exceptions import DecodeError, MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.filepost import encode_multipart_formdata
@@ -43,18 +42,16 @@ from schemathesis.transport.prepare import (
     drops_auth,
     get_header_cookies,
     get_removed_cookies,
-    get_removed_headers,
-    get_session_headers,
     get_session_params,
     is_sent_as,
     prepare_cookies,
-    prepare_headers,
     prepare_url,
     scalars_as_json_text,
     serialize_body,
     serialize_containers,
     serialize_cookies,
 )
+from schemathesis.transport.request_values import RequestValues, choose_request_values
 from schemathesis.transport.serialization import (
     Binary,
     serialize_binary,
@@ -213,12 +210,14 @@ def merge_params_override(data: dict[str, Any], key: str, params_override: Any) 
 class RequestsTransport(BaseTransport["requests.Session"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
+        return self._serialize(case, choose_request_values(case, headers=kwargs.get("headers")), kwargs)
+
+    def _serialize(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
         base_url = kwargs.get("base_url")
-        headers = kwargs.get("headers")
         params_override = kwargs.get("params")
         cookies = kwargs.get("cookies")
 
-        final_headers = prepare_headers(case, headers)
+        final_headers = values.headers
 
         media_type = case.media_type
 
@@ -255,7 +254,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         params = prepare_query(case)
 
         case_cookies = serialize_cookies(case)
-        header_cookies = get_header_cookies(case, headers)
+        header_cookies = get_header_cookies(case, values.added_headers)
         if header_cookies is not None:
             # Next to this header, the client sends no other cookies
             del final_headers["Cookie"]
@@ -276,18 +275,17 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             merge_at(data, "cookies", cookies)
         data["cookies"] = prepare_cookies(data["cookies"])
 
-        removed_headers = get_removed_headers(case)
-        for name in removed_headers:
+        for name in values.left_out_headers:
             data["headers"].pop(name, None)
 
         return data
 
     def _build_request_data(
-        self, case: Case, kwargs: dict[str, Any], session: requests.Session | None
+        self, case: Case, values: RequestValues, kwargs: dict[str, Any], session: requests.Session | None
     ) -> dict[str, Any]:
         """Merge the serialized case with transport settings from config and explicit keyword arguments."""
         settings = case.operation.schema.config.request_settings_for(operation=case.operation)
-        data = self.serialize_case(case, **kwargs)
+        data = self._serialize(case, values, kwargs)
 
         if settings.verify is not None:
             data.setdefault("verify", settings.verify)
@@ -304,7 +302,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if proxies is not None:
             data.setdefault("proxies", proxies)
         # A request without auth gets netrc credentials for its host, which would replace the configured ones.
-        if _keeps_authorization_over_netrc(case, data, kwargs.get("headers"), session):
+        if _keeps_authorization_over_netrc(case, data, values.added_headers, session):
             data["auth"] = lambda request: request
         return data
 
@@ -316,14 +314,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if max_redirects is None:
             max_redirects = config.max_redirects_for(operation=case.operation)
 
-        if session is not None and session.headers:
-            # These headers are explicitly provided via config or CLI args.
-            # They have lower priority than ones provided via `kwargs`
-            headers = CaseInsensitiveDict(get_session_headers(case, session))
-            headers.update(kwargs.get("headers") or {})
-            kwargs["headers"] = headers
-
-        data = self._build_request_data(case, kwargs, session)
+        values = choose_request_values(case, session=session, headers=kwargs.get("headers"))
+        data = self._build_request_data(case, values, kwargs, session)
         # Unless redirects are configured, a documented redirect is the response under test, not its target.
         if max_redirects == 0 or (
             max_redirects is None and any(code.startswith("3") for code in case.operation.responses.status_codes)
@@ -341,7 +333,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         else:
             current_session_headers = session.headers
             if session.auth is not None and (
-                drops_auth(kwargs) or has_header(get_removed_headers(case), "Authorization")
+                drops_auth(kwargs) or has_header(values.left_out_headers, "Authorization")
             ):
                 current_session_auth = session.auth
                 session.auth = None
@@ -354,7 +346,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             session.params = get_session_params(case, session.params)
         # The session's own cookies go out unless the case sets or leaves out the same ones, except for a generated login.
         case_cookies = data.get("cookies") or {}
-        chosen_cookies = {**(get_header_cookies(case, kwargs.get("headers")) or {}), **(kwargs.get("cookies") or {})}
+        chosen_cookies = {**(get_header_cookies(case, values.added_headers) or {}), **(kwargs.get("cookies") or {})}
         for name in replaceable_login_cookies(case):
             if name in session.cookies and name not in chosen_cookies:
                 case_cookies.pop(name, None)
@@ -388,7 +380,11 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                 response,
                 verify=verify,
                 _override=Override.from_send_kwargs(
-                    {**kwargs, "cookies": {**session_cookies, **(kwargs.get("cookies") or {})}}
+                    {
+                        **kwargs,
+                        "headers": values.added_headers,
+                        "cookies": {**session_cookies, **(kwargs.get("cookies") or {})},
+                    }
                 ),
                 _explicit_auth=kwargs.get("auth") is not None or session.auth is not None,
             )

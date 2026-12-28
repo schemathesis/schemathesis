@@ -1321,19 +1321,33 @@ def test_call_uses_configured_tls_verify(ctx, echo_app):
     assert schema["/users"]["GET"].Case().call().verify is False
 
 
+def _session_with_headers(headers):
+    session = requests.Session()
+    session.headers.update(headers)
+    return session
+
+
 # A netrc entry for the host replaces generated credentials, but not configured ones.
 @pytest.mark.parametrize(
-    ("config", "headers", "expected"),
+    ("config", "arguments", "expected"),
     [
-        ({"basic_auth": ("user", "pass")}, None, "Basic dXNlcjpwYXNz"),
-        ({"headers": {"Authorization": "Bearer configured"}}, None, "Bearer configured"),
-        ({"headers": {"authorization": "Bearer configured"}}, None, "Bearer configured"),
-        ({}, {"Authorization": "Bearer caller"}, "Bearer caller"),
-        ({}, None, "Basic bmV0cmM6c2VjcmV0"),
+        ({"basic_auth": ("user", "pass")}, {}, "Basic dXNlcjpwYXNz"),
+        ({"headers": {"Authorization": "Bearer configured"}}, {}, "Bearer configured"),
+        ({"headers": {"authorization": "Bearer configured"}}, {}, "Bearer configured"),
+        ({}, {"headers": {"Authorization": "Bearer caller"}}, "Bearer caller"),
+        ({}, {"session": _session_with_headers({"Authorization": "Bearer session"})}, "Bearer session"),
+        ({}, {}, "Basic bmV0cmM6c2VjcmV0"),
     ],
-    ids=["configured", "configured-header", "configured-header-lowercase", "caller-header", "generated"],
+    ids=[
+        "configured",
+        "configured-header",
+        "configured-header-lowercase",
+        "caller-header",
+        "session-header",
+        "generated",
+    ],
 )
-def test_call_prefers_configured_auth_over_netrc(ctx, monkeypatch, tmp_path, config, headers, expected):
+def test_call_prefers_configured_auth_over_netrc(ctx, monkeypatch, tmp_path, config, arguments, expected):
     netrc = tmp_path / "netrc"
     netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
     monkeypatch.setenv("NETRC", str(netrc))
@@ -1350,7 +1364,7 @@ def test_call_prefers_configured_auth_over_netrc(ctx, monkeypatch, tmp_path, con
     schema = ctx.openapi.load_app_schema(app)
     schema.config.update(**config)
     case = generate_many(schema["/users"]["GET"].as_strategy(), 1)[0]
-    assert case.call(headers=headers).json() == expected
+    assert case.call(**arguments).json() == expected
 
 
 @pytest.mark.parametrize(
