@@ -1303,6 +1303,7 @@ def test_operation_never_accepting_valid_requests_warns_by_most_common_status(ct
 
 
 # Coverage requests only made-up IDs, and the stateful phase follows the link to an existing report.
+# More examples may request made-up IDs as often as the existing report.
 @pytest.mark.parametrize(
     ("created", "generated_status", "linked_status"),
     [
@@ -1361,7 +1362,7 @@ def test_linked_requests_decide_the_warning_for_missing_resources(
             "-c not_a_server_error",
             "--phases=coverage,stateful",
             "--mode=positive",
-            "--max-examples=10",
+            "--max-examples=1",
             config={"phases": {"coverage": {"extra-data-sources": {"responses": False}}}},
         )
         == snapshot_cli
