@@ -28,6 +28,11 @@ class StatefulContext:
     seen_in_suite: set[Failure] = field(default_factory=set)
     # Whether the current suite saw a failure outside the baseline
     has_new_failures_in_suite: bool = False
+    # The first error other than a failed check in the current suite. Hypothesis raises another exception instead
+    # if replaying the scenario does not repeat the error, or if the suite then ends for another reason.
+    scenario_error: Exception | None = None
+    # Errors already reported, by type and message
+    reported_errors: set[tuple[type[Exception], str]] = field(default_factory=set)
     current_step_status: Status | None = None
     completed_scenarios: int = 0
     metric_collector: MetricCollector = field(default_factory=MetricCollector)
@@ -54,6 +59,14 @@ class StatefulContext:
         self.reported_timeouts.add(operation_label)
         return True
 
+    def mark_error_reported(self, error: Exception) -> bool:
+        """`True` only the first time an error is reported."""
+        key = (type(error), str(error))
+        if key in self.reported_errors:
+            return False
+        self.reported_errors.add(key)
+        return True
+
     def take_unreported_unbuildable(self) -> list[tuple[APIOperation, Exception]]:
         """Operations whose data cannot be generated and that are not reported yet, each returned once."""
         unreported = [
@@ -65,6 +78,7 @@ class StatefulContext:
     def reset_suite(self) -> None:
         self.seen_in_suite.clear()
         self.has_new_failures_in_suite = False
+        self.scenario_error = None
         self.reset_scenario()
         self.metric_collector.reset()
 

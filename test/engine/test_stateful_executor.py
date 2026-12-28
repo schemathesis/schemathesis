@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import queue
 import threading
 
@@ -10,15 +11,16 @@ from hypothesis import strategies as st
 import schemathesis
 from schemathesis.config import HealthCheck, SchemathesisConfig
 from schemathesis.core.errors import AuthenticationError
-from schemathesis.engine import Status
+from schemathesis.engine import Status, events
 from schemathesis.engine.context import EngineContext
+from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.stateful._executor import (
     _classify_suite_error,
     _get_hypothesis_settings_kwargs_override,
 )
 from schemathesis.engine.run.stateful.context import StatefulContext
 from schemathesis.generation.stateful.state_machine import DEFAULT_STATE_MACHINE_SETTINGS
-from test.utils import run_given
+from test.utils import EventStream, run_given
 
 
 # Naming a subset of health checks must not re-enable the ones stateful testing suppresses by default.
@@ -103,6 +105,35 @@ def test_replay_drawing_differently_is_not_a_suite_error(ctx, is_limit_reached):
         settings=DEFAULT_STATE_MACHINE_SETTINGS,
     )
     assert (status, is_retried, errors) == (Status.SUCCESS, not is_limit_reached, [])
+
+
+# Hypothesis raises only the failure, which ends the suite, or nothing when the error does not repeat.
+@pytest.mark.parametrize(
+    "later",
+    [[None], [ValueError("boom")]],
+    ids=["error-once", "error-repeats"],
+)
+def test_check_error_before_a_failure_is_reported_once(ctx, later):
+    outcomes = itertools.chain([ValueError("boom"), AssertionError("always fails")], itertools.cycle(later))
+
+    @schemathesis.check
+    def custom(ctx, response, case):
+        outcome = next(outcomes)
+        if outcome is not None:
+            raise outcome
+
+    stream = EventStream(
+        schemathesis.openapi.from_url(ctx.openapi.apps.users_crud().schema_url),
+        checks=[custom],
+        phases=[PhaseName.STATEFUL_TESTING],
+        max_examples=5,
+    ).execute()
+
+    assert [str(event.value) for event in stream.find_all(events.NonFatalError)] == ["boom"]
+    assert (
+        stream.find(events.PhaseFinished, phase=lambda phase: phase.name == PhaseName.STATEFUL_TESTING).status
+        == Status.ERROR
+    )
 
 
 def test_nested_authentication_errors_are_reported_once_each():
