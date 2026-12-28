@@ -103,6 +103,7 @@
 - False positive `negative_data_rejection` for omitted required headers that the session still sends.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
 - False positive `positive_data_acceptance` for array cookies that servers read as a single item.
+- False positive `negative_data_rejection` for invalid `Authorization` headers replaced by a login in the session.
 - False positive `ignored_auth` for credentials kept in a session or test client.
 - Missed `missing_required_header` failures for headers from config or auth when a hook adds another header.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.

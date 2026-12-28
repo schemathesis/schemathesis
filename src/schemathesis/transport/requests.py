@@ -37,10 +37,10 @@ from schemathesis.core.transport import (
 from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
-    _get_mutated_names,
     body_with_credentials,
     drops_auth,
     get_session_params,
+    is_authorization_negated,
     is_sent_as,
     prepare_url,
     scalars_as_json_text,
@@ -193,11 +193,11 @@ def _refuses_login_of_host(
     """Whether the login that the URL or netrc has for the host must stay out of the request."""
     if data.get("auth") is not None:
         return False
-    if drops_auth(kwargs) or has_header(values.left_out_headers, "Authorization"):
+    if drops_auth(kwargs) or is_authorization_negated(case):
         return True
     if (session is not None and session.auth) or "Authorization" not in data["headers"]:
         return False
-    if case._has_explicit_auth or has_header(_get_mutated_names(case, ParameterLocation.HEADER), "Authorization"):
+    if case._has_explicit_auth:
         return True
     configured = case.operation.schema.config.headers_for(operation=case.operation)
     return has_header(values.added_headers or {}, "Authorization") or has_header(configured, "Authorization")
@@ -333,9 +333,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             close_session = True
         else:
             current_session_headers = session.headers
-            if session.auth is not None and (
-                drops_auth(kwargs) or has_header(values.left_out_headers, "Authorization")
-            ):
+            if session.auth is not None and (drops_auth(kwargs) or is_authorization_negated(case)):
                 current_session_auth = session.auth
                 session.auth = None
             close_session = False

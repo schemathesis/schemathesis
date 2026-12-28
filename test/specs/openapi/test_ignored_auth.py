@@ -1461,6 +1461,40 @@ def test_invalid_cookie_sent_over_login_cookie(ctx, connect):
     assert "valid" not in sent
 
 
+@pytest.mark.parametrize("connect", [_network_session, _wsgi_session], ids=["network", "wsgi"])
+def test_accepted_invalid_authorization_header_with_login_in_session(ctx, connect):
+    parameter = ctx.openapi.parameter("header", "Authorization", {"type": "string", "minLength": 5})
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [parameter],
+                    "security": [{"basic": []}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+        components={"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
+    )
+
+    @app.route("/me")
+    def me():
+        return jsonify({}), 200 if "Authorization" in request.headers else 401
+
+    schema, session = connect(ctx, app)
+    session.auth = ("user", "pass")
+    scenarios = set()
+    for case in collect_cases(schema["/me"]["GET"], GenerationMode.NEGATIVE):
+        is_negated = ("Authorization", ParameterLocation.HEADER) in negated_parameters(case.meta)
+        if is_negated and "Authorization" in case.headers:
+            response = case.call(session=session)
+            with pytest.raises(FailureGroup) as exc:
+                case.validate_response(response, checks=[ignored_auth])
+            scenarios.update(failure.scenario for failure in exc.value.exceptions)
+
+    assert scenarios == {AuthScenario.GENERATED_AUTH}
+
+
 SEND_WITH_AUTH = pytest.mark.parametrize(
     "send",
     [

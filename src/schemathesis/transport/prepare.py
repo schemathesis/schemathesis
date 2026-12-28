@@ -278,6 +278,12 @@ def get_session_headers(case: Case, session: requests.Session) -> Mapping[str, A
     }
 
 
+def is_authorization_negated(case: Case) -> bool:
+    """Whether a negative case leaves out `Authorization` or makes it invalid, so no other login may replace it."""
+    negated = [*get_removed_headers(case), *_get_mutated_names(case, ParameterLocation.HEADER)]
+    return has_header(negated, "Authorization")
+
+
 def _get_mutated_names(case: Case, location: ParameterLocation) -> set[str]:
     """Names of the parameters at `location` that a negative case makes invalid."""
     meta = case.meta

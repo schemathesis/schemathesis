@@ -24,6 +24,7 @@ from schemathesis.transport.prepare import (
     body_with_credentials,
     drops_auth,
     get_session_params,
+    is_authorization_negated,
     is_form_data,
     is_sent_as,
     normalize_base_url,
@@ -230,7 +231,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             hidden = values.hidden_cookies
             session_cookies = {name: value for name, value in session.cookies.get_dict().items() if name not in hidden}
             passed_cookies = {**session_cookies, **passed_cookies}
-            auth = None if drops_auth(kwargs) else session.auth
+            auth = None if drops_auth(kwargs) or is_authorization_negated(case) else session.auth
             if isinstance(session.params, Mapping):
                 session_params = get_session_params(case, session.params)
             session = None
