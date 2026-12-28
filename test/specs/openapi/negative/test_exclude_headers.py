@@ -454,6 +454,41 @@ def test_session_header_replaces_only_valid_values(ctx, app_runner, transport, p
 
 
 @TRANSPORTS
+@pytest.mark.parametrize("auth", [("user", "pass"), HTTPBasicAuth("user", "pass")], ids=["tuple", "object"])
+@pytest.mark.parametrize(
+    ("phase_data", "mode", "expected"),
+    [
+        (_fuzzing_data(mutations=(_invalid_value("authorization"),)), GenerationMode.NEGATIVE, "own"),
+        (_invalid_in_coverage("Authorization"), GenerationMode.NEGATIVE, "own"),
+        (_invalid_in_coverage("X-Team"), GenerationMode.NEGATIVE, "Basic dXNlcjpwYXNz"),
+        (_fuzzing_data(), GenerationMode.POSITIVE, "Basic dXNlcjpwYXNz"),
+    ],
+    ids=["fuzzing", "coverage", "other-header", "valid"],
+)
+def test_login_in_session_replaces_only_valid_authorization_header(
+    ctx, app_runner, transport, auth, phase_data, mode, expected
+):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    sent = []
+
+    @app.route("/me")
+    def me():
+        sent.append(request.headers["Authorization"])
+        return jsonify({})
+
+    session = requests.Session()
+    session.auth = auth
+    operation = _load(app, app_runner, transport)["/me"]["GET"]
+    case = operation.Case(headers={"Authorization": "own"}, _meta=_build_meta(phase_data, mode=mode))
+
+    case.call(session=session)
+    case.call(session=session, auth=("passed", "pass"))
+
+    assert sent == [expected, "Basic cGFzc2VkOnBhc3M="]
+    assert session.auth == auth
+
+
+@TRANSPORTS
 def test_client_keeps_login_received_in_place_of_removed_cookie(ctx, app_runner, transport):
     app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
     sent = []
