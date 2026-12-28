@@ -344,6 +344,18 @@ def test_drawn_value(ctx, tmp_path, listing, operation, draw, kwargs, reported, 
     assert _verdict(api, check_context(), case) == (reported, probed)
 
 
+def test_peer_gets_header_set_by_hook_over_configured_one(ctx, tmp_path):
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        case.headers["X-Tenant"] = "hook"
+
+    api, schema = _app(ctx, tmp_path, "alice")
+    case = _alice_case(schema, draws=(_draw(),), path_parameters={"order_id": 1})
+
+    assert _verdict(api, check_context(transport_kwargs={"headers": {"X-Tenant": "config"}}), case) == (True, True)
+    assert [r.headers["X-Tenant"] for r in _peer_requests(api.requests)] == ["hook"]
+
+
 def test_each_operation_is_probed_once_per_peer(ctx, tmp_path):
     api, schema = _app(ctx, tmp_path, "alice")
     case = _alice_case(schema, draws=(_draw(),), path_parameters={"order_id": 1})

@@ -1,5 +1,6 @@
 import json
 import time
+from contextlib import nullcontext
 from typing import Annotated
 
 import pytest
@@ -20,6 +21,7 @@ from schemathesis.engine import Status
 from schemathesis.engine.events import ScenarioFinished
 from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.meta import negated_parameters
 from schemathesis.generation.overrides import Override
 from schemathesis.python.asgi import ASGIClient
@@ -476,6 +478,48 @@ def _api_with_basic_auth(*, missing=401, invalid=401, documented=(200, 401)):
         return {"message": "OK"}
 
     return app
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize("enforces_auth", [True, False], ids=["enforced", "ignored"])
+def test_probe_keeps_header_set_by_hook_over_configured_one(ctx, enforces_auth):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/orders": {
+                "get": {
+                    "security": [{"bearer": []}],
+                    "responses": {code: {"description": "OK"} for code in ("200", "401", "404")},
+                }
+            }
+        },
+        components={"securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}}},
+    )
+
+    @app.route("/orders")
+    def orders():
+        if request.headers["X-Tenant"] != "hook":
+            return jsonify({}), 404
+        if enforces_auth and request.headers.get("Authorization") != "Bearer secret":
+            return jsonify({}), 401
+        return jsonify([])
+
+    @schemathesis.hook
+    def map_case(context, case):
+        case.headers["X-Tenant"] = "hook"
+        return case
+
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.update(headers={"X-Tenant": "config"})
+    schema.config.auth = AuthConfig.from_dict({"openapi": {"bearer": {"bearer": "secret"}}})
+    (case,) = generate_many(schema["/orders"]["GET"].as_strategy(), 1)
+    expected = (
+        nullcontext()
+        if enforces_auth
+        else pytest.raises(FailureGroup, match="API accepts requests without authentication")
+    )
+
+    with expected:
+        assert case.call_and_validate(headers={"X-Tenant": "config"}, checks=[ignored_auth]).status_code == 200
 
 
 # Frameworks whose first authentication scheme offers no challenge return 403 instead of 401.

@@ -11,6 +11,7 @@ from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.failures import FailureGroup, ResponseTimeExceeded
 from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
+from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.meta import CaseMetadata, FuzzingPhaseData, GenerationInfo, PhaseInfo, TestPhase
 
 _EMPTY_CONFIG = ChecksConfig()
@@ -431,6 +432,54 @@ def test_extra_request_replaces_path_parameters_and_body(ctx):
     case.call_and_validate(checks=[send_other_item])
 
     assert sent == [{"id": 2, "body": {"name": "other"}}]
+
+
+def _set_headers(case):
+    case.headers.update({"X-Tenant": "hook", "Authorization": "Bearer hook"})
+
+
+def _remove_tenant(case):
+    case.headers.pop("X-Tenant", None)
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize("hook", ["map_case", "before_call"])
+@pytest.mark.parametrize(
+    ("edit", "original", "replaced"),
+    [(_set_headers, ["hook", "Bearer hook"], "config"), (_remove_tenant, [None, "Bearer secret"], None)],
+    ids=["set", "removed"],
+)
+def test_extra_request_without_auth_keeps_header_edits_of_hooks(ctx, hook, edit, original, replaced):
+    app = ctx.openapi.make_flask_app({"/value": {"get": {}}})
+
+    @app.route("/value")
+    def value():
+        return jsonify([request.headers.get("X-Tenant"), request.headers.get("Authorization")])
+
+    if hook == "map_case":
+
+        @schemathesis.hook
+        def map_case(context, case):
+            edit(case)
+            return case
+    else:
+
+        @schemathesis.hook
+        def before_call(context, case, kwargs):
+            edit(case)
+
+    headers = {"X-Tenant": "config", "Authorization": "Bearer secret"}
+    schema = ctx.openapi.load_app_schema(app)
+    schema.config.update(headers=headers)
+    (case,) = generate_many(schema["/value"]["GET"].as_strategy(), 1)
+    copies = []
+
+    def send_copies(ctx, response, case):
+        copies.append(ctx.send(case, auth=None).json())
+        copies.append(ctx.send(case, auth=None, headers={"X-Other": "1"}).json())
+
+    assert case.call_and_validate(headers=headers, checks=[send_copies]).json() == original
+    assert copies == [[original[0], None], [replaced, None]]
 
 
 def test_failure_after_extra_requests_shows_every_response(ctx):
