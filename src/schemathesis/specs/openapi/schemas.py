@@ -268,12 +268,8 @@ class OpenApiSchema(BaseSchema):
         ]
 
     @override
-    def login_cookies(self, operation: APIOperation) -> list[str]:
-        return [
-            parameter.name
-            for parameter in operation.security.iter_parameters()
-            if parameter.location == ParameterLocation.COOKIE
-        ]
+    def declared_credentials(self, operation: APIOperation) -> list[tuple[ParameterLocation, str]]:
+        return [(parameter.location, parameter.name) for parameter in get_security_parameters(operation)]
 
     @override
     def unused_credentials(

@@ -166,6 +166,12 @@ CONTAINER_TO_LOCATION: dict[ContainerName, ParameterLocation] = {
 }
 
 
+def parameter_key(location: ParameterLocation, name: str) -> tuple[ParameterLocation, str]:
+    """Key that is the same for every spelling of one parameter."""
+    # Header names are case-insensitive, query and cookie names are not.
+    return location, name.lower() if location == ParameterLocation.HEADER else name
+
+
 def iter_path_parameters(parameters: Mapping[str, T]) -> Iterator[tuple[str, T]]:
     """Yield `(name, value)` for entries keyed `path.<name>` (the OpenAPI link parameter convention)."""
     prefix = f"{ParameterLocation.PATH.value}."

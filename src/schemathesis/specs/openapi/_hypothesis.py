@@ -40,7 +40,7 @@ from schemathesis.core.media_types import (
     iter_matching_media_type_strategies,
 )
 from schemathesis.core.mutations import MutationMetadata
-from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ParameterLocation, ValueSource
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ParameterLocation, ValueSource, parameter_key
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import prepare_urlencoded
@@ -500,7 +500,7 @@ def _provided_parameters(
     # Values from links, explicit arguments or the resource pool are real; only freshly generated credentials are dropped.
     return frozenset(
         [
-            (location, name)
+            parameter_key(location, name)
             for location, given in (
                 (ParameterLocation.HEADER, headers),
                 (ParameterLocation.QUERY, query),
@@ -508,7 +508,7 @@ def _provided_parameters(
             )
             for name in given or ()
         ]
-        + [(ParameterLocation(draw.location), draw.parameter_name) for draw in pool_draws]
+        + [parameter_key(ParameterLocation(draw.location), draw.parameter_name) for draw in pool_draws]
     )
 
 

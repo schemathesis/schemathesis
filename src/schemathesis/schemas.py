@@ -209,8 +209,8 @@ class BaseSchema(Mapping):
         # Generated credentials that only some of the accepted security requirements need, or all generated ones.
         return []
 
-    def login_cookies(self, operation: APIOperation) -> list[str]:
-        # Names of cookies that the operation's security requirements declare.
+    def declared_credentials(self, operation: APIOperation) -> list[tuple[ParameterLocation, str]]:
+        # Credentials that the operation's security requirements declare.
         return []
 
     def unused_credentials(

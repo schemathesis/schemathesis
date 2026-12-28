@@ -9,7 +9,7 @@ from schemathesis.config import ApiKeyAuthConfig, DynamicTokenAuthConfig, HttpBa
 from schemathesis.config._error import ConfigError
 from schemathesis.core.errors import InvalidSchema, SchemathesisError
 from schemathesis.core.jsonschema.resolver import Resolver
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import ParameterLocation, parameter_key
 from schemathesis.generation.meta import negated_parameters
 from schemathesis.specs.openapi._auth_retry import parse_cookie_header
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
@@ -128,7 +128,7 @@ class OpenApiSecurity:
     def is_security_param_negated(self, case: Case) -> bool:
         """Whether the case negates one of the schema's security parameters."""
         return any(
-            _credential_of(definition) == _credential_key(location, name)
+            _credential_of(definition) == parameter_key(location, name)
             for name, location in negated_parameters(case.meta)
             for definition in self.security_definitions.values()
         )
@@ -208,12 +208,12 @@ class OpenApiSecurity:
         candidates: list[tuple[ParameterLocation, str]],
     ) -> list[tuple[ParameterLocation, str]]:
         """The `candidates` outside the first security requirement that `headers` and `cookies` fully provide."""
-        sent = {_credential_key(ParameterLocation.HEADER, name) for name in headers}
-        sent.update(_credential_key(ParameterLocation.COOKIE, name) for name in cookies)
+        sent = {parameter_key(ParameterLocation.HEADER, name) for name in headers}
+        sent.update(parameter_key(ParameterLocation.COOKIE, name) for name in cookies)
         for name, value in headers.items():
             if name.lower() == "cookie" and isinstance(value, str):
                 sent.update(
-                    _credential_key(ParameterLocation.COOKIE, cookie) for cookie in parse_cookie_header(value) or ()
+                    parameter_key(ParameterLocation.COOKIE, cookie) for cookie in parse_cookie_header(value) or ()
                 )
         definitions = self.security_definitions
         for requirement in effective_security_requirements(operation, self.raw_schema):
@@ -221,7 +221,7 @@ class OpenApiSecurity:
                 continue
             credentials = {_credential_of(definitions.get(scheme, {})) for scheme in requirement}
             if credentials <= sent:
-                return [candidate for candidate in candidates if _credential_key(*candidate) not in credentials]
+                return [candidate for candidate in candidates if parameter_key(*candidate) not in credentials]
         return []
 
 
@@ -234,7 +234,7 @@ def _credential_of(definition: Mapping[str, Any]) -> tuple[ParameterLocation, st
     """Where a security scheme sends its credential, as compared with sent ones."""
     scheme_type = definition.get("type")
     if scheme_type in ("http", "basic", "oauth2", "openIdConnect"):
-        return _credential_key(ParameterLocation.HEADER, "Authorization")
+        return parameter_key(ParameterLocation.HEADER, "Authorization")
     location = definition.get("in")
     name = definition.get("name")
     if (
@@ -243,13 +243,8 @@ def _credential_of(definition: Mapping[str, Any]) -> tuple[ParameterLocation, st
         and isinstance(location, str)
         and location in _IN_TO_CREDENTIAL_LOCATION
     ):
-        return _credential_key(_IN_TO_CREDENTIAL_LOCATION[location], name)
+        return parameter_key(_IN_TO_CREDENTIAL_LOCATION[location], name)
     return None
-
-
-def _credential_key(location: ParameterLocation, name: str) -> tuple[ParameterLocation, str]:
-    # Header names are case-insensitive, query and cookie names are not.
-    return location, name.lower() if location == ParameterLocation.HEADER else name
 
 
 @dataclass(slots=True)

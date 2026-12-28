@@ -751,6 +751,7 @@ def _evaluate_checks(
     recorder: ScenarioRecorder,
     transport_kwargs: dict[str, Any],
 ) -> tuple[list[CheckOutcome], list[Failure]]:
+    from schemathesis.auths import treat_credentials_as_generated
     from schemathesis.checks import (
         CHECKS,
         build_response_checks,
@@ -766,6 +767,8 @@ def _evaluate_checks(
     response_checks = build_response_checks(class_based_checks_for(case.operation.schema).for_responses())
     registry.update({check.__name__: check for check in response_checks})
     check_context = _make_check_context(case.operation, recorder, transport_kwargs)
+    # A crash file does not tell where credentials came from.
+    treat_credentials_as_generated(case, response._override)
 
     runnable = {check.name: registry[check.name] for check in recorded_checks if check.name in registry}
 
