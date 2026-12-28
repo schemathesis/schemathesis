@@ -96,6 +96,7 @@
 - Runtime error in `ignored_auth` and `object_level_authorization` for WSGI apps passed via `--app`.
 - Stopped runs and tracebacks on JSON responses or schemas nested too deeply for Python.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
+- False positive `negative_data_rejection` and `ignored_auth` with a login in the URL or netrc.
 - False positive `negative_data_rejection` for omitted or invalid cookies when the session has valid ones.
 - False positive `negative_data_rejection` for omitted query parameters or credentials when the session has valid ones.
 - Missed `negative_data_rejection` failures for arrays and objects in query parameters.

@@ -1768,8 +1768,9 @@ def test_ignored_auth_with_credentials_from_netrc(open_ticket, monkeypatch, tmp_
     path.write_text("machine 127.0.0.1 login alice password secret")
     monkeypatch.setenv("NETRC", str(path))
     operation, calls = open_ticket()
-    operation.Case(body={"subject": "a"}).call_and_validate(checks=[ignored_auth])
-    assert all("Authorization" in headers for headers, _ in calls)
+    with pytest.raises(FailureGroup):
+        operation.Case(body={"subject": "a"}).call_and_validate(checks=[ignored_auth])
+    assert ["Authorization" in headers for headers, _ in calls] == [True, False]
 
 
 def test_ignored_auth_asks_a_service_that_refuses_once(open_ticket):
