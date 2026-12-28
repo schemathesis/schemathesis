@@ -12,6 +12,7 @@ from unittest.mock import ANY
 import pytest
 import requests
 from flask import Flask, Response, abort, got_request_exception, jsonify, request
+from requests.auth import HTTPBasicAuth
 from werkzeug import Client
 from werkzeug.exceptions import HTTPException
 
@@ -421,6 +422,24 @@ def test_session_auth_reaches_the_app(ctx, base_url):
     assert response.json() == {"signature": f"POST {url}", "body": {"id": 1}}
 
 
+@pytest.mark.parametrize("auth", [("user", "pass"), HTTPBasicAuth("user", "pass")], ids=["pair", "object"])
+def test_auth_passed_to_call_replaces_session_one(ctx, auth):
+    app = Flask(__name__)
+
+    @app.route("/me")
+    def me():
+        return jsonify([request.headers.get("Authorization"), request.headers.get("X-Signature")])
+
+    session = requests.Session()
+    session.auth = sign_request
+
+    response = ctx.openapi.load_operation("GET /me").Case().call(app=app, session=session, auth=auth)
+
+    expected = ["Basic dXNlcjpwYXNz", None]
+    assert response.json() == expected
+    assert [response.request.headers.get(name) for name in ("Authorization", "X-Signature")] == expected
+
+
 def add_token(request):
     # A new token for each call, a signature of everything else, and a change to every part of the request.
     body = request.body.encode() if isinstance(request.body, str) else request.body or b""
@@ -431,7 +450,7 @@ def add_token(request):
     return request
 
 
-@pytest.mark.parametrize("is_session_auth", [True, False], ids=["session", "case"])
+@pytest.mark.parametrize("auth_source", ["session", "case", "call"])
 @pytest.mark.parametrize(
     ("media_type", "body"),
     [
@@ -442,7 +461,7 @@ def add_token(request):
     ],
     ids=["json", "form", "multipart", "absent"],
 )
-def test_auth_reads_and_changes_the_whole_request(ctx, media_type, body, is_session_auth):
+def test_auth_reads_and_changes_the_whole_request(ctx, media_type, body, auth_source):
     app = Flask(__name__)
     received = {}
 
@@ -462,11 +481,14 @@ def test_auth_reads_and_changes_the_whole_request(ctx, media_type, body, is_sess
     )
     case = operation.Case(body=body, media_type=media_type, query={"q": "a b"}, headers={"X-Id": "7"})
     session = requests.Session()
-    if is_session_auth:
+    arguments = {}
+    if auth_source == "session":
         session.auth = add_token
-    else:
+    elif auth_source == "case":
         case._auth = add_token
-    sent = case.call(app=app, session=session).request
+    else:
+        arguments["auth"] = add_token
+    sent = case.call(app=app, session=session, **arguments).request
     assert received["body"].endswith(b" ")
     assert received["url"] == "http://localhost/items?q=a+b&key=1"
     signature = hashlib.sha256(received["body"][:-1]).hexdigest() + "7http://localhost/items?q=a+b"

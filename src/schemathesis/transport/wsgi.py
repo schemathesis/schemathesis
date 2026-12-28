@@ -275,8 +275,12 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             name: value for name, value in data["headers"].items() if not has_header(removed_headers, name)
         }
         is_authorization_excluded = has_header(removed_headers, "Authorization")
-        # Auth set on the case takes precedence over the session's, as it does for network calls.
+        # The passed auth takes precedence over the one of the case, then the session, as it does for network calls.
         applied_auth = None if is_authorization_excluded else case._auth or auth
+        passed_auth = kwargs.get("auth")
+        # The test client itself accepts werkzeug's own `Authorization`.
+        if isinstance(passed_auth, tuple) or callable(passed_auth):
+            applied_auth = data.pop("auth")
         authenticated = _authenticate(case, applied_auth, data) if applied_auth is not None else None
 
         # The test client replaces a `Cookie` header with its own cookies, so one sent as written needs it to have none
