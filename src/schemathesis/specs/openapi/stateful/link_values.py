@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
+from itertools import chain, repeat
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core import NOT_SET
+from schemathesis.core.jsonschema import BUNDLE_STORAGE_KEY, is_unsatisfiable, iter_composed
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ContainerName, ParameterLocation
 from schemathesis.core.result import Ok
 from schemathesis.core.transforms import UNRESOLVABLE, content_key
@@ -16,6 +18,8 @@ from schemathesis.transport.serialization import quote_path_segment
 if TYPE_CHECKING:
     from random import Random
 
+    from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
+    from schemathesis.generation.case import Case
     from schemathesis.generation.stateful.state_machine import Transition
 
 
@@ -104,6 +108,53 @@ def with_body_fields(body: Any, fields: dict[str, Any], definition: object) -> A
     from schemathesis.specs.openapi.stateful import merge_link_body
 
     return merge_link_body(body, fields, definition)
+
+
+def without_read_only_fields(case: Case, linked: JsonValue, recorded: object = NOT_SET) -> JsonValue:
+    """`linked` without fields the request body schema forbids, such as `readOnly` ones, unless `recorded` has them."""
+    parameter = case.operation.get_body_for_media_type(case.media_type)
+    if parameter is None or not isinstance(parameter.optimized_schema, dict):
+        return linked
+    schema = parameter.optimized_schema
+    return _without_forbidden_fields(linked, schema, schema.get(BUNDLE_STORAGE_KEY), recorded)
+
+
+def _without_forbidden_fields(
+    value: JsonValue, schema: JsonSchemaObject, bundled: object, recorded: object
+) -> JsonValue:
+    if not isinstance(value, (dict, list)):
+        return value
+    applied = list(iter_composed(schema, bundled, ("allOf",)))
+    applied_ids = {id(node) for node in applied}
+    # The value has to match only some of these.
+    alternatives = [node for node in iter_composed(schema, bundled) if id(node) not in applied_ids]
+    if isinstance(value, list):
+        item_schema = {
+            "allOf": [node["items"] for node in applied if "items" in node],
+            "anyOf": [node["items"] for node in alternatives if "items" in node],
+        }
+        recorded_items = recorded if isinstance(recorded, list) else []
+        return [
+            _without_forbidden_fields(item, item_schema, bundled, recorded_item)
+            for item, recorded_item in zip(value, chain(recorded_items, repeat(NOT_SET)), strict=False)
+        ]
+    recorded_fields = recorded if isinstance(recorded, dict) else {}
+    kept = {}
+    for name, item in value.items():
+        required = _property_schemas(applied, name)
+        optional = _property_schemas(alternatives, name)
+        is_forbidden = any(map(is_unsatisfiable, required)) or (bool(optional) and all(map(is_unsatisfiable, optional)))
+        if not is_forbidden or name in recorded_fields:
+            kept[name] = _without_forbidden_fields(
+                item, {"allOf": required, "anyOf": optional}, bundled, recorded_fields.get(name, NOT_SET)
+            )
+    return kept
+
+
+def _property_schemas(schemas: list[JsonSchemaObject], name: str) -> list[object]:
+    """What each of `schemas` declares for the property `name`."""
+    declared = [schema["properties"] for schema in schemas if isinstance(schema.get("properties"), dict)]
+    return [properties[name] for properties in declared if name in properties]
 
 
 def linked_path_value(definition: object, value: Any) -> Any:

@@ -46,7 +46,7 @@ from schemathesis.generation.value import prune_overwritten_body_constants
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.checks import parameter_reads_as_valid
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
-from schemathesis.specs.openapi.stateful.link_values import plan_link_values
+from schemathesis.specs.openapi.stateful.link_values import plan_link_values, without_read_only_fields
 from schemathesis.specs.openapi.stateful.links import OpenApiLink, malformed_links_error
 from schemathesis.specs.openapi.utils import decoded_path_values, read_from_wire
 
@@ -383,7 +383,9 @@ def step_input_builder(
             if plan.body is not NOT_SET:
                 label_invalid_link_body(case)
             if plan.body_to_merge is not NOT_SET:
-                LinkedBody(plan.body_to_merge, plan.body_definition).apply(draw, case, TestPhase.STATEFUL)
+                LinkedBody(plan.body_to_merge, plan.body_definition, link.is_inferred).apply(
+                    draw, case, TestPhase.STATEFUL
+                )
             return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
 
         return inner(output=_output)
@@ -479,16 +481,20 @@ class LinkedBody:
     value: JsonValue
     # What the link has in place of `value`: constants and expressions
     definition: object
+    is_inferred: bool
 
     def apply(self, draw: st.DrawFn, case: Case, phase: TestPhase) -> Case:
         was_negative = case._meta is not None and case._meta.is_negative_at(ParameterLocation.BODY)
         generated: object = case.body
+        value = self.value
+        if self.is_inferred:
+            value = without_read_only_fields(case, value)
         parameter = case.operation.get_body_for_media_type(case.media_type)
         if parameter is not None and not was_negative:
             generated = _generate_missing_parents(
-                generated, self.value, self.definition, (), partial(_draw_body_part, draw, case, parameter, phase)
+                generated, value, self.definition, (), partial(_draw_body_part, draw, case, parameter, phase)
             )
-        case.body = merge_link_body(generated, self.value, self.definition)
+        case.body = merge_link_body(generated, value, self.definition)
         # Reading `meta` revalidates the merged body.
         meta = case.meta
         if meta is not None:

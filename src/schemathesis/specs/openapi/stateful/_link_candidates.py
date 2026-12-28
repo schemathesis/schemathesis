@@ -96,7 +96,7 @@ def _overrides_per_match(
                 name: value for name, value in selected["headers"].items() if is_sendable_header(name, value)
             }
         if merge_body and "body" in selected:
-            selected["body"] = LinkedBody(selected["body"], definition)
+            selected["body"] = LinkedBody(selected["body"], definition, transition.is_inferred)
         yield selected
 
 
