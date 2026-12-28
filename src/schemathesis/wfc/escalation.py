@@ -114,8 +114,8 @@ class EscalatingAuthProvider:
         before = credential_containers(case)
         self.providers[index].set(case, credentials, context)
         # A repeated login may put the same values again.
-        known = {(location, name) for location, name, _ in case._replaceable_credentials}
-        case._replaceable_credentials = [
+        known = {(location, name) for location, name, _ in case._user_credentials}
+        case._user_credentials = [
             (location, name, value)
             for location, values in credential_containers(case).items()
             for name, value in values.items()

@@ -671,16 +671,16 @@ def set_on_generated_case(
         case._generated_credentials = [credential for credential in generated if not credential.is_alternative]
         return
     case._generated_credentials = generated
-    if schema.auth.is_defined:
+    # Several configured users, but none applied: the operation refused them and is tried without credentials.
+    if escalating_provider(schema) is not None and not schema.is_security_param_negated(case):
         declared = schema.alternative_credentials(case.operation, include_required=True)
-        credentials = _generated_values(case, declared, provided)
-        # Several configured users, but none applied: the operation refused them and is tried without credentials.
-        if escalating_provider(schema) is not None and not schema.is_security_param_negated(case):
-            left_out = [entry for entry in credentials if has_hooks is None or not has_hooks(entry[0])]
-            _drop_generated_credentials(case, left_out)
-            # A later change of user still has to notice values that hooks set in their place.
-            credentials = [(location, name, None) for location, name, _ in left_out]
-        case._replaceable_credentials = credentials
+        left_out = [
+            entry
+            for entry in _generated_values(case, declared, provided)
+            if has_hooks is None or not has_hooks(entry[0])
+        ]
+        _drop_generated_credentials(case, left_out)
+        case._left_out_credentials = [(location, name) for location, name, _ in left_out]
 
 
 def _find_generated_credentials(
@@ -870,17 +870,20 @@ def switch_to_assigned_user(case: Case) -> None:
     # Credentials from another source, or left out on purpose.
     if (case.auth_identity is None and case._has_explicit_auth) or schema.is_security_param_negated(case):
         return
-    credentials = case._replaceable_credentials
+    credentials, left_out = case._user_credentials, case._left_out_credentials
     original = credential_containers(case)
     # Hooks may replace a container with a value that cannot hold credentials.
-    if len(original) < len(_CREDENTIAL_LOCATIONS) or any(
-        original[location].get(name) is not value for location, name, value in credentials
+    if (
+        len(original) < len(_CREDENTIAL_LOCATIONS)
+        or any(original[location].get(name) is not value for location, name, value in credentials)
+        or any(original[location].get(name) is not None for location, name in left_out)
     ):
         return
     identity, has_explicit_auth, cached = case._auth_identity, case._has_explicit_auth, case._cached_credentials
     _drop_generated_credentials(case, credentials)
     kept = credential_containers(case)
-    case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = None, False, []
+    case._auth_identity, case._has_explicit_auth = None, False
+    case._user_credentials, case._left_out_credentials = [], []
     # Without credentials, a case that requires them would be taken for an invalid one.
     was_frozen, case._is_metadata_frozen = case._is_metadata_frozen, True
     try:
@@ -888,11 +891,8 @@ def switch_to_assigned_user(case: Case) -> None:
     finally:
         case._is_metadata_frozen = was_frozen
     if not _keep_applied_credentials(case, original=original, kept=kept):
-        case._auth_identity, case._has_explicit_auth, case._replaceable_credentials = (
-            identity,
-            has_explicit_auth,
-            credentials,
-        )
+        case._auth_identity, case._has_explicit_auth = identity, has_explicit_auth
+        case._user_credentials, case._left_out_credentials = credentials, left_out
         case._cached_credentials = cached
 
 
