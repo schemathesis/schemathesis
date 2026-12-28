@@ -404,6 +404,8 @@ class FilterSet:
             self._includes.add(filter_)
         else:
             self._excludes.add(filter_)
+        if self._declared is not None:
+            self._declared.append(DeclaredFilter(filter_, include, SELECTION))
 
 
 def _normalize_method(value: FilterValue) -> FilterValue:

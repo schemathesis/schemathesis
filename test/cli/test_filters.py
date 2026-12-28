@@ -196,7 +196,7 @@ def assert_filtered(cli, schema_path, cassette_path, base_url, expected, *, args
     assert actual == expected, f"stdout:\n{result.stdout}\ncassette:\n{cassette}"
 
 
-def _run_with_filters(cli, ctx, api, *filters):
+def _run_with_filters(cli, ctx, api, *filters, **kwargs):
     return cli.run(
         str(ctx.openapi.write_schema(SCHEMA)),
         "--checks=not_a_server_error",
@@ -204,6 +204,7 @@ def _run_with_filters(cli, ctx, api, *filters):
         "--phases=fuzzing",
         f"--url={api.base_url}/api",
         *filters,
+        **kwargs,
     )
 
 
@@ -269,6 +270,16 @@ def test_unmatched_operations_config_block(ctx, cli, snapshot_cli):
         )
         == snapshot_cli
     )
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [{"include-path": "/a", "request-timeout": 5}, {"include-path": "/b", "enabled": False}],
+    ids=["another-operation-enabled", "same-operation-disabled"],
+)
+def test_include_path_with_operations_config(ctx, cli, snapshot_cli, operation):
+    api = ctx.openapi.apps.success()
+    assert _run_with_filters(cli, ctx, api, "--include-path=/b", config={"operations": [operation]}) == snapshot_cli
 
 
 def test_unmatched_filter_suggests_the_operation_it_nearly_names(ctx, cli, snapshot_cli):

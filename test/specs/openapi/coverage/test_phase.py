@@ -6114,6 +6114,19 @@ def test_query_method_excluded_from_unexpected_when_defined(ctx):
 
 
 @pytest.mark.parametrize(
+    "config",
+    [{}, {"operations": [{"include-path": "/other", "request-timeout": 5}]}],
+    ids=["no-config", "operations-config"],
+)
+def test_unexpected_methods_respect_schema_exclude(ctx, config):
+    schema = ctx.openapi.load_schema({"/items": {"get": {}}}, config=SchemathesisConfig.from_dict(config))
+    operation = schema.exclude(method="TRACE")["/items"]["get"]
+
+    methods = {case.method for case in _unspecified_method_cases(operation)}
+    assert "DELETE" in methods and "TRACE" not in methods
+
+
+@pytest.mark.parametrize(
     ("fmt", "pattern", "violates_format"),
     [
         ("uuid", "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", False),

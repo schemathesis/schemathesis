@@ -233,7 +233,11 @@ class OperationsConfig(DiffBase):
 
             return True
 
-        final.include(priority_filter)
+        if include.is_empty() and exclude.is_empty():
+            # Includes are alternatives, so one matching every enabled operation would cancel any include added later.
+            final.exclude(is_deselected)
+        else:
+            final.include(priority_filter)
         # Matching is collapsed into `priority_filter`, which erases what the user wrote; keep it for reporting.
         final._declared = [
             *(DeclaredFilter(filter_, True, SELECTION) for filter_ in include._includes),

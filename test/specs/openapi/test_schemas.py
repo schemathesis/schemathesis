@@ -368,9 +368,16 @@ def test_schema_endpoint_is_not_tested(ctx):
     assert (schema.statistic.operations.total, schema.statistic.operations.selected) == (1, 1)
 
 
-def test_schema_endpoint_is_tested_when_selected(ctx):
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"operations": [{"include-path": "/users", "request-timeout": 5}]}],
+    ids=["no-config", "operations-config"],
+)
+def test_schema_endpoint_is_tested_when_selected(ctx, config):
     app = ctx.openapi.make_flask_app(SELF_DOCUMENTED_PATHS)
-    schema = ctx.openapi.load_app_schema(app).include(path="/openapi.json")
+    schema = ctx.openapi.load_app_schema(app, config=schemathesis.Config.from_dict(config)).include(
+        path="/openapi.json"
+    )
     assert [result.ok().label for result in schema.get_all_operations()] == ["GET /openapi.json"]
     assert (schema.statistic.operations.total, schema.statistic.operations.selected) == (2, 1)
 
