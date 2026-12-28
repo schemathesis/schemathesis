@@ -1,3 +1,4 @@
+import base64
 import copy
 import json
 import re
@@ -7,6 +8,7 @@ import time
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
+from itertools import combinations
 from unittest.mock import ANY
 from urllib.parse import urlsplit
 
@@ -14,6 +16,7 @@ import fastapi
 import flask
 import pytest
 import requests
+import werkzeug
 from fastapi import FastAPI, Request
 from hypothesis import Phase
 from hypothesis import strategies as st
@@ -31,10 +34,13 @@ from schemathesis.core.transforms import deepclone, merge_at
 from schemathesis.core.transport import USER_AGENT, Response
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
+from schemathesis.generation.meta import CoverageScenario
+from schemathesis.python.asgi import ASGIClient
 from schemathesis.specs.openapi.checks import content_type_conformance, response_schema_conformance
 from schemathesis.transport.prepare import get_default_headers
 from test.apps.catalog.graphql.bookstore import books
 from test.fixtures.app_runner import accept_connections
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import refusing_url, run_given
 
 
@@ -1670,3 +1676,245 @@ def test_formatted_path_missing_parameter(ctx):
     case = operation.Case(path_parameters={})
     with pytest.raises(InvalidSchema, match="^Path parameter 'name' is not defined$"):
         assert case.formatted_path
+
+
+# Location of a value: where the case keeps it, its name and the argument of `case.call` that sets it.
+VALUE_LOCATIONS = {
+    "header": ("headers", "X-Key", "headers"),
+    "cookie": ("cookies", "sid", "cookies"),
+    "query": ("query", "key", "params"),
+    "authorization": ("headers", "Authorization", "headers"),
+}
+# The first of two sources in the list sets the value that is sent.
+PRECEDENCE = {
+    "header": ["hook-kwargs", "before-call", "call", "session", "map-case", "case"],
+    "cookie": ["hook-kwargs", "call", "before-call", "map-case", "case", "session"],
+    "query": ["hook-kwargs", "call", "before-call", "map-case", "case", "session"],
+    "authorization": [
+        "call-auth",
+        "session-auth",
+        "hook-kwargs",
+        "before-call",
+        "call",
+        "session",
+        "map-case",
+        "configured-auth",
+        "case",
+    ],
+}
+# A configured header, which test runs also pass to every call, wins over the session, the session over `map_case`, and
+# `map_case` over the configured header.
+CONFIGURED_HEADER_ROWS = [
+    ("config", ["config"]),
+    ("config", ["config", "case"]),
+    ("config", ["config", "session"]),
+    ("map-case", ["config", "map-case"]),
+    ("session", ["config", "map-case", "session"]),
+    ("before-call", ["config", "before-call"]),
+    ("hook-kwargs", ["config", "hook-kwargs"]),
+]
+# Sources whose value is sent in place of the one that a negative case leaves out or makes invalid.
+REPLACES_LEFT_OUT = {
+    "header": {"map-case", "before-call", "hook-kwargs"},
+    "cookie": {"map-case", "before-call", "hook-kwargs", "call"},
+    "query": {"map-case", "before-call", "hook-kwargs", "call"},
+    "authorization": {"map-case", "before-call", "hook-kwargs", "call-auth"},
+}
+REPLACES_INVALID = {
+    "header": {"config", "map-case", "before-call", "hook-kwargs", "call"},
+    "cookie": {"map-case", "before-call", "hook-kwargs", "call"},
+    "query": {"map-case", "before-call", "hook-kwargs", "call"},
+}
+
+
+def _value_rows():
+    rows = []
+    for location, order in PRECEDENCE.items():
+        rows.extend((location, [source], None, source) for source in order)
+        rows.extend((location, [winner, other], None, winner) for winner, other in combinations(order, 2))
+    for location in ("header", "authorization"):
+        rows.extend((location, sources, None, winner) for winner, sources in CONFIGURED_HEADER_ROWS)
+    rows.extend(
+        ("authorization", ["config", other], None, winner)
+        for other, winner in [
+            ("configured-auth", "config"),
+            ("session-auth", "session-auth"),
+            ("call-auth", "call-auth"),
+        ]
+    )
+    for scenario, replacing in (
+        (CoverageScenario.MISSING_PARAMETER, REPLACES_LEFT_OUT),
+        (CoverageScenario.STRING_BELOW_MIN_LENGTH, REPLACES_INVALID),
+    ):
+        for location, winners in replacing.items():
+            configured = ["config"] if location in ("header", "authorization") else []
+            rows.extend(
+                (location, ["case", source], scenario, source if source in winners else "case")
+                for source in [*PRECEDENCE[location], *configured]
+                if source != "case"
+            )
+    return [
+        pytest.param(client, *row, id="-".join([client, row[0], "+".join(row[1]), *([row[2].value] if row[2] else [])]))
+        for row in rows
+        for client in _clients_for(row[0], row[1])
+    ]
+
+
+# Transports, and test clients passed as the session.
+def _clients_for(location, sources):
+    clients = ["network", "asgi", "wsgi"]
+    if {"session", "session-auth"} & set(sources):
+        clients.append("asgi-client")
+        if location == "cookie":
+            clients.append("wsgi-client")
+    return clients
+
+
+def _load_values_echo(ctx, client):
+    parameters = [
+        ctx.openapi.parameter(location, name, {"type": "string", "pattern": "^[a-z]*$", "minLength": 4})
+        for location, (_, name, _) in VALUE_LOCATIONS.items()
+        if location != "authorization"
+    ]
+    responses = {"200": {"description": "OK"}}
+    paths = {
+        "/declared": {"get": {"parameters": parameters, "security": [{"login": []}], "responses": responses}},
+        "/undeclared": {"get": {"responses": responses}},
+    }
+    components = {"securitySchemes": {"login": {"type": "http", "scheme": "bearer"}}}
+
+    def echo(headers, cookies, query):
+        return {
+            "header": headers.get("X-Key"),
+            "cookie": cookies.get("sid"),
+            "query": query.get("key"),
+            "authorization": headers.get("Authorization"),
+        }
+
+    if client.startswith("asgi"):
+        app = FastAPI(openapi_url=None)
+        raw_schema = ctx.openapi.build_schema(paths, components=components)
+        app.get("/openapi.json")(lambda: raw_schema)
+
+        @app.get("/declared")
+        @app.get("/undeclared")
+        def asgi_values(request: Request):
+            return echo(request.headers, request.cookies, request.query_params)
+
+        return schemathesis.openapi.from_asgi("/openapi.json", app), app
+    app = ctx.openapi.make_flask_app(paths, components=components)
+
+    @app.route("/declared")
+    @app.route("/undeclared")
+    def values():
+        return flask.jsonify(echo(flask.request.headers, flask.request.cookies, flask.request.args))
+
+    if client.startswith("wsgi"):
+        return schemathesis.openapi.from_wsgi("/openapi.json", app), app
+    return ctx.openapi.load_app_schema(app), app
+
+
+def _make_session(client, app, location, sources):
+    _, name, _ = VALUE_LOCATIONS[location]
+    if client == "wsgi-client":
+        session = werkzeug.Client(app)
+        session.set_cookie(name, "session")
+        return session
+    session = ASGIClient(app) if client == "asgi-client" else requests.Session()
+    if "session-auth" in sources:
+        session.auth = ("session-auth", "")
+    if "session" in sources:
+        if location == "cookie":
+            session.cookies.set(name, "session")
+        elif location == "query":
+            session.params = {name: "session"}
+        else:
+            session.headers[name] = "session"
+    return session
+
+
+@pytest.mark.parametrize(("client", "location", "sources", "scenario", "winner"), _value_rows())
+def test_value_sent_when_several_sources_set_it(ctx, client, location, sources, scenario, winner):
+    container, name, argument = VALUE_LOCATIONS[location]
+    schema, app = _load_values_echo(ctx, client)
+    call_arguments = {}
+    if "config" in sources:
+        schema.config.update(headers={name: "config"})
+        call_arguments["headers"] = {name: "config"}
+    if "configured-auth" in sources:
+        schema.config.update(basic_auth=("configured-auth", ""))
+    if "call" in sources:
+        call_arguments[argument] = {name: "call"}
+    if "call-auth" in sources:
+        call_arguments["auth"] = ("call-auth", "")
+    if {"session", "session-auth"} & set(sources):
+        call_arguments["session"] = _make_session(client, app, location, sources)
+
+    if "map-case" in sources:
+
+        @schemathesis.hook
+        def map_case(context, case):
+            getattr(case, container)[name] = "map-case"
+            return case
+
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        if "before-call" in sources:
+            getattr(case, container)[name] = "before-call"
+        if "hook-kwargs" in sources:
+            kwargs[argument] = {name: "hook-kwargs"}
+
+    if scenario is not None:
+        cases = collect_cases(schema["/declared"]["GET"], GenerationMode.NEGATIVE)
+        case = next(
+            case
+            for case in cases
+            if case.meta.phase.data.scenario == scenario and case.meta.phase.data.parameter == name
+        )
+    else:
+        path = "/declared" if "case" in sources else "/undeclared"
+        (case,) = generate_many(schema[path]["GET"].as_strategy(), 1)
+    generated = getattr(case, container).get(name)
+    if winner == "case":
+        assert (generated is None) == (scenario == CoverageScenario.MISSING_PARAMETER)
+    received = case.call(**call_arguments).json()[location]
+    if received is not None and received.startswith("Basic "):
+        received = base64.b64decode(received.removeprefix("Basic ")).decode().removesuffix(":")
+
+    assert received == (generated if winner == "case" else winner)
+
+
+@pytest.mark.parametrize(
+    ("client", "expected"),
+    [("network", [None, None, "own"]), ("asgi", [None, None, None]), ("wsgi", ["session", "session", "other"])],
+    ids=["network", "asgi", "wsgi"],
+)
+def test_session_cookies_with_domain_or_path(ctx, client, expected):
+    schema, _ = _load_values_echo(ctx, client)
+    operation = schema["/undeclared"]["GET"]
+    received = []
+    for cookies in (
+        [("session", {"domain": "other.example"})],
+        [("session", {"path": "/other"})],
+        [("own", {"domain": "127.0.0.1"}), ("other", {"domain": "other.example"})],
+    ):
+        session = requests.Session()
+        for value, scope in cookies:
+            session.cookies.set("sid", value, **scope)
+        received.append(
+            [operation.Case(cookies=own).call(session=session).json()["cookie"] for own in ({}, {"sid": "case"})]
+        )
+    assert received == [[value, "case"] for value in expected]
+
+
+@pytest.mark.parametrize("client", ["network", "asgi", "wsgi"])
+@pytest.mark.parametrize("params", ["key=session", [("key", "session")]], ids=["string", "pairs"])
+def test_session_params_not_written_as_mapping(ctx, client, params):
+    schema, _ = _load_values_echo(ctx, client)
+    session = requests.Session()
+    session.params = params
+    received = [
+        schema["/undeclared"]["GET"].Case(query=own).call(session=session).json()["query"]
+        for own in ({}, {"key": "case"})
+    ]
+    assert (received, session.params) == ([None, "case"], params)
