@@ -249,7 +249,9 @@ class RequestsAuth(Generic[Auth]):
 
     auth: requests.auth.AuthBase
 
-    def get(self, _: Case, __: AuthContext) -> Auth | None:
+    def get(self, case: Case, _: AuthContext) -> Auth | None:
+        if _should_skip_auth_for_negative_testing(case, "Authorization", ParameterLocation.HEADER):
+            return None
         return self.auth  # type: ignore[return-value]
 
     def set(self, case: Case, _: Auth, __: AuthContext) -> None:

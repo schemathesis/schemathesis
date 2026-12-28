@@ -107,6 +107,7 @@
 - False failures in `st fuzz` on valid responses larger than 1 MiB.
 - Missed `negative_data_rejection` failures for omitted required query parameters declared with `anyOf` or `oneOf`.
 - False positive `negative_data_rejection` for query objects whose required members are objects.
+- False positive `negative_data_rejection` for Swagger 2.0 `Authorization` header parameters with `requests` auth.
 - False positive `ignored_auth` for configured credentials that the schema does not declare.
 - False positive `negative_data_rejection` for invalid header values replaced by the session's valid ones.
 - False positive `ignored_auth` when a hook changes a header set via `--header` or config.

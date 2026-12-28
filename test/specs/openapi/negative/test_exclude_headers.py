@@ -19,6 +19,7 @@ from schemathesis.generation.meta import (
     GenerationInfo,
     PhaseInfo,
     TestPhase,
+    negated_parameters,
 )
 from schemathesis.specs.openapi.checks import negative_data_rejection, positive_data_acceptance
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
@@ -643,6 +644,39 @@ def test_session_auth_object_is_not_sent_to_asgi_app_in_place_of_left_out_header
 
     assert operation.Case(_meta=meta).call(session=session).json()["authorization"] is None
     assert operation.Case().call(session=session).json()["authorization"] is not None
+
+
+def test_requests_auth_does_not_repair_negative_authorization_header(ctx, app_runner):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [
+                        {"in": "header", "name": "Authorization", "required": True, "type": "string", "maxLength": 40}
+                    ],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        },
+        version="2.0",
+    )
+
+    @app.route("/api/me")
+    def me():
+        return jsonify({}), 200 if request.headers.get("Authorization") == "Basic dXNlcjpwYXNz" else 401
+
+    schema = _load(app, app_runner, "network")
+    schema.auth.set_from_requests(HTTPBasicAuth("user", "pass"))
+    statuses = {}
+    for mode in (GenerationMode.POSITIVE, GenerationMode.NEGATIVE):
+        statuses[mode] = {
+            case.call_and_validate(checks=[negative_data_rejection]).status_code
+            for case in collect_cases(schema["/me"]["GET"], mode)
+            if mode == GenerationMode.POSITIVE
+            or ("Authorization", ParameterLocation.HEADER) in negated_parameters(case.meta)
+        }
+
+    assert statuses == {GenerationMode.POSITIVE: {200}, GenerationMode.NEGATIVE: {401}}
 
 
 LEFT_OUT_IN_COVERAGE = _build_meta(
