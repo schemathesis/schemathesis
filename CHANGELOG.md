@@ -236,6 +236,7 @@
 - Fuzzing phase shown as an error without details after several distinct failures in one operation.
 - Failures missed, or runs hanging, when the tested application or a custom check calls `sys.exit()`.
 - `st replay` not reaching the server after runs with `--origin` or the `origin` setting.
+- `--max-time` overrun by waits for `Retry-After` with `--rate-limit=auto`.
 - Configured credentials sent to other hosts listed in `servers` of an operation or path.
 - Runs ending early when a crashed server takes a second or longer to restart.
 - Ctrl-C sometimes ignored while `st run` or `st fuzz` prepares to send requests.

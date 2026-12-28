@@ -187,3 +187,22 @@ def test_retried_failure_surfaces_when_final_passes(ctx, cli, app_runner, args):
     assert result.exit_code == 1, result.stdout
     assert "Undocumented status code" in result.stdout
     assert "Received: 429" in result.stdout
+
+
+# The time limit leaves slow runners enough time to send the first request.
+def test_rate_limited_response_is_final_when_the_time_limit_ends_the_wait(ctx, cli, app_runner):
+    calls = []
+
+    def users():
+        calls.append("GET /users")
+        return _rate_limited("8")
+
+    result = cli.run(
+        app_runner.openapi_url(_users_app(ctx, users)),
+        "--rate-limit=auto",
+        "--max-time=5",
+        "--phases=fuzzing",
+        "--checks=status_code_conformance",
+    )
+    assert calls == ["GET /users"]
+    assert "Received: 429" in result.stdout, result.stdout
