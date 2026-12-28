@@ -63,6 +63,7 @@
 - Swagger 2.0 header arrays joined by commas regardless of `collectionFormat` in the coverage phase.
 - Runtime error on query parameters passed to `case.call` as pairs or bytes.
 - Query string of the base URL missing from requests to WSGI apps in GraphQL tests.
+- Runtime error on booleans and numbers in `cookies` passed to `case.call`.
 - Runtime errors and wrong signatures with `requests` auth that signs request bodies for WSGI apps.
 - `params` of a `requests.Session` ignored in `case.call` for ASGI and WSGI apps.
 - Runtime errors and wrong `Content-Type` for `data` in multipart `case.call` requests to WSGI apps.

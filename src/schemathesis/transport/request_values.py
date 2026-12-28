@@ -19,6 +19,7 @@ from schemathesis.transport.prepare import (
     prepare_cookies,
     prepare_headers,
     prepare_query,
+    scalars_as_json_text,
     serialize_cookies,
 )
 
@@ -78,7 +79,7 @@ def choose_request_values(
         added_headers.update(headers or {})
 
     header_cookies = get_header_cookies(case, added_headers)
-    chosen_cookies = {**(header_cookies or {}), **(cookies or {})}
+    chosen_cookies = {**(header_cookies or {}), **scalars_as_json_text(dict(cookies or {}))}
     generated_logins = [name for name in replaceable_login_cookies(case) if name not in chosen_cookies]
     request_cookies = {**(serialize_cookies(case) or {}), **chosen_cookies}
     if session is not None:
