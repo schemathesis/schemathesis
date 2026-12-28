@@ -43,6 +43,8 @@ from schemathesis.core.transport import (
     LOWERCASE_HTTP_METHODS,
     LowercaseHttpMethod,
     Response,
+    never_has_body,
+    response_content_type,
     restful_method_priority,
 )
 from schemathesis.engine.link_calibration import LinkCalibrationState
@@ -715,6 +717,8 @@ class OpenApiSchema(BaseSchema):
 
     def get_content_types(self, operation: APIOperation, response: Response) -> list[str]:
         """Content types available for this API operation."""
+        if response_content_type(response) is None and never_has_body(operation.method, response.status_code):
+            return []
         return self.adapter.get_response_content_types(operation, response)
 
     def get_request_payload_content_types(self, operation: APIOperation) -> list[str]:

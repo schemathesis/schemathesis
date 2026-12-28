@@ -12,7 +12,7 @@ from schemathesis.core.failures import Failure, FailureGroup, MalformedJson, as_
 from schemathesis.core.jsonschema import bundled_name
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, unbundle_path
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject
-from schemathesis.core.transport import Response, response_content_type
+from schemathesis.core.transport import Response, never_has_body, response_content_type
 from schemathesis.openapi.checks import (
     ContentDeserializationError,
     DiscriminatorMismatch,
@@ -44,6 +44,8 @@ def documents_checked_part(schema: OpenApiSchema, check_name: str, operation: AP
         return False
     if check_name == "response_headers_conformance":
         return bool(definition.headers)
+    if never_has_body(operation.method, response.status_code):
+        return False
     resolved = definition.get_schema(response_content_type(response))
     return resolved.schema is not None or definition.get_stream_schema(resolved.media_type).schema is not None
 
@@ -53,8 +55,7 @@ def validate_documented_response(
 ) -> bool | None:
     """Validate a response against the schema its operation documents for the status code."""
     __tracebackhide__ = True
-    # HEAD responses never have a body, whatever content the schema declares.
-    if operation.method.upper() == "HEAD":
+    if never_has_body(operation.method, response.status_code):
         return None
     definition = operation.responses.find_by_status_code(response.status_code)
     if definition is None:

@@ -41,6 +41,7 @@ from schemathesis.openapi.checks import (
     DiscriminatorMismatch,
     JsonSchemaError,
     MalformedMediaType,
+    MissingContentType,
     MissingHeaderNotRejected,
     MissingHeaders,
     RejectedPositiveData,
@@ -8153,6 +8154,69 @@ def test_content_type_conformance_another_status_code(ctx, response_factory):
     # Only a 400 response is documented, so other statuses have no content type to check.
     schema = ctx.openapi.from_full_schema(raw_schema)
     assert_content_type_conformance(response_factory, schema, "application/xml", False)
+
+
+_STRING = {"type": "string"}
+
+
+@pytest.mark.parametrize(
+    ("version", "method", "status_code", "definition", "is_error"),
+    [
+        ("2.0", "delete", 204, {}, False),
+        ("2.0", "get", 204, {"schema": _STRING}, False),
+        ("2.0", "post", 201, {}, False),
+        ("2.0", "head", 200, {"schema": _STRING}, False),
+        ("2.0", "get", 200, {"schema": _STRING}, True),
+        ("3.0.2", "get", 204, {"content": {"application/json": {"schema": _STRING}}}, False),
+        ("3.0.2", "head", 200, {"content": {"application/json": {"schema": _STRING}}}, False),
+        ("3.0.2", "get", 200, {"content": {"application/json": {"schema": _STRING}}}, True),
+    ],
+    ids=[
+        "v2-no-content",
+        "v2-no-content-with-schema",
+        "v2-without-schema",
+        "v2-head",
+        "v2-with-schema",
+        "v3-no-content",
+        "v3-head",
+        "v3-with-content",
+    ],
+)
+def test_missing_content_type_of_response_without_body(
+    ctx, response_factory, version, method, status_code, definition, is_error
+):
+    operation = ctx.openapi.load_operation(
+        f"{method.upper()} /users",
+        {"responses": {str(status_code): {"description": "OK", **definition}}},
+        version=version,
+        **({"produces": ["application/json"]} if version == "2.0" else {}),
+    )
+    response = response_factory.core(status_code=status_code, content=b"", method=method.upper())
+    response.headers.pop("content-type", None)
+    if is_error:
+        with pytest.raises(MissingContentType):
+            content_type_conformance(check_context(), response, operation.Case())
+    else:
+        assert content_type_conformance(check_context(), response, operation.Case()) is None
+
+
+def test_response_schema_conformance_ignores_content_documented_for_no_content(ctx, response_factory):
+    operation = ctx.openapi.load_operation(
+        "DELETE /users",
+        {"responses": {"204": {"description": "OK", "content": {"application/json": {"schema": _STRING}}}}},
+    )
+    response = response_factory.core(status_code=204, content=b"")
+    assert response_schema_conformance(check_context(), response, operation.Case()) is None
+
+
+def test_missing_content_type_of_undocumented_body(ctx, response_factory):
+    operation = ctx.openapi.load_operation(
+        "GET /users", {"responses": {"200": {"description": "OK"}}}, version="2.0", produces=["application/json"]
+    )
+    response = response_factory.core(content=b"{}")
+    response.headers.pop("content-type", None)
+    with pytest.raises(MissingContentType):
+        content_type_conformance(check_context(), response, operation.Case())
 
 
 @pytest.mark.parametrize(
