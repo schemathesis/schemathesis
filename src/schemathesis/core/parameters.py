@@ -1,6 +1,6 @@
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeVar
 from urllib.parse import quote, quote_plus
 
@@ -101,6 +101,13 @@ def split_delimited_query(params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return "", params
     rest = {key: value for key, value in params.items() if not _is_pre_encoded(value)}
     return "&".join(raw_parts), rest
+
+
+class ValueSource(StrEnum):
+    """Who set a value that a request is sent with."""
+
+    DATA_GENERATION_HOOK = "data_generation_hook"
+    BEFORE_CALL_HOOK = "before_call_hook"
 
 
 # `StrEnum` rejects the `None` value of `UNKNOWN`.

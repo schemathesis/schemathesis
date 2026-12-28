@@ -40,7 +40,7 @@ from schemathesis.core.media_types import (
     iter_matching_media_type_strategies,
 )
 from schemathesis.core.mutations import MutationMetadata
-from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ParameterLocation
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ParameterLocation, ValueSource
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import prepare_urlencoded
@@ -292,7 +292,7 @@ def openapi_cases(
             constants_draws=constants_draws,
         ),
     )
-    instance._hook_headers = run.hook_headers
+    instance._header_sources = dict.fromkeys(run.hook_headers, ValueSource.DATA_GENERATION_HOOK)
     auth_context = auths.AuthContext(
         operation=operation,
         app=operation.app,
