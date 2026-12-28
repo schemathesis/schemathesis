@@ -20,14 +20,16 @@ from typing import (
 
 from schemathesis.core.errors import AuthenticationError, IncorrectUsage, SchemathesisError
 from schemathesis.core.marks import Mark
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import ParameterLocation, parameter_key
 from schemathesis.core.transport import (
     RequestSettings,
     StatusClass,
     decode_lossy,
+    find_header,
     has_header,
     load_json_lossy,
     parse_set_cookie,
+    split_cookie_header,
 )
 from schemathesis.filters import FilterSet, FilterValue, MatcherFunc, RegexValue, attach_filter_chain
 from schemathesis.generation.meta import negated_parameters
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from schemathesis.core.jsonschema.types import JsonValue
     from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
+    from schemathesis.generation.overrides import Override
     from schemathesis.python.asgi import ASGIApp
     from schemathesis.schemas import APIOperation, BaseSchema
 
@@ -57,7 +60,7 @@ Auth = TypeVar("Auth")
 
 @dataclass(slots=True)
 class GeneratedCredential:
-    """A generated value of a login cookie, or of a credential that explicit ones may make unused."""
+    """A generated value of a credential that the security requirements of an operation declare."""
 
     location: ParameterLocation
     name: str
@@ -683,6 +686,17 @@ def set_on_generated_case(
         case._left_out_credentials = [(location, name) for location, name, _ in left_out]
 
 
+def treat_credentials_as_generated(case: Case, override: Override | None) -> None:
+    """Record the credentials of a case rebuilt from a file as generated, except the ones replaced by `override`."""
+    provided: set[tuple[ParameterLocation, str]] = set()
+    if override is not None:
+        provided.update(parameter_key(ParameterLocation.HEADER, name) for name in override.headers)
+        header_cookies = split_cookie_header(find_header(override.headers.items(), "Cookie")) or {}
+        provided.update((ParameterLocation.COOKIE, name) for name in (*override.cookies, *header_cookies))
+        provided.update((ParameterLocation.QUERY, name) for name in override.query)
+    case._generated_credentials = _find_generated_credentials(case, frozenset(provided), None)
+
+
 def _find_generated_credentials(
     case: Case,
     provided: frozenset[tuple[ParameterLocation, str]],
@@ -690,9 +704,7 @@ def _find_generated_credentials(
 ) -> list[GeneratedCredential]:
     schema = case.operation.schema
     alternatives = schema.alternative_credentials(case.operation)
-    names = dict.fromkeys(alternatives)
-    if case.cookies:
-        names.update(dict.fromkeys((ParameterLocation.COOKIE, name) for name in schema.login_cookies(case.operation)))
+    names = dict.fromkeys([*alternatives, *schema.declared_credentials(case.operation)])
     return [
         GeneratedCredential(
             location=location,
@@ -711,7 +723,11 @@ def _generated_values(
     values = []
     for location, name in credentials:
         container = case.get_container(location)
-        if (location, name) not in provided and isinstance(container, MutableMapping) and name in container:
+        if (
+            parameter_key(location, name) not in provided
+            and isinstance(container, MutableMapping)
+            and name in container
+        ):
             values.append((location, name, container[name]))
     return values
 
@@ -737,7 +753,10 @@ def drop_credentials_unused_with(
     if headers or cookies:
         unused = schema.unused_credentials(case.operation, headers, cookies)
         _drop_alternatives(case, [item for item in alternatives if (item.location, item.name) in unused])
-    login_headers, login_cookies = _login_kept_in(session, schema.login_cookies(case.operation))
+    cookie_names = [
+        name for location, name in schema.declared_credentials(case.operation) if location == ParameterLocation.COOKIE
+    ]
+    login_headers, login_cookies = _login_kept_in(session, cookie_names)
     if auth is not None:
         login_headers["Authorization"] = auth
     if login_headers or login_cookies:

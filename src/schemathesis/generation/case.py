@@ -138,7 +138,7 @@ class Case(Generic[OperationT]):
     _header_sources: dict[str, ValueSource]
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
     _base_url: str | None
-    # Generated credentials that explicit ones, or a login kept in the session, may replace.
+    # Credentials with a generated value; any other credential comes from the user.
     _generated_credentials: list[GeneratedCredential]
     _initial_components: dict
     _is_metadata_frozen: bool

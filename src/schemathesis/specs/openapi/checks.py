@@ -100,11 +100,12 @@ from schemathesis.specs.openapi.utils import (
     wire_items_are_valid,
     with_declared_header_names,
 )
-from schemathesis.transport.prepare import params_by_name, prepare_path, replaces_body
+from schemathesis.transport.prepare import prepare_path, replaces_body
 from schemathesis.transport.serialization import contains_binary
 
 if TYPE_CHECKING:
     import jsonschema_rs
+    import requests
 
     from schemathesis.checks import CheckInternals
     from schemathesis.engine.recorder import RecordedScenario
@@ -2483,7 +2484,7 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
     security_parameters = get_security_parameters(case.operation)
     if security_parameters and is_success_status(response.status_code):
         # Probes can't remove credentials the schema doesn't declare, so their outcome proves nothing
-        if _has_undeclared_explicit_authorization(ctx, response, security_parameters):
+        if _has_undeclared_explicit_authorization(ctx, case, response, security_parameters):
             return None
         auth = _request_auth_kind(ctx, case, response, security_parameters)
         # Without valid credentials, a redirect elsewhere (e.g. to a sign-in page) is how the server refuses.
@@ -2533,22 +2534,20 @@ def object_level_authorization(ctx: CheckContext, response: Response, case: Case
 
 
 def _has_undeclared_explicit_authorization(
-    ctx: CheckContext, response: Response, security_parameters: list[SecurityParameter]
+    ctx: CheckContext, case: Case, response: Response, security_parameters: list[SecurityParameter]
 ) -> bool:
     if declares_authorization_header(security_parameters):
         return False
-    return any(has_header(headers, "Authorization") for headers in _explicit_headers(ctx, response))
-
-
-def _explicit_headers(ctx: CheckContext, response: Response) -> list[Mapping[str, Any]]:
-    """Headers passed by the user: globally, through overrides, or to the call itself."""
     override = ctx.internals.override
-    sources = (
+    sources = [
         ctx.internals.headers,
         override.headers if override else None,
         response._override.headers if response._override else None,
-    )
-    return [headers for headers in sources if headers is not None]
+    ]
+    # Schemathesis generates this header only if the operation has such a parameter; otherwise a hook sets it.
+    if not has_header([parameter.name for parameter in case.operation.headers], "Authorization"):
+        sources.append(case.headers)
+    return any(has_header(headers, "Authorization") for headers in sources if headers is not None)
 
 
 def _enforces_auth(response: Response, authenticated: Response) -> bool:
@@ -2594,68 +2593,55 @@ def _request_auth_kind(
     ctx: CheckContext, case: Case, response: Response, security_parameters: list[SecurityParameter]
 ) -> AuthKind | None:
     """Where the authentication the request contains comes from; `None` without authentication."""
-    from requests.cookies import RequestsCookieJar
-
-    internals = ctx.internals
     # Auth from the `auth` option, a custom auth, or passed to the call (`auth` or `session.auth`) is always explicit
-    if internals.auth is not None or case._has_explicit_auth or response._explicit_auth:
+    if ctx.internals.auth is not None or case._has_explicit_auth or response._explicit_auth:
         return AuthKind.EXPLICIT
-    request = response.request
-    parsed = urlparse(request.url)
-    query = parse_qs(parsed.query)  # type: ignore[type-var]
-    # Load the `Cookie` header separately, because it is possible that `request._cookies` and the header are out of sync
-    raw_cookie = request.headers.get("Cookie")
-    # Generated values may render a header the stdlib parser rejects; fall back to the cookie jar.
-    header_cookies = parse_cookie_header(raw_cookie) if raw_cookie is not None else None
-
-    def has_parameter_header(p: SecurityParameter) -> bool:
-        return p.location == ParameterLocation.HEADER and p.name in request.headers
-
-    def has_query(p: SecurityParameter) -> bool:
-        return p.location == ParameterLocation.QUERY and p.name in query
-
-    def has_cookie(p: SecurityParameter) -> bool:
-        cookies = cast(RequestsCookieJar, request._cookies)  # type: ignore[attr-defined]
-        return p.location == ParameterLocation.COOKIE and (
-            p.name in cookies or (header_cookies is not None and p.name in header_cookies)
-        )
-
-    def is_explicit_cookie(name: str) -> bool:
-        for headers in _explicit_headers(ctx, response):
-            if "Cookie" in headers:
-                parsed = parse_cookie_header(headers["Cookie"])
-                if parsed is not None and name in parsed:
-                    return True
-        return bool(
-            (internals.override and name in internals.override.cookies)
-            or (response._override and name in response._override.cookies)
-        )
-
     # One explicit credential is enough: the others may belong to an alternative security requirement.
     found = None
     for parameter in security_parameters:
-        name = parameter.name
-        if has_parameter_header(parameter):
-            is_explicit = any(has_header(headers, name) for headers in _explicit_headers(ctx, response)) or (
-                # A login in the URL or netrc replaces the generated one.
-                name.lower() == "authorization" and case._get_header(name) != request.headers[name]
-            )
-        elif has_cookie(parameter):
-            is_explicit = is_explicit_cookie(name)
-        elif has_query(parameter):
-            transport_params = params_by_name((internals.transport_kwargs or {}).get("params"))
-            is_explicit = bool(
-                (internals.override and name in internals.override.query)
-                or (response._override and name in response._override.query)
-                or name in transport_params
-            )
-        else:
+        sent = _sent_values(response.request, parameter)
+        if not sent:
             continue
-        if is_explicit:
+        if not _is_generated(case, parameter, sent):
             return AuthKind.EXPLICIT
         found = AuthKind.GENERATED
-
     return found
+
+
+def _sent_values(request: requests.PreparedRequest, parameter: SecurityParameter) -> list[str]:
+    """Values the request has for a security parameter."""
+    from requests.cookies import RequestsCookieJar
+
+    name = parameter.name
+    if parameter.location == ParameterLocation.HEADER:
+        return [request.headers[name]] if name in request.headers else []
+    if parameter.location == ParameterLocation.QUERY:
+        return parse_qs(cast(str, urlparse(request.url).query)).get(name, [])
+    if parameter.location == ParameterLocation.COOKIE:
+        jar = cast(RequestsCookieJar, request._cookies)  # type: ignore[attr-defined]
+        values = [cookie.value or "" for cookie in jar if cookie.name == name]
+        # The `Cookie` header may differ from the cookie jar.
+        raw_cookie = request.headers.get("Cookie")
+        # Generated values may render a header the stdlib parser rejects.
+        header_cookies = parse_cookie_header(raw_cookie) if raw_cookie is not None else None
+        if header_cookies is not None and name in header_cookies:
+            values.append(header_cookies[name].value)
+        return values
+    return []
+
+
+def _is_generated(case: Case, parameter: SecurityParameter, sent: list[str]) -> bool:
+    """Whether the request has the generated value of a security parameter, which nothing could have replaced."""
+    container = case.get_container(parameter.location)
+    return any(
+        credential.location == parameter.location
+        and credential.name == parameter.name
+        and not credential.may_be_hooked
+        and isinstance(container, Mapping)
+        and container.get(credential.name) is credential.value
+        and all(value == to_wire_text(credential.value) for value in sent)
+        for credential in case._generated_credentials
+    )
 
 
 @dataclass

@@ -12,7 +12,7 @@ from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
 
 import schemathesis
-from schemathesis.auths import AuthStorage, apply_configured_auth
+from schemathesis.auths import AuthStorage, GeneratedCredential, apply_configured_auth
 from schemathesis.config._auth import AuthConfig, WFCAuthConfig
 from schemathesis.core.failures import AuthScenario, FailureGroup, IgnoredAuth
 from schemathesis.core.parameters import ParameterLocation
@@ -23,7 +23,6 @@ from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.meta import negated_parameters
-from schemathesis.generation.overrides import Override
 from schemathesis.python.asgi import ASGIClient
 from schemathesis.schemas import BaseSchema
 from schemathesis.specs.openapi._auth_retry import build_retry_transport_kwargs, remove_auth
@@ -209,121 +208,34 @@ def test_validate_response_probes_the_server_that_responded(ctx, app_runner, enf
 
 
 @pytest.mark.parametrize(
-    ("context", "request_kwargs", "parameters", "expected"),
+    ("location", "generated", "request_kwargs", "expected"),
     [
-        (
-            check_context(),
-            {"url": "https://example.com", "headers": {"A": "V"}},
-            [api_key("A", "header")],
-            AuthKind.GENERATED,
-        ),
-        (
-            check_context(headers={"Foo": "Bar"}),
-            {"url": "https://example.com", "headers": {"A": "V"}},
-            [api_key("A", "header")],
-            AuthKind.GENERATED,
-        ),
-        (
-            check_context(headers={"A": "V"}),
-            {"url": "https://example.com", "headers": {"A": "V"}},
-            [api_key("A", "header")],
-            AuthKind.EXPLICIT,
-        ),
-        (
-            check_context(headers={}),
-            {"url": "https://example.com", "headers": {"A": "V"}},
-            [api_key("B", "header")],
-            None,
-        ),
-        (
-            check_context(headers={}),
-            {"url": "https://example.com?A=V"},
-            [api_key("A", "query")],
-            AuthKind.GENERATED,
-        ),
-        (
-            check_context(headers={}),
-            {"url": "https://example.com?A=V"},
-            [api_key("B", "query")],
-            None,
-        ),
-        (
-            check_context(headers={}),
-            {"url": "https://example.com", "cookies": {"A": "V"}},
-            [api_key("A", "cookie")],
-            AuthKind.GENERATED,
-        ),
-        (
-            check_context(headers={"Cookie": "A=v;"}),
-            {"url": "https://example.com", "cookies": {"A": "V"}},
-            [api_key("A", "cookie")],
-            AuthKind.EXPLICIT,
-        ),
-        (
-            check_context(headers={"Cookie": "B=v;"}),
-            {"url": "https://example.com", "cookies": {"A": "V"}},
-            [api_key("A", "cookie")],
-            AuthKind.GENERATED,
-        ),
-        (
-            check_context(headers={}),
-            {"url": "https://example.com", "cookies": {"A": "V"}},
-            [api_key("B", "cookie")],
-            None,
-        ),
-        (
-            check_context(headers={"Cookie": "B=v"}),
-            {"url": "https://example.com", "headers": {"A": "V"}, "cookies": {"B": "v"}},
-            [api_key("A", "header"), api_key("B", "cookie")],
-            AuthKind.EXPLICIT,
-        ),
+        ("header", "V", {"headers": {"A": "V"}}, AuthKind.GENERATED),
+        ("header", "V", {"headers": {"A": "other"}}, AuthKind.EXPLICIT),
+        ("header", "V", {"headers": {"B": "V"}}, None),
+        ("query", "V", {"params": {"A": "V"}}, AuthKind.GENERATED),
+        ("query", "V", {"params": {"A": "other"}}, AuthKind.EXPLICIT),
+        ("query", "V", {"params": {"A": ["V", "other"]}}, AuthKind.EXPLICIT),
+        ("query", "V", {"params": {"B": "V"}}, None),
+        ("cookie", "V", {"cookies": {"A": "V"}}, AuthKind.GENERATED),
+        ("cookie", "V", {"cookies": {"A": "other"}}, AuthKind.EXPLICIT),
+        ("cookie", "V", {"headers": {"Cookie": "A=other"}}, AuthKind.EXPLICIT),
+        ("cookie", "V", {"cookies": {"B": "V"}}, None),
         # A generated value containing `; $` makes the outgoing `Cookie` header unparsable by the stdlib parser.
-        (
-            check_context(headers={}),
-            {"url": "https://example.com", "cookies": {"A": "a; $=b"}},
-            [api_key("A", "cookie")],
-            AuthKind.GENERATED,
-        ),
-        (
-            check_context(headers={}),
-            {"url": "https://example.com", "headers": {"Cookie": "B=a; $=b"}},
-            [api_key("A", "cookie")],
-            None,
-        ),
+        ("cookie", "a; $=b", {"cookies": {"A": "a; $=b"}}, AuthKind.GENERATED),
+        ("cookie", "V", {"headers": {"Cookie": "B=a; $=b"}}, None),
     ],
 )
-def test_request_auth_kind(context, request_kwargs, parameters, expected, response_factory, case_factory):
+def test_request_auth_kind(location, generated, request_kwargs, expected, response_factory, case_factory):
+    parameter = api_key("A", location)
+    case = case_factory(**{parameter.location.container_name: {"A": generated}})
+    case._generated_credentials = [
+        GeneratedCredential(parameter.location, "A", generated, is_alternative=False, may_be_hooked=False)
+    ]
     response = response_factory.requests()
-    response.request = requests.Request("GET", **request_kwargs).prepare()
+    response.request = requests.Request("GET", "https://example.com", **request_kwargs).prepare()
     assert (
-        _request_auth_kind(context, case_factory(), Response.from_requests(response, verify=True), parameters)
-        == expected
-    )
-
-
-@pytest.mark.parametrize(
-    ("transport_kwargs", "override", "url", "parameters", "expected"),
-    [
-        ({"params": {"A": "V"}}, None, "https://example.com?A=V", [api_key("A", "query")], AuthKind.EXPLICIT),
-        ({"params": {"B": "V"}}, None, "https://example.com?A=V", [api_key("A", "query")], AuthKind.GENERATED),
-        (None, Override(), "https://example.com?A=V", [api_key("A", "query")], AuthKind.GENERATED),
-        (None, Override(query={"A": "V"}), "https://example.com?A=V", [api_key("A", "query")], AuthKind.EXPLICIT),
-        (None, Override(), "https://example.com", [api_key("A", "cookie")], AuthKind.GENERATED),
-    ],
-    ids=["transport-params", "other-transport-params", "empty-override", "query-override", "cookie-empty-override"],
-)
-def test_contains_auth_reads_sent_overrides(
-    transport_kwargs, override, url, parameters, expected, response_factory, case_factory
-):
-    response = response_factory.requests()
-    response.request = requests.Request("GET", url=url, cookies={"A": "V"}).prepare()
-    assert (
-        _request_auth_kind(
-            check_context(transport_kwargs=transport_kwargs),
-            case_factory(),
-            Response.from_requests(response, True, _override=override),
-            parameters,
-        )
+        _request_auth_kind(check_context(), case, Response.from_requests(response, verify=True), [parameter])
         == expected
     )
 
@@ -555,6 +467,148 @@ def test_login_redirect_counts_as_enforced_auth(ctx):
     @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
     def test(case):
         assert case.call_and_validate(checks=[ignored_auth]).json() == {"user": "alice"}
+
+
+def _login_headers(operation):
+    return {"Authorization": "Bearer valid"} if operation.path == "/undeclared" else {"X-Key": "valid"}
+
+
+def _login_in_case(context, case):
+    case.headers.update(_login_headers(case.operation))
+    case.cookies["sid"] = "valid"
+    case.query["key"] = "valid"
+    return case
+
+
+def _login_before_call(context, case, kwargs):
+    _login_in_case(context, case)
+
+
+def _login_in_kwargs(context, case, kwargs):
+    kwargs["headers"] = _login_headers(case.operation)
+    kwargs["cookies"] = {"sid": "valid"}
+    kwargs["params"] = {"key": "valid"}
+
+
+def _login_in_headers(context, headers):
+    return {**(headers or {}), **_login_headers(context.operation)}
+
+
+def _login_in_cookies(context, cookies):
+    return {**(cookies or {}), "sid": "valid"}
+
+
+def _login_in_query(context, query):
+    return {**(query or {}), "key": "valid"}
+
+
+def _api_with_every_credential_location(ctx, logged_in, *, enforces_auth):
+    app = ctx.openapi.make_flask_app(
+        {
+            f"/{name}": {
+                "get": {
+                    "operationId": name,
+                    "security": [{name: []}],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+            for name in ("header", "cookie", "query", "undeclared")
+        },
+        components={
+            "securitySchemes": {
+                "header": {"type": "apiKey", "in": "header", "name": "X-Key"},
+                "cookie": {"type": "apiKey", "in": "cookie", "name": "sid"},
+                "query": {"type": "apiKey", "in": "query", "name": "key"},
+                # The server checks the `Authorization` header instead.
+                "undeclared": {"type": "apiKey", "in": "header", "name": "X-Other"},
+            }
+        },
+    )
+
+    @app.route("/<name>")
+    def protected(name):
+        sent = {
+            "header": request.headers.get("X-Key"),
+            "cookie": request.cookies.get("sid"),
+            "query": request.args.get("key"),
+            "undeclared": request.headers.get("Authorization", "").removeprefix("Bearer "),
+        }
+        if sent[name] == "valid":
+            logged_in.add(name)
+        return jsonify({}), 401 if enforces_auth and sent[name] != "valid" else 200
+
+    return app
+
+
+@pytest.mark.parametrize("enforces_auth", [True, False], ids=["enforced", "ignored"])
+@pytest.mark.parametrize(
+    "hooks",
+    [
+        {"map_case": _login_in_case},
+        {"map_headers": _login_in_headers, "map_cookies": _login_in_cookies, "map_query": _login_in_query},
+        {"before_call": _login_before_call},
+        {"before_call": _login_in_kwargs},
+    ],
+    ids=["map-case", "map-containers", "before-call", "before-call-kwargs"],
+)
+def test_credentials_set_by_hooks(ctx, hooks, enforces_auth):
+    for name, hook in hooks.items():
+        schemathesis.hook(name)(hook)
+    logged_in = set()
+    app = _api_with_every_credential_location(ctx, logged_in, enforces_auth=enforces_auth)
+    schema = ctx.openapi.load_app_schema(app)
+
+    stream = EventStream(schema, phases=[PhaseName.FUZZING], checks=[ignored_auth], max_examples=1).execute()
+
+    assert logged_in == {"header", "cookie", "query", "undeclared"}
+    found = {
+        (event.label, check.failure_info.failure.scenario)
+        for event in stream.find_all(ScenarioFinished)
+        for checks in event.recorder.checks.values()
+        for check in checks
+        if check.failure_info is not None
+    }
+    expected = {(f"GET /{name}", AuthScenario.NO_AUTH) for name in ("header", "cookie", "query")}
+    assert found == (set() if enforces_auth else expected)
+
+
+def test_credentials_passed_through_links(ctx):
+    logged_in = set()
+    app = _api_with_every_credential_location(ctx, logged_in, enforces_auth=True)
+    app.config["spec"]["paths"]["/login"] = {
+        "post": {
+            "responses": {
+                "201": {
+                    "description": "Created",
+                    "links": {
+                        name: {"operationId": name, "parameters": {f"{name}.{parameter}": "$response.body#/token"}}
+                        for name, parameter in (("header", "X-Key"), ("cookie", "sid"), ("query", "key"))
+                    },
+                }
+            }
+        }
+    }
+
+    @app.route("/login", methods=["POST"])
+    def login():
+        return jsonify({"token": "valid"}), 201
+
+    stream = EventStream(
+        ctx.openapi.load_app_schema(app),
+        phases=[PhaseName.STATEFUL_TESTING],
+        checks=[ignored_auth],
+        max_examples=10,
+        seed=1,
+    ).execute()
+
+    assert logged_in == {"header", "cookie", "query"}
+    assert [
+        check
+        for event in stream.find_all(ScenarioFinished)
+        for checks in event.recorder.checks.values()
+        for check in checks
+        if check.failure_info is not None
+    ] == []
 
 
 @pytest.mark.hypothesis_nested
