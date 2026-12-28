@@ -19,6 +19,7 @@ NEGATIVE_DATA_REJECTION_EXPECTED_STATUSES = [
     "405",
     "406",
     "409",
+    "414",
     "415",
     "422",
     "428",

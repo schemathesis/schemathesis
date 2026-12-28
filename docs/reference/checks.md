@@ -215,7 +215,7 @@ Verifies the API properly rejects invalid input data. When Schemathesis generate
 - ST201 Schema-violating request accepted
 
 Invalid data should have been rejected
-Expected: 400, 401, 403, 404, 405, 406, 409, 415, 422, 428, 429, 5xx
+Expected: 400, 401, 403, 404, 405, 406, 409, 414, 415, 422, 428, 429, 5xx
 Invalid component: Missing `Accept-Language` at header
 ```
 

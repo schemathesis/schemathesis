@@ -277,7 +277,7 @@ Schema-violating request accepted.
 [[operations]]
 include-name = "POST /orders"
 checks.negative_data_rejection.expected-statuses = [
-  "400", "401", "403", "404", "405", "406", "409", "415", "422", "428", "429", "5xx", "410",
+  "400", "401", "403", "404", "405", "406", "409", "414", "415", "422", "428", "429", "5xx", "410",
 ]
 ```
 

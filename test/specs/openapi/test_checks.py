@@ -1504,6 +1504,8 @@ def test_additional_properties_hint_follows_response_attribution(ctx, response_f
         pytest.param(405, False, id="405-method-not-allowed-passes"),
         # Uniqueness checks (duplicate email etc.) can return 409 before the server reads the mutated field.
         pytest.param(409, False, id="409-conflict-passes"),
+        # Servers with a request line limit refuse long generated values before the application validates them.
+        pytest.param(414, False, id="414-uri-too-long-passes"),
         # A throttle refuses the request without checking its data.
         pytest.param(429, False, id="429-too-many-requests-passes"),
         pytest.param(200, True, id="200-still-flagged"),
