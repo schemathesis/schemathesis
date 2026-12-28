@@ -576,6 +576,23 @@ def test_passed_cookie_header_sent_over_session_one(ctx, app_runner, transport):
 
 
 @TRANSPORTS
+def test_cookie_header_set_by_hook_sent_over_passed_one(ctx, app_runner, transport):
+    app = ctx.openapi.make_flask_app({"/me": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/me")
+    def me():
+        return jsonify(request.cookies)
+
+    @schemathesis.hook
+    def before_call(context, case, kwargs):
+        kwargs["headers"] = {"cookie": "login=hook"}
+
+    case = _load(app, app_runner, transport)["/me"]["GET"].Case()
+
+    assert case.call(headers={"Cookie": "login=passed"}).json() == {"login": "hook"}
+
+
+@TRANSPORTS
 @pytest.mark.parametrize(
     ("mode", "cookie_header"),
     [(GenerationMode.POSITIVE, "login=valid"), (GenerationMode.NEGATIVE, "login=valid; lang=en")],

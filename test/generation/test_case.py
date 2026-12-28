@@ -1445,8 +1445,9 @@ def test_call_network_error_masks_sensitive_query(ctx, server, error, expected):
     [
         (None, "-H 'Authorization: [Filtered]' -H 'x-tenant: session'"),
         ({"X-Tenant": "passed"}, "-H 'Authorization: [Filtered]' -H 'X-Tenant: passed'"),
+        ({"Cookie": "lang=passed"}, "-H 'Authorization: [Filtered]' -H 'x-tenant: session' -H 'Cookie: lang=passed'"),
     ],
-    ids=["session", "session-and-call"],
+    ids=["session", "session-and-call", "cookie-in-session-and-call"],
 )
 def test_reproduction_command_of_failed_call_has_session_headers(ctx, transport, headers, expected):
     async def asgi_app(scope, receive, send):
@@ -1457,6 +1458,8 @@ def test_reproduction_command_of_failed_call_has_session_headers(ctx, transport,
 
     session = requests.Session()
     session.headers.update({"Authorization": "Bearer s3cr3t", "x-tenant": "session"})
+    if headers and "Cookie" in headers:
+        session.headers["cookie"] = "lang=session"
     app = {"requests": None, "wsgi": wsgi_app, "asgi": asgi_app}[transport]
     case = ctx.openapi.load_operation("GET /items").Case()
     with refusing_url() as base_url, pytest.raises((requests.ConnectionError, ZeroDivisionError)) as exc_info:

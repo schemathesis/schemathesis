@@ -190,9 +190,12 @@ def get_header_cookies(case: Case, headers: Mapping[str, Any] | None) -> dict[st
 
     `None` if there is no such header, or it is not a list of cookies and has to be sent as written.
     """
+    from requests.structures import CaseInsensitiveDict
+
     own = split_cookie_header(find_header((case.headers or {}).items(), "Cookie"))
     if headers and has_header(headers, "Cookie"):
-        passed = split_cookie_header(find_header(headers.items(), "Cookie"))
+        # Of the same header in different letter case, the last one is sent, as for other headers.
+        passed = split_cookie_header(CaseInsensitiveDict(headers)["Cookie"])
         cookies = {**(own or {}), **passed} if passed is not None else None
     else:
         cookies = own
