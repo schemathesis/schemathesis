@@ -1346,6 +1346,23 @@ def test_generated_cookie_sent_without_login_cookie_in_client(ctx, connect):
 
 @pytest.mark.hypothesis_nested
 @LOGGED_IN_CLIENTS
+def test_login_cookie_next_to_configured_auth(ctx, connect):
+    sent = []
+    parameter = ctx.openapi.parameter("cookie", "sid", {"type": "string", "enum": ["generated"]})
+    schema, client = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False, parameters=[parameter]))
+    schema.config.update(basic_auth=("user", "password"))
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
+    def test(case):
+        case.call(session=client)
+        _login(client)
+        case.call(session=client)
+
+    assert set(sent) == {"generated", "valid"}
+
+
+@pytest.mark.hypothesis_nested
+@LOGGED_IN_CLIENTS
 @pytest.mark.parametrize(
     ("generation", "edit", "arguments"),
     [

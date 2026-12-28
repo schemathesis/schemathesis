@@ -74,7 +74,7 @@ if TYPE_CHECKING:
     from requests.structures import CaseInsensitiveDict
     from werkzeug.test import TestResponse
 
-    from schemathesis.auths import AuthStorage, CacheEntry
+    from schemathesis.auths import AuthStorage, CacheEntry, GeneratedCredential
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation import GenerationMode
     from schemathesis.schemas import APIOperation
@@ -135,12 +135,8 @@ class Case(Generic[OperationT]):
     _header_sources: dict[str, ValueSource]
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
     _base_url: str | None
-    # Credentials generated for security requirements that explicit ones may make unused.
-    _generated_credentials: list[tuple[ParameterLocation, str, Any]]
-    # The ones among them that no hook could have set.
-    _unhooked_credentials: list[tuple[ParameterLocation, str, Any]]
-    # Generated values of login cookies; a login kept in the session replaces them.
-    _generated_login_cookies: dict[str, Any]
+    # Generated credentials that explicit ones, or a login kept in the session, may replace.
+    _generated_credentials: list[GeneratedCredential]
     _initial_components: dict
     _is_metadata_frozen: bool
 
@@ -166,8 +162,6 @@ class Case(Generic[OperationT]):
         "_header_sources",
         "_base_url",
         "_generated_credentials",
-        "_unhooked_credentials",
-        "_generated_login_cookies",
         "_initial_components",
         "_is_metadata_frozen",
     )
@@ -212,8 +206,6 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_header_sources", {})
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
-        object.__setattr__(self, "_unhooked_credentials", [])
-        object.__setattr__(self, "_generated_login_cookies", {})
         object.__setattr__(self, "_initial_components", snapshot_components(self))
         object.__setattr__(self, "_is_metadata_frozen", False)
 
