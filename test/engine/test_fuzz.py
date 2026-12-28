@@ -1385,9 +1385,9 @@ def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx):
                 }
             },
             "/users/{user_id}": {
-                "delete": {
+                "get": {
                     "parameters": [ctx.openapi.parameter("path", "user_id", {"type": "integer"})],
-                    "responses": {"204": {"description": "Deleted"}, "404": {"description": "Not found"}},
+                    "responses": {"200": {"description": "OK"}, "404": {"description": "Not found"}},
                 }
             },
         },
@@ -1397,23 +1397,23 @@ def test_fuzz_follows_wildcard_link_with_one_listed_identifier(ctx):
             }
         },
     )
-    deleted = []
+    requested = []
 
     @app.route("/users", methods=["GET"])
     def list_users():
         return [{"id": 1}, {"id": 2}]
 
-    @app.route("/users/<user_id>", methods=["DELETE"])
-    def delete_user(user_id):
-        deleted.append(user_id)
-        return "", 204 if user_id in ("1", "2") else 404
+    @app.route("/users/<user_id>", methods=["GET"])
+    def get_user(user_id):
+        requested.append(user_id)
+        return "", 200 if user_id in ("1", "2") else 404
 
     schema = ctx.openapi.load_app_schema(app)
     schema.config.seed = 1
     collected = _collect_until_finished(schema, count=20, config=FuzzConfig())
     assert not _non_fatal_errors(collected)
-    assert [user_id for user_id in deleted if "MultiMatch" in user_id] == []
-    assert {"1", "2"} <= set(deleted)
+    assert [user_id for user_id in requested if "MultiMatch" in user_id] == []
+    assert {"1", "2"} <= set(requested)
 
 
 # A consumer that raises mid-run closes the stream; workers must stop instead of fuzzing forever.

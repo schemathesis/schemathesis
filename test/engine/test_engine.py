@@ -20,7 +20,7 @@ from fastapi import FastAPI, Header
 
 import schemathesis
 from schemathesis.checks import not_a_server_error
-from schemathesis.config import ChecksConfig, SchemathesisConfig, SchemathesisWarning
+from schemathesis.config import ChecksConfig, FuzzConfig, SchemathesisConfig, SchemathesisWarning
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import HookExecutionError
 from schemathesis.core.transport import USER_AGENT
@@ -1154,7 +1154,11 @@ def test_connection_error(ctx):
     assert expected in str(errors[0].info)
 
 
-@pytest.mark.parametrize("phase", [PhaseName.FUZZING, PhaseName.STATEFUL_TESTING], ids=["fuzzing", "stateful"])
+@pytest.mark.parametrize(
+    "phase",
+    [PhaseName.FUZZING, PhaseName.STATEFUL_TESTING, PhaseName.CONTINUOUS_FUZZING],
+    ids=["fuzzing", "stateful", "st-fuzz"],
+)
 def test_notes_present_before_the_run_are_not_deleted(ctx, phase):
     note = {
         "type": "object",
@@ -1232,13 +1236,23 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, phase):
         return "", 204
 
     # Small ids are reached by guessing only after a few dozen cases.
-    EventStream(
+    stream = EventStream(
         ctx.openapi.load_app_schema(app),
-        phases=[phase],
+        phases=None if phase is PhaseName.CONTINUOUS_FUZZING else [phase],
         modes=[GenerationMode.POSITIVE],
         max_examples=60,
         seed=2,
-    ).execute()
+    )
+    if phase is PhaseName.CONTINUOUS_FUZZING:
+        # The time limit only guards against a run that never ends on its own.
+        fuzzing = stream.schema.fuzz(FuzzConfig(max_time=30))
+        scenarios = 0
+        for event in fuzzing:
+            scenarios += isinstance(event, events.FuzzScenarioFinished)
+            if scenarios == 60:
+                fuzzing.stop()
+    else:
+        stream.execute()
 
     assert (present & set(deleted), bool(deleted)) == (set(), True)
 
