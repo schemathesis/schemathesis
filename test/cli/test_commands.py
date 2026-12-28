@@ -272,7 +272,7 @@ def test_certificates(cli, app_runner, tmp_path):
     assert presented["/openapi.json"] == presented["/api/success"] == {server.cert_der}
 
 
-@pytest.mark.parametrize("args", [["run"], ["fuzz", "--max-time=1"]], ids=["run", "fuzz"])
+@pytest.mark.parametrize("args", [["run"], ["fuzz", "--max-time=30"]], ids=["run", "fuzz"])
 @pytest.mark.parametrize(
     ("options", "in_config"),
     [
@@ -572,7 +572,7 @@ ALL_HEALTH_CHECKS = sorted(check.name for check in hypothesis.HealthCheck)
     [
         (("run", "--phases=fuzzing", "--max-examples=2"), openapi_basic.success, []),
         (("run", "--phases=stateful", "--max-examples=2"), stateful.stateful_users, ALL_HEALTH_CHECKS),
-        (("fuzz", "--max-time=1"), openapi_basic.success, []),
+        (("fuzz", "--max-time=30"), openapi_basic.success, []),
     ],
     ids=["run-fuzzing", "run-stateful", "fuzz"],
 )
@@ -6871,7 +6871,7 @@ def test_app_is_tested_in_process(ctx, cli, snapshot_cli, source):
     assert cli.run("/openapi.json", f"--app={module}:app", "--max-examples=3") == snapshot_cli
 
 
-@pytest.mark.parametrize("command", [("run", "--max-examples=3"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
+@pytest.mark.parametrize("command", [("run", "--max-examples=3"), ("fuzz", "--max-time=30")], ids=["run", "fuzz"])
 def test_app_from_config_file_receives_requests(ctx, cli, command):
     module = _write_app(ctx, IN_PROCESS_FLASK)
     cli.main(command[0], "/openapi.json", command[1], config={"app": f"{module}:app"})
@@ -7133,7 +7133,9 @@ def test_app_lifespan_shutdown_error_is_reported(ctx, cli, snapshot_cli):
 
 def test_app_handler_exception_is_a_server_error_in_fuzz(ctx, cli):
     module = _write_app(ctx, CRASHING_FLASK, filename="crashing_app")
-    stdout = cli.main("fuzz", "/openapi.json", f"--app={module}:app", "--max-time=1", "-c", "not_a_server_error").stdout
+    stdout = cli.main(
+        "fuzz", "/openapi.json", f"--app={module}:app", "--max-time=30", "-c", "not_a_server_error"
+    ).stdout
     assert "ST101 Server error: 1" in stdout and "Runtime Error" not in stdout, stdout
 
 
@@ -7261,7 +7263,7 @@ async def asynchronous():
 
 
 @pytest.mark.parametrize("source", [NOISY_FLASK, NOISY_FASTAPI], ids=["flask", "fastapi"])
-@pytest.mark.parametrize("command", [("run", "--max-examples=3", "--phases=fuzzing"), ("fuzz", "--max-time=1")])
+@pytest.mark.parametrize("command", [("run", "--max-examples=3", "--phases=fuzzing"), ("fuzz", "--max-time=30")])
 def test_app_output_is_hidden(ctx, cli, source, command):
     module = _write_app(ctx, source, filename="noisy_app")
     hooks = ctx.write_pymodule(

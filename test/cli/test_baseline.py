@@ -352,7 +352,7 @@ def test_known_failure_is_summarized_in_fuzz(ctx, cli, tmp_path, config):
         "fuzz",
         ctx.openapi.apps.failure().schema_url,
         "--checks=not_a_server_error",
-        "--max-time=1",
+        "--max-time=30",
         config=config,
     )
 

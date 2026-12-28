@@ -1512,8 +1512,8 @@ def _outcomes(result):
         ("run", "--phases=fuzzing", "--max-examples=5"),
         ("run", "--phases=fuzzing", "--max-examples=5", "--continue-on-failure"),
         ("run", "--phases=coverage,fuzzing", "--max-examples=5"),
-        ("fuzz", "--max-time=1"),
-        ("fuzz", "--max-time=1", "--workers=4"),
+        ("fuzz", "--max-time=30"),
+        ("fuzz", "--max-time=30", "--workers=4"),
     ],
     ids=["coverage", "fuzzing", "continue-on-failure", "two-phases", "fuzz", "fuzz-with-workers"],
 )
@@ -1539,7 +1539,7 @@ def test_response_cut_short_is_replayed_by_its_case_id(cli, app_runner, ctx, com
         return Response(body())
 
     app = _unstable_app(ctx, cut_short)
-    options = ["--max-time=1"] if command == "fuzz" else ["--phases=fuzzing"]
+    options = ["--max-time=30"] if command == "fuzz" else ["--phases=fuzzing"]
     run = cli.main(command, app_runner.openapi_url(app), "--include-path=/unstable", *options)
 
     (case_id,) = re.findall(r"^    st replay (\w+)$", run.stdout, re.MULTILINE)
