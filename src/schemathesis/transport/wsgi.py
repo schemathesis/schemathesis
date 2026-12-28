@@ -312,6 +312,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
                 "cookies": requests_kwargs["cookies"],
                 "data": authenticated.body,
             }
+        elif isinstance(kwargs.get("auth"), Authorization):
+            # The test client sends it as this header.
+            requests_kwargs["headers"]["Authorization"] = kwargs["auth"].to_header()
 
         response_headers: dict[str, list[str]] = {}
         for name, value in response.headers:
