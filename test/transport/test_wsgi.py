@@ -268,6 +268,38 @@ def test_cookies_reach_the_app_on_any_host(ctx, make_session, arguments):
     assert response.json() == {"theme": "dark", "login": "passed"}
 
 
+def _client_with_cookie(app, name, value):
+    client = Client(app)
+    client.set_cookie(name, value)
+    return client
+
+
+def _session_with_cookie(app, name, value):
+    session = requests.Session()
+    session.cookies.set(name, value)
+    return session
+
+
+@pytest.mark.parametrize(
+    ("connect", "received"),
+    [(_client_with_cookie, "\u0141\u00f3d\u017a"), (_session_with_cookie, "%C5%81%C3%B3d%C5%BA")],
+    ids=["wsgi-client", "network-session"],
+)
+def test_non_latin_cookies_of_session_are_reported_percent_encoded(ctx, connect, received):
+    app = ctx.openapi.make_flask_app({"/cookies": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/cookies")
+    def cookies():
+        return jsonify(request.cookies)
+
+    session = connect(app, "city", "\u0141\u00f3d\u017a")
+
+    response = schemathesis.openapi.from_wsgi("/openapi.json", app)["/cookies"]["GET"].Case().call(session=session)
+
+    assert response.json() == {"city": received}
+    assert response.request.headers["Cookie"] == "city=%C5%81%C3%B3d%C5%BA"
+
+
 def test_cookies_set_for_call_with_malformed_host_header(ctx):
     def app(environ, start_response):
         start_response("204 NO CONTENT", [])

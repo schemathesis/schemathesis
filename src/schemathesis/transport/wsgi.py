@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from io import BytesIO
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from typing_extensions import override
 
-from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.app_output import inside_application
 from schemathesis.core.rate_limit import ratelimit
@@ -23,8 +23,6 @@ from schemathesis.transport.prepare import (
     BODY_KWARGS,
     body_with_credentials,
     drops_auth,
-    get_header_cookies,
-    get_removed_cookies,
     get_session_params,
     is_form_data,
     is_sent_as,
@@ -35,7 +33,6 @@ from schemathesis.transport.prepare import (
     prepare_url,
     replaces_body,
     serialize_body,
-    serialize_cookies,
 )
 from schemathesis.transport.request_values import RequestValues, choose_request_values
 from schemathesis.transport.requests import (
@@ -216,25 +213,23 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
 
         # Werkzeug clients have no headers of their own.
         network_session = session if isinstance(session, requests.Session) else None
-        values = choose_request_values(case, session=network_session, headers=kwargs.pop("headers", None))
+        passed_cookies = kwargs.pop("cookies", None) or {}
+        values = choose_request_values(
+            case, session=network_session, headers=kwargs.pop("headers", None), cookies=passed_cookies
+        )
         params = kwargs.pop("params", None)
-        cookies = kwargs.pop("cookies", None)
         timeout = kwargs.pop("timeout", None)
         # Socket-level settings have no in-process equivalent.
         for name in ("max_redirects", "verify", "cert", "proxies"):
             kwargs.pop(name, None)
         auth = None
         session_params: dict[str, Any] = {}
+        session_cookies: dict[str, Any] = {}
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
-            # The session's own cookies go out unless the case sets or leaves out the same ones.
-            own_cookies = {*(serialize_cookies(case) or {}), *get_removed_cookies(case)}
-            own_cookies.difference_update(replaceable_login_cookies(case))
-            own_cookies.update(get_header_cookies(case, values.added_headers) or {})
-            session_cookies = {
-                name: value for name, value in session.cookies.get_dict().items() if name not in own_cookies
-            }
-            cookies = {**session_cookies, **(cookies or {})}
+            hidden = values.hidden_cookies
+            session_cookies = {name: value for name, value in session.cookies.get_dict().items() if name not in hidden}
+            passed_cookies = {**session_cookies, **passed_cookies}
             auth = None if drops_auth(kwargs) else session.auth
             if isinstance(session.params, Mapping):
                 session_params = get_session_params(case, session.params)
@@ -268,8 +263,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
         removed_headers = values.left_out_headers
-        header_cookies = get_header_cookies(case, values.added_headers)
-        if header_cookies is not None:
+        if values.is_cookie_header_split:
             removed_headers = [*removed_headers, "Cookie"]
         data["headers"] = {
             name: value for name, value in data["headers"].items() if not has_header(removed_headers, name)
@@ -287,25 +281,20 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         is_cookie_header_sent = session is None and has_header(data["headers"], "Cookie")
         client = session or wsgi.get_client(application, use_cookies=not is_cookie_header_sent)
         raise_app_exceptions = case.operation.schema.raise_app_exceptions
-        passed_cookies = cookies or {}
-        chosen_cookies = {**(header_cookies or {}), **passed_cookies}
-        case_cookies = serialize_cookies(case) or {}
         host = _cookie_host(data)
         if session is not None:
             # A login kept in the client goes out instead of a generated one.
-            for name in replaceable_login_cookies(case):
+            for name in values.generated_logins:
                 if session.get_cookie(name, domain=host) is not None:
-                    case_cookies.pop(name, None)
-        cookies = prepare_cookies({**case_cookies, **chosen_cookies})
+                    values.cookies.pop(name, None)
+        cookies = {**prepare_cookies(session_cookies), **values.cookies}
 
         config = case.operation.schema.config
         rate_limit = config.rate_limit_for(operation=case.operation)
 
         with (
             _capture_server_exception(application) as captured,
-            nullcontext()
-            if is_cookie_header_sent
-            else cookie_handler(client, cookies, get_removed_cookies(case), host),
+            nullcontext() if is_cookie_header_sent else cookie_handler(client, cookies, values.left_out_cookies, host),
             ratelimit(rate_limit, config.base_url),
         ):
             data["environ_overrides"] = {**(data.get("environ_overrides") or {}), _CAPTURED_EXCEPTION_KEY: captured}
@@ -327,15 +316,14 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             # The client's own cookies go out next to the ones set for this call.
             client_cookies = {name: value for name, value in response.request.cookies.items() if name not in cookies}
             passed_cookies = {**client_cookies, **passed_cookies}
-            cookies = {**client_cookies, **cookies}
+            cookies = {**prepare_cookies(client_cookies), **cookies}
 
         requests_kwargs = REQUESTS_TRANSPORT.serialize_with_values(
             case,
-            values,
+            replace(values, cookies=cookies),
             {
                 "base_url": base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST),
                 "params": params,
-                "cookies": cookies,
                 **body,
             },
         )
