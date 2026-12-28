@@ -1742,6 +1742,69 @@ def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx):
     assert requests == [("POST", "/users"), ("GET", "/users/7"), ("GET", "/users/7")]
 
 
+@skip_on_windows
+@pytest.mark.snapshot(replace_reproduce_with=False)
+@pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
+def test_connection_dropped_on_a_request_of_a_check(cli, app_runner, ctx, tmp_path, phase):
+    user = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/users": {"post": {"responses": {"201": ctx.openapi.response(user, description="Created")}}},
+            "/users/{userId}": {
+                "get": {
+                    "security": [{"Key": []}],
+                    "parameters": [ctx.openapi.parameter("path", "userId", {"type": "integer", "minimum": 0})],
+                    "responses": {"200": {"description": "OK"}},
+                },
+            },
+        },
+        components={"securitySchemes": {"Key": {"type": "apiKey", "in": "header", "name": "X-Key"}}},
+    )
+    user_ids = [7]
+    is_fixed = []
+    app.add_url_rule("/users", "create", lambda: (jsonify({"id": user_ids[-1]}), 201), methods=["POST"])
+    received = []
+
+    @app.route("/users/<user_id>")
+    def get_user(user_id):
+        received.append((user_id, "X-Key" in request.headers))
+        if request.headers.get("X-Key") == "secret":
+            return jsonify({"id": 7})
+        return ("", 401) if is_fixed else _drop_connection()
+
+    run = cli.run(
+        app_runner.openapi_url(app),
+        f"--phases={phase}",
+        "--max-examples=5",
+        "--seed=4",
+        "--checks=ignored_auth",
+        "--header=X-Key: secret",
+        "--report=har",
+        f"--report-dir={tmp_path / 'reports'}",
+    )
+    (command,) = re.findall(r"^    curl -X GET .*$", run.stdout, re.MULTILINE)
+    assert "X-Key" not in command
+    assert "errored" in run.stdout.split("Test cases:")[1].split("Reports:")[0]
+    (report,) = (tmp_path / "reports").iterdir()
+    assert {
+        (any(header["name"] == "X-Key" for header in entry["request"]["headers"]), entry["response"]["status"])
+        for entry in json.loads(report.read_text())["log"]["entries"]
+        if entry["request"]["method"] == "GET"
+    } == {(True, 200), (False, 0)}
+
+    (case_id,) = re.findall(r"^    st replay (\w+)$", run.stdout, re.MULTILINE)
+    user_ids.append(8)
+    received.clear()
+    result = cli.main("replay", case_id, "--header=X-Key: secret")
+    assert _outcomes(result) == [("FAILED", "GET /users/{userId}")], result.output
+    # The ID comes from the response of this replay.
+    assert phase == "fuzzing" or {user_id for user_id, _ in received} == {"8"}
+
+    is_fixed.append(True)
+    result = cli.main("replay", case_id, "--header=X-Key: secret")
+    assert _outcomes(result) == [("FIXED", "GET /users/{userId}")], result.output
+
+
 @pytest.mark.parametrize(
     ("job", "users", "expected"),
     [

@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from schemathesis.config._output import MAX_RECORDED_PAYLOAD_SIZE
+from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import get_request_error_extras, get_request_error_message
 from schemathesis.core.failures import Failure, labeled_command
 from schemathesis.core.transport import SAFE_METHODS, CallOutcome, Headers, Response
 from schemathesis.engine import Status
-from schemathesis.engine.errors import is_dropped_connection
+from schemathesis.engine.errors import is_dropped_connection, is_unrecoverable_network_error
 from schemathesis.generation.case import Case
 
 if TYPE_CHECKING:
@@ -209,6 +210,27 @@ class ScenarioRecorder:
                 suspect=SuspectRequest.from_sent(suspect) if suspect is not None else None,
             )
 
+    def find_sent_case(self, error: requests.RequestException) -> Case | None:
+        """The recorded case whose request failed with `error`."""
+        headers = error.request.headers if error.request is not None else {}
+        node = self.cases.get(headers.get(SCHEMATHESIS_TEST_CASE_HEADER, ""))
+        return node.value if node is not None else None
+
+    def record_check_request_error(self, *, name: str, case: Case, error: requests.RequestException) -> None:
+        """Record that a check of `case` failed, as the server did not respond to a request the check sent."""
+        if error.request is None or not is_unrecoverable_network_error(error):
+            return
+        sent = self.find_sent_case(error)
+        if sent is None or sent.id in self.interactions:
+            # Sent without `CheckContext.send`, so the request has no entry of its own.
+            sent = case.derive(keep_auth=True)
+            self.record_case(case=sent, parent_id=case.id, is_probe=True)
+        self.record_network_error(case_id=sent.id, error=error)
+        dropped = self.interactions[sent.id].dropped_connection
+        self.checks.setdefault(case.id, []).append(
+            CheckNode(name=name, status=Status.ERROR, failure_info=None, dropped_connection=dropped)
+        )
+
     def failing_case_ids(self) -> list[str]:
         """IDs of the cases that failed at least one check."""
         return [
@@ -218,11 +240,16 @@ class ScenarioRecorder:
         ]
 
     def dropped_case_ids(self) -> list[str]:
-        """IDs of the cases whose connection the server dropped before a complete response."""
+        """IDs of the cases whose connection, or one of their checks, the server dropped before a complete response."""
         return [
             case_id
             for case_id, interaction in self.interactions.items()
-            if interaction.dropped_connection is not None and case_id in self.cases
+            if case_id in self.cases
+            and (
+                # A request of a check is reported with the case it checks.
+                (interaction.dropped_connection is not None and not self.cases[case_id].is_probe)
+                or any(check.dropped_connection is not None for check in self.checks.get(case_id, []))
+            )
         ]
 
     def has_responses(self) -> bool:
@@ -448,6 +475,8 @@ class CheckNode:
     name: str
     status: Status
     failure_info: CheckFailureInfo | None
+    # Set when the server dropped the connection of a request that the check sent.
+    dropped_connection: DroppedConnection | None = None
 
 
 @dataclass(slots=True)

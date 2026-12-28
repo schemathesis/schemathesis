@@ -27,6 +27,7 @@ from schemathesis.core.transport import (
     status_label,
 )
 from schemathesis.core.validation import is_sendable_header
+from schemathesis.engine import Status
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
 if TYPE_CHECKING:
@@ -490,6 +491,15 @@ def _replay_sequence(
                 transport_kwargs={"base_url": base_url, "session": session, "headers": dict(session.headers)},
             )
     except Exception as exc:
+        dropped_check = next((check for check in recorded_checks if check.status == Status.ERROR.value), None)
+        if dropped_check is not None and isinstance(exc, RequestException) and is_dropped_connection(exc):
+            note = " ".join(get_request_error_extras(exc))
+            return ReplayOutcome(
+                status=ReplayStatus.FAILED,
+                duration_ms=elapsed,
+                step_outcomes=step_outcomes,
+                check_outcomes=[CheckOutcome(name=dropped_check.name, status=ReplayStatus.FAILED, note=note)],
+            )
         return _errored_outcome(f"check evaluation failed - {exc}", elapsed=elapsed, step_outcomes=step_outcomes)
     if not check_outcomes:
         return _errored_outcome("recorded no checks to verify", elapsed=elapsed, step_outcomes=step_outcomes)

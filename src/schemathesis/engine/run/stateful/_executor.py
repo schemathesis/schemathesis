@@ -252,13 +252,17 @@ def _unresponsive_operation_error(label: str, *, engine: EngineContext) -> Unres
     )
 
 
-def _transport_code_sample(exc: TransportError, *, case: Case, engine: EngineContext) -> str:
+def _transport_code_sample(
+    exc: TransportError, *, case: Case, engine: EngineContext, recorder: ScenarioRecorder
+) -> str:
     transport_kwargs = engine.get_transport_kwargs(operation=case.operation)
-    return build_crash_sample(case, exc, transport_kwargs, suspect=engine.server.find_suspect(exc))
+    # A check may have sent the failed request.
+    sent = recorder.find_sent_case(exc) or case
+    return build_crash_sample(sent, exc, transport_kwargs, suspect=engine.server.find_suspect(exc))
 
 
 def _unrecoverable_network_error(
-    exc: TransportError, *, case: Case, engine: EngineContext
+    exc: TransportError, *, case: Case, engine: EngineContext, recorder: ScenarioRecorder
 ) -> UnrecoverableNetworkError | None:
     """Describe a fatal transport failure, or `None` when only the current step is skipped."""
     reason: str | None = None
@@ -268,7 +272,7 @@ def _unrecoverable_network_error(
             return None
     return UnrecoverableNetworkError(
         error=exc,
-        code_sample=_transport_code_sample(exc, case=case, engine=engine),
+        code_sample=_transport_code_sample(exc, case=case, engine=engine, recorder=recorder),
         case=case,
         has_suspect=engine.server.find_suspect(exc) is not None,
         reason=reason,
@@ -332,7 +336,13 @@ def _send_step(
 
 
 def _report_skipped_step(
-    error: Exception, exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
+    error: Exception,
+    exc: TransportError,
+    *,
+    case: Case,
+    engine: EngineContext,
+    ctx: StatefulContext,
+    recorder: ScenarioRecorder,
 ) -> None:
     ctx.event_queue.put(
         events.NonFatalError(
@@ -340,39 +350,44 @@ def _report_skipped_step(
             phase=PhaseName.STATEFUL_TESTING,
             label=case.operation.label,
             related_to_operation=True,
-            code_sample=_transport_code_sample(exc, case=case, engine=engine),
+            code_sample=_transport_code_sample(exc, case=case, engine=engine, recorder=recorder),
             case_id=replayable_case_id(exc, case, has_suspect=engine.server.find_suspect(exc) is not None),
         )
     )
 
 
 def _skip_step_after_timeout(
-    exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
+    exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext, recorder: ScenarioRecorder
 ) -> NoReturn:
     """Skip the step, reporting its operation's first timeout and again once the operation stops responding."""
     label = case.operation.label
     if engine.health.mark_unresponsive(label):
         ctx.mark_timeout_reported(label)
         _report_skipped_step(
-            _unresponsive_operation_error(label, engine=engine), exc, case=case, engine=engine, ctx=ctx
+            _unresponsive_operation_error(label, engine=engine),
+            exc,
+            case=case,
+            engine=engine,
+            ctx=ctx,
+            recorder=recorder,
         )
     elif ctx.mark_timeout_reported(label):
-        _report_skipped_step(exc, exc, case=case, engine=engine, ctx=ctx)
+        _report_skipped_step(exc, exc, case=case, engine=engine, ctx=ctx, recorder=recorder)
     raise UnsatisfiedAssumption("transport failure absorbed by health monitor") from exc
 
 
 def _skip_step_after_restart(
-    exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext
+    exc: TransportError, *, case: Case, engine: EngineContext, ctx: StatefulContext, recorder: ScenarioRecorder
 ) -> NoReturn:
     """Skip the step and send no more requests to the operation that crashed the server, or it would crash again."""
     engine.health.mark_crashed_server(case.operation.label)
-    _report_skipped_step(exc, exc, case=case, engine=engine, ctx=ctx)
+    _report_skipped_step(exc, exc, case=case, engine=engine, ctx=ctx, recorder=recorder)
     ctx.current_step_status = Status.ERROR
     raise UnsatisfiedAssumption("server restarted") from exc
 
 
 def _record_network_error(
-    exc: Exception, *, case: Case, engine: EngineContext, ctx: StatefulContext
+    exc: Exception, *, case: Case, engine: EngineContext, ctx: StatefulContext, recorder: ScenarioRecorder
 ) -> UnrecoverableNetworkError | None:
     """Keep a connection-level failure for the suite report; a timeout with no reason to abort skips the step."""
     # A timeout is per-request: a slow operation shouldn't abort the phase. Connection-level failures
@@ -381,9 +396,9 @@ def _record_network_error(
         not is_unrecoverable_network_error(exc) and engine.server.find_suspect(exc) is None
     ):
         return None
-    network_error = _unrecoverable_network_error(exc, case=case, engine=engine)
+    network_error = _unrecoverable_network_error(exc, case=case, engine=engine, recorder=recorder)
     if network_error is None:
-        _skip_step_after_timeout(exc, case=case, engine=engine, ctx=ctx)
+        _skip_step_after_timeout(exc, case=case, engine=engine, ctx=ctx, recorder=recorder)
     ctx.state.store_unrecoverable_network_error(network_error)
     return network_error
 
@@ -584,10 +599,14 @@ def _run_step(
     except Exception as exc:
         status = check_server_status(exc, case, engine, machine.recorder)
         if isinstance(exc, TRANSPORT_ERRORS):
-            machine.recorder.record_network_error(case_id=case.id, error=exc, suspect=engine.server.find_suspect(exc))
+            # With a response, the failed request is one that a check sent, which is recorded with the check.
+            if machine.recorder.find_response(case_id=case.id) is None:
+                machine.recorder.record_network_error(
+                    case_id=case.id, error=exc, suspect=engine.server.find_suspect(exc)
+                )
             if status is ServerStatus.RESTARTED:
-                _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx)
-        network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx)
+                _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
+        network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
         ctx.current_step_status = Status.ERROR
         # Replaying the scenario against an API that stopped responding would only wait out more timeouts.
         if status is ServerStatus.DOWN or (network_error is not None and network_error.reason is not None):

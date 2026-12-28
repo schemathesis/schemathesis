@@ -7,6 +7,7 @@ import json
 import math
 import platform
 import signal
+import socket
 import sys
 import threading
 import time
@@ -1255,6 +1256,52 @@ def test_notes_present_before_the_run_are_not_deleted(ctx, phase):
         stream.execute()
 
     assert (present & set(deleted), bool(deleted)) == (set(), True)
+
+
+@pytest.mark.parametrize("phase", [PhaseName.FUZZING, PhaseName.STATEFUL_TESTING], ids=["fuzzing", "stateful"])
+@pytest.mark.parametrize(
+    ("send", "method"),
+    [
+        (lambda ctx, case, headers: ctx.send(case, headers=headers), "GET"),
+        (lambda ctx, case, headers: ctx.send(case.operation.schema["/users"]["POST"].Case(), headers=headers), "POST"),
+        (lambda ctx, case, headers: case.call(headers=headers), "GET"),
+    ],
+    ids=["same-operation", "other-operation", "direct-call"],
+)
+def test_case_keeps_its_response_when_a_request_of_a_check_gets_none(ctx, send, method, phase):
+    app = ctx.openapi.make_flask_app(linked_users())
+    handlers.register_linked_users_create(app)
+
+    @app.before_request
+    def drop_connection():
+        if "X-Check" in flask.request.headers:
+            flask.request.environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)
+
+    @app.route("/users/<user_id>")
+    def get_user(user_id):
+        return flask.jsonify({"id": user_id})
+
+    @schemathesis.check
+    def sends_request(ctx, response, case):
+        if case.operation.method == "get":
+            send(ctx, case, {"X-Check": "1"})
+
+    stream = EventStream(
+        ctx.openapi.load_app_schema(app), checks=[sends_request], phases=[phase], max_examples=3
+    ).execute()
+
+    assert {
+        (
+            interaction.request.method,
+            "X-Check" in interaction.request.headers,
+            interaction.response and interaction.response.status_code,
+        )
+        for interaction in stream.find_all_interactions()
+    } == {("POST", False, 201), ("GET", False, 200), (method, True, None)}
+    dropped = [
+        case_id for event in stream.find_all(events.ScenarioFinished) for case_id in event.recorder.dropped_case_ids()
+    ]
+    assert stream.find(events.NonFatalError).case_id in dropped
 
 
 def test_reserved_characters_in_operation_name(ctx):
