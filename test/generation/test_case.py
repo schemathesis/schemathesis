@@ -1368,6 +1368,33 @@ def test_call_prefers_configured_auth_over_netrc(ctx, monkeypatch, tmp_path, con
 
 
 @pytest.mark.parametrize(
+    ("arguments", "expected"),
+    [
+        ({"auth": None}, None),
+        ({"headers": {"Authorization": "Bearer caller"}}, "Bearer caller"),
+        ({}, "Basic bmV0cmM6c2VjcmV0"),
+    ],
+    ids=["without-auth", "caller-header", "netrc"],
+)
+def test_redirect_keeps_credentials_over_netrc(ctx, monkeypatch, tmp_path, arguments, expected):
+    netrc = tmp_path / "netrc"
+    netrc.write_text("machine 127.0.0.1 login netrc password secret\n")
+    monkeypatch.setenv("NETRC", str(netrc))
+    app = ctx.openapi.make_flask_app({"/users": {"get": {"responses": {"200": {"description": "OK"}}}}})
+
+    @app.route("/users")
+    def users():
+        return flask.redirect("/users/")
+
+    @app.route("/users/")
+    def redirected():
+        return flask.jsonify(flask.request.headers.get("Authorization"))
+
+    schema = ctx.openapi.load_app_schema(app)
+    assert schema["/users"]["GET"].Case().call(**arguments).json() == expected
+
+
+@pytest.mark.parametrize(
     ("setting", "value", "base_url", "error", "match"),
     [
         ("request_timeout", 0.05, None, requests.exceptions.ReadTimeout, "timed out"),

@@ -1515,6 +1515,51 @@ def test_credentials_passed_at_send_time(ctx, factory, expected, load, send):
     assert failures == expected
 
 
+@pytest.mark.parametrize("source", ["url", "netrc"])
+@pytest.mark.parametrize(
+    "arguments", [{}, {"headers": {"Authorization": "Basic dGVzdDp0ZXN0"}}], ids=["no-arguments", "header"]
+)
+@ENFORCEMENT
+def test_login_of_host(ctx, monkeypatch, tmp_path, factory, expected, arguments, source):
+    api = ctx.openapi.serve(factory())
+    netrc = tmp_path / "netrc"
+    netrc.write_text("machine 127.0.0.1 login test password test\n" if source == "netrc" else "")
+    monkeypatch.setenv("NETRC", str(netrc))
+    (path,) = api.spec["paths"]
+    case = schemathesis.openapi.from_url(api.schema_url)[path]["GET"].Case()
+    base_url = api.base_url.replace("://", "://test:test@") if source == "url" else api.base_url
+    failures = []
+    try:
+        case.call_and_validate(base_url=base_url, checks=[ignored_auth], **arguments)
+    except FailureGroup as exc:
+        failures.extend(str(error) for error in exc.exceptions)
+    assert failures == expected
+
+
+# The login belongs to a proxy in front of the API, which itself ignores the key.
+def test_login_of_host_not_declared_in_schema(ctx):
+    app = ctx.openapi.make_flask_app(
+        {"/me": {"get": {"security": [{"key": []}], "responses": {"200": {"description": "OK"}}}}},
+        components={"securitySchemes": {"key": {"type": "apiKey", "in": "header", "name": "X-Key"}}},
+    )
+
+    @app.route("/me")
+    def me():
+        return jsonify({}), 200 if request.headers.get("Authorization") == "Basic dGVzdDp0ZXN0" else 401
+
+    schema = ctx.openapi.load_app_schema(app)
+    operation = schema["/me"]["GET"]
+
+    with pytest.raises(FailureGroup) as exc:
+        operation.Case().call_and_validate(
+            base_url=operation.base_url.replace("://", "://test:test@"),
+            headers={"X-Key": "valid"},
+            checks=[ignored_auth],
+        )
+
+    assert [failure.scenario for failure in exc.value.exceptions] == [AuthScenario.NO_AUTH]
+
+
 @ENFORCEMENT
 def test_credentials_in_session_of_validated_response(ctx, factory, expected):
     api = ctx.openapi.serve(factory())

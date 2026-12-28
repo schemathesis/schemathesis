@@ -61,6 +61,7 @@ from schemathesis.resources import ExtraDataSource, ResourcePool
 from schemathesis.specs.openapi import adapter
 from schemathesis.specs.openapi._auth_retry import (
     build_retry_transport_kwargs,
+    declares_authorization_header,
     get_security_parameters,
     remove_auth,
 )
@@ -290,9 +291,14 @@ class OpenApiSchema(BaseSchema):
     def transport_kwargs_without_credentials(
         self, operation: APIOperation, kwargs: Mapping[str, Any] | None
     ) -> dict[str, Any]:
-        return build_retry_transport_kwargs(
-            super().transport_kwargs_without_credentials(operation, kwargs), get_security_parameters(operation)
+        parameters = get_security_parameters(operation)
+        stripped = build_retry_transport_kwargs(
+            super().transport_kwargs_without_credentials(operation, kwargs), parameters
         )
+        # If the API does not declare it, the login in the URL or netrc may be for a proxy in front of the API.
+        if declares_authorization_header(parameters):
+            stripped["auth"] = None
+        return stripped
 
     @property
     def auth_schemes(

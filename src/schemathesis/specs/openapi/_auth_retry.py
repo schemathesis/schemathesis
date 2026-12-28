@@ -60,6 +60,13 @@ def get_security_parameters(operation: APIOperation) -> list[SecurityParameter]:
     return [*operation.security.iter_parameters(), *iter_bearer_token_parameters(operation)]
 
 
+def declares_authorization_header(security_parameters: list[SecurityParameter]) -> bool:
+    return any(
+        parameter.location == ParameterLocation.HEADER and parameter.name.lower() == "authorization"
+        for parameter in security_parameters
+    )
+
+
 def remove_auth_from_container(
     container: dict, security_parameters: list[SecurityParameter], location: ParameterLocation
 ) -> None:

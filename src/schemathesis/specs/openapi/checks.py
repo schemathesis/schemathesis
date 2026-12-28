@@ -77,6 +77,7 @@ from schemathesis.openapi.checks import (
     UseAfterFree,
 )
 from schemathesis.specs.openapi._auth_retry import (
+    declares_authorization_header,
     get_security_parameters,
     parse_cookie_header,
     set_invalid_auth,
@@ -2518,7 +2519,7 @@ def object_level_authorization(ctx: CheckContext, response: Response, case: Case
 def _has_undeclared_explicit_authorization(
     ctx: CheckContext, response: Response, security_parameters: list[SecurityParameter]
 ) -> bool:
-    if any(p.location == ParameterLocation.HEADER and p.name.lower() == "authorization" for p in security_parameters):
+    if declares_authorization_header(security_parameters):
         return False
     return any(has_header(headers, "Authorization") for headers in _explicit_headers(ctx, response))
 
@@ -2619,7 +2620,10 @@ def _request_auth_kind(
     for parameter in security_parameters:
         name = parameter.name
         if has_parameter_header(parameter):
-            is_explicit = any(has_header(headers, name) for headers in _explicit_headers(ctx, response))
+            is_explicit = any(has_header(headers, name) for headers in _explicit_headers(ctx, response)) or (
+                # A login in the URL or netrc replaces the generated one.
+                name.lower() == "authorization" and case._get_header(name) != request.headers[name]
+            )
         elif has_cookie(parameter):
             is_explicit = is_explicit_cookie(name)
         elif has_query(parameter):

@@ -19,6 +19,7 @@ from schemathesis.generation.meta import (
     GenerationInfo,
     PhaseInfo,
     TestPhase,
+    negated_parameters,
 )
 from schemathesis.specs.openapi.checks import negative_data_rejection, positive_data_acceptance
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
@@ -375,6 +376,46 @@ def _invalid_in_coverage(parameter):
         parameter=parameter,
         parameter_location=ParameterLocation.HEADER,
     )
+
+
+@pytest.mark.parametrize("source", ["url", "netrc"])
+def test_login_of_host_does_not_repair_negative_authorization_header(ctx, app_runner, monkeypatch, tmp_path, source):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/me": {
+                "get": {
+                    "parameters": [
+                        {
+                            "in": "header",
+                            "name": "Authorization",
+                            "required": True,
+                            "schema": {"type": "string", "minLength": 5},
+                        }
+                    ],
+                    "responses": {"200": {"description": "OK"}, "401": {"description": "Unauthorized"}},
+                }
+            }
+        }
+    )
+
+    @app.route("/me")
+    def me():
+        return jsonify({}), 200 if request.headers.get("Authorization") == "Basic dXNlcjpwYXNz" else 401
+
+    netrc = tmp_path / "netrc"
+    netrc.write_text("machine 127.0.0.1 login user password pass\n" if source == "netrc" else "")
+    monkeypatch.setenv("NETRC", str(netrc))
+    operation = _load(app, app_runner, "network")["/me"]["GET"]
+    base_url = operation.base_url
+    if source == "url":
+        base_url = base_url.replace("://", "://user:pass@")
+    left_out = []
+    for case in collect_cases(operation, GenerationMode.NEGATIVE):
+        if ("Authorization", ParameterLocation.HEADER) in negated_parameters(case.meta):
+            left_out.append("Authorization" not in case.headers)
+            case.call_and_validate(base_url=base_url, checks=[negative_data_rejection])
+
+    assert set(left_out) == {True, False}
 
 
 @TRANSPORTS

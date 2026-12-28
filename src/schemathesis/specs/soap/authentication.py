@@ -49,8 +49,7 @@ def check_credentials_are_required(ctx: CheckContext, response: Response, case: 
     if call is None or not _claim(label, asked):
         return True
     answer = _send(ctx, case, call)
-    # Credentials in the URL or in `.netrc` are sent with every request.
-    if answer is None or "Authorization" in answer.request.headers:
+    if answer is None:
         return True
     if not _is_accepted(call, answer):
         return None if _is_refused(call, answer) else True

@@ -38,6 +38,7 @@ from schemathesis.core.transport import (
 from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
 from schemathesis.transport.prepare import (
+    _get_mutated_names,
     body_with_credentials,
     drops_auth,
     get_header_cookies,
@@ -83,6 +84,10 @@ class SameHostRedirectsSession(requests.Session):
         if self.should_strip_auth(resp.url, urljoin(resp.url, target)):  # type: ignore[no-untyped-call]
             return None
         return target
+
+    @override
+    def rebuild_auth(self, prepared_request: requests.PreparedRequest, response: requests.Response) -> None:
+        """Keep the credentials as sent: the host is the same, and netrc would replace them."""
 
 
 # Describe the client and the transfer. `requests` sets both authorization headers anew for every redirect.
@@ -187,16 +192,20 @@ def prepare_query(case: Case) -> dict[str, Any] | str | None:
     return params
 
 
-def _keeps_authorization_over_netrc(
-    case: Case, data: dict[str, Any], headers: Mapping[str, Any] | None, session: requests.Session | None
+def _refuses_login_of_host(
+    case: Case, data: dict[str, Any], kwargs: dict[str, Any], values: RequestValues, session: requests.Session | None
 ) -> bool:
-    """Whether the outgoing `Authorization` is set explicitly, by the caller or in config, and must survive netrc."""
-    if data.get("auth") is not None or (session is not None and session.auth) or "Authorization" not in data["headers"]:
+    """Whether the login that the URL or netrc has for the host must stay out of the request."""
+    if data.get("auth") is not None:
         return False
-    if case._has_explicit_auth:
+    if drops_auth(kwargs) or has_header(values.left_out_headers, "Authorization"):
+        return True
+    if (session is not None and session.auth) or "Authorization" not in data["headers"]:
+        return False
+    if case._has_explicit_auth or has_header(_get_mutated_names(case, ParameterLocation.HEADER), "Authorization"):
         return True
     configured = case.operation.schema.config.headers_for(operation=case.operation)
-    return has_header(headers or {}, "Authorization") or has_header(configured, "Authorization")
+    return has_header(values.added_headers or {}, "Authorization") or has_header(configured, "Authorization")
 
 
 def merge_params_override(data: dict[str, Any], key: str, params_override: Any) -> None:
@@ -302,8 +311,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         proxies = settings.proxies
         if proxies is not None:
             data.setdefault("proxies", proxies)
-        # A request without auth gets netrc credentials for its host, which would replace the configured ones.
-        if _keeps_authorization_over_netrc(case, data, values.added_headers, session):
+        # A request without auth gets the login from the URL or netrc, which replaces any `Authorization` header.
+        if _refuses_login_of_host(case, data, kwargs, values, session):
             data["auth"] = lambda request: request
         return data
 
