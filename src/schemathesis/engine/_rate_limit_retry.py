@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from schemathesis.checks import CheckContext
     from schemathesis.core.transport import Response
     from schemathesis.engine.context import EngineContext, TransportKwargs
+    from schemathesis.engine.control import ExecutionControl
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.case import Case
 
@@ -43,13 +44,15 @@ def _get_retry_after(response: Response) -> str:
 def _call_with_retry(
     *,
     call_fn: Callable[[], Response],
+    control: ExecutionControl,
     auto_mode: bool,
     on_delay: Callable[[float, int], None],
     classify_status: Callable[[int], StatusClass],
 ) -> tuple[list[Response], Response]:
     """Call the API, retrying rate-limited responses that include Retry-After.
 
-    Returns the rate-limited responses received before the final one, and the final one.
+    Returns the rate-limited responses received before the final one, and the final one. A rate-limited response is
+    the final one if the run ends before its Retry-After does.
     """
     retries_left = RATE_LIMIT_AUTO_MAX_RETRIES
     rate_limited: list[Response] = []
@@ -59,6 +62,11 @@ def _call_with_retry(
         if auto_mode and retries_left > 0 and classify_status(response.status_code) is StatusClass.RATE_LIMITED:
             delay = parse_retry_after(_get_retry_after(response))
             if delay is not None:
+                remaining = control.remaining_time
+                if remaining is not None and remaining <= delay:
+                    # Wait anyway: other requests would most likely be refused too.
+                    time.sleep(remaining)
+                    break
                 rate_limited.append(response)
                 retries_left -= 1
                 if delay >= RATE_LIMIT_AUTO_REPORT_THRESHOLD:
@@ -127,12 +135,20 @@ def send_tracked(
     auto_mode = ctx.config.rate_limit_for(operation=case.operation) == "auto"
     classify_status = case.operation.schema.classify_status
     rate_limited, response = _call_with_retry(
-        call_fn=call_fn, auto_mode=auto_mode, on_delay=on_delay, classify_status=classify_status
+        call_fn=call_fn,
+        control=ctx.control,
+        auto_mode=auto_mode,
+        on_delay=on_delay,
+        classify_status=classify_status,
     )
 
     def replay() -> Response:
         retried, replayed = _call_with_retry(
-            call_fn=call_fn, auto_mode=auto_mode, on_delay=on_delay, classify_status=classify_status
+            call_fn=call_fn,
+            control=ctx.control,
+            auto_mode=auto_mode,
+            on_delay=on_delay,
+            classify_status=classify_status,
         )
         rate_limited.extend(retried)
         return replayed
