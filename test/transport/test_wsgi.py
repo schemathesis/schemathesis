@@ -455,7 +455,15 @@ def test_session_auth_reaches_the_app(ctx, base_url):
     assert response.json() == {"signature": f"POST {url}", "body": {"id": 1}}
 
 
-@pytest.mark.parametrize("auth", [("user", "pass"), HTTPBasicAuth("user", "pass")], ids=["pair", "object"])
+@pytest.mark.parametrize(
+    "auth",
+    [
+        ("user", "pass"),
+        HTTPBasicAuth("user", "pass"),
+        Authorization("basic", {"username": "user", "password": "pass"}),
+    ],
+    ids=["pair", "requests", "werkzeug"],
+)
 def test_auth_passed_to_call_replaces_session_one(ctx, auth):
     app = Flask(__name__)
 
@@ -471,22 +479,6 @@ def test_auth_passed_to_call_replaces_session_one(ctx, auth):
     expected = ["Basic dXNlcjpwYXNz", None]
     assert response.json() == expected
     assert [response.request.headers.get(name) for name in ("Authorization", "X-Signature")] == expected
-
-
-def test_werkzeug_auth_passed_to_call_replaces_session_one(ctx):
-    app = Flask(__name__)
-
-    @app.route("/me")
-    def me():
-        return jsonify([request.headers.get("Authorization"), request.headers.get("X-Signature")])
-
-    session = requests.Session()
-    session.auth = sign_request
-    auth = Authorization("basic", {"username": "user", "password": "pass"})
-
-    response = ctx.openapi.load_operation("GET /me").Case().call(app=app, session=session, auth=auth)
-
-    assert response.json() == ["Basic dXNlcjpwYXNz", None]
 
 
 def add_token(request):
