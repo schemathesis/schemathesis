@@ -18,7 +18,6 @@ from typing_extensions import override
 from urllib3.exceptions import DecodeError, MaxRetryError, ProtocolError, ReadTimeoutError
 from urllib3.filepost import encode_multipart_formdata
 
-from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
@@ -40,16 +39,12 @@ from schemathesis.transport import BaseTransport, SerializationContext, retry_on
 from schemathesis.transport.prepare import (
     body_with_credentials,
     drops_auth,
-    get_header_cookies,
-    get_removed_cookies,
     get_session_params,
     is_sent_as,
-    prepare_cookies,
     prepare_url,
     scalars_as_json_text,
     serialize_body,
     serialize_containers,
-    serialize_cookies,
 )
 from schemathesis.transport.request_values import RequestValues, choose_request_values
 from schemathesis.transport.serialization import (
@@ -210,13 +205,13 @@ def merge_params_override(data: dict[str, Any], key: str, params_override: Any) 
 class RequestsTransport(BaseTransport["requests.Session"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
-        return self.serialize_with_values(case, choose_request_values(case, headers=kwargs.get("headers")), kwargs)
+        values = choose_request_values(case, headers=kwargs.get("headers"), cookies=kwargs.get("cookies"))
+        return self.serialize_with_values(case, values, kwargs)
 
     def serialize_with_values(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Prepare the case for sending with the already chosen `values`."""
         base_url = kwargs.get("base_url")
         params_override = kwargs.get("params")
-        cookies = kwargs.get("cookies")
 
         final_headers = values.headers
 
@@ -254,17 +249,14 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         params = prepare_query(case)
 
-        case_cookies = serialize_cookies(case)
-        header_cookies = get_header_cookies(case, values.added_headers)
-        if header_cookies is not None:
+        if values.is_cookie_header_split:
             # Next to this header, the client sends no other cookies
             del final_headers["Cookie"]
-            case_cookies = {**(case_cookies or {}), **header_cookies}
 
         data = {
             "method": case.method,
             "url": url,
-            "cookies": case_cookies,
+            "cookies": values.cookies,
             "headers": final_headers,
             "params": params,
             **extra,
@@ -272,9 +264,6 @@ class RequestsTransport(BaseTransport["requests.Session"]):
 
         if params_override is not None:
             merge_params_override(data, "params", params_override)
-        if cookies is not None:
-            merge_at(data, "cookies", cookies)
-        data["cookies"] = prepare_cookies(data["cookies"])
 
         for name in values.left_out_headers:
             data["headers"].pop(name, None)
@@ -315,7 +304,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         if max_redirects is None:
             max_redirects = config.max_redirects_for(operation=case.operation)
 
-        values = choose_request_values(case, session=session, headers=kwargs.get("headers"))
+        values = choose_request_values(
+            case, session=session, headers=kwargs.get("headers"), cookies=kwargs.get("cookies")
+        )
         data = self._build_request_data(case, values, kwargs, session)
         # Unless redirects are configured, a documented redirect is the response under test, not its target.
         if max_redirects == 0 or (
@@ -345,15 +336,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         session.headers = {}
         if isinstance(session.params, Mapping):
             session.params = get_session_params(case, session.params)
-        # The session's own cookies go out unless the case sets or leaves out the same ones, except for a generated login.
-        case_cookies = data.get("cookies") or {}
-        chosen_cookies = {**(get_header_cookies(case, values.added_headers) or {}), **(kwargs.get("cookies") or {})}
-        for name in replaceable_login_cookies(case):
-            if name in session.cookies and name not in chosen_cookies:
-                case_cookies.pop(name, None)
-        own_cookies = {*case_cookies, *get_removed_cookies(case)}
-        session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in own_cookies}
-        hidden_cookies = [(cookie, cookie.domain) for cookie in session.cookies if cookie.name in own_cookies]
+        hidden = values.hidden_cookies
+        session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in hidden}
+        hidden_cookies = [(cookie, cookie.domain) for cookie in session.cookies if cookie.name in hidden]
         for cookie, _ in hidden_cookies:
             # Kept in the session, so a response can still replace or delete it.
             cookie.domain = _NO_HOST
