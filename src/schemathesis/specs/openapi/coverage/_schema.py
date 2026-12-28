@@ -1554,6 +1554,10 @@ _MINIMUM_KEYS = frozenset({"minLength", "minItems", "minProperties", "minimum", 
 _MAXIMUM_KEYS = frozenset({"maxLength", "maxItems", "maxProperties", "maximum", "exclusiveMaximum"})
 
 
+def _has_constraints(schema: JsonSchemaObject) -> bool:
+    return any(not key.startswith("x-") and key not in ANNOTATION_KEYWORDS for key in schema)
+
+
 def _merge_all_of(schema: JsonSchemaObject, *, check_inherited_names: bool = False) -> JsonSchemaObject | None:
     """`allOf` merged into the schema around it, or `None` when a branch cannot be merged.
 
@@ -1584,7 +1588,10 @@ def _merge_all_of(schema: JsonSchemaObject, *, check_inherited_names: bool = Fal
     ):
         # Beside `prefixItems`, `items` skips the prefix positions, which a branch with another prefix still checks.
         return None
-    if any(key in branch for branch in merged_branches[1:] for key in ("unevaluatedProperties", "unevaluatedItems")):
+    if (
+        any(not _UNEVALUATED_KEYS.isdisjoint(branch) for branch in merged_branches[1:])
+        and sum(map(_has_constraints, merged_branches)) > 1
+    ):
         # Inside a branch, these see only what that branch evaluates, not the names or items its siblings declare.
         return None
     for flag, bound in (("exclusiveMinimum", "minimum"), ("exclusiveMaximum", "maximum")):
@@ -1745,12 +1752,13 @@ def _intersect_types(current: Any, value: Any) -> Any:
     return shared[0] if len(shared) == 1 else shared
 
 
+_UNEVALUATED_KEYS = frozenset({"unevaluatedProperties", "unevaluatedItems"})
+
+
 def _target_with_siblings(target: JsonSchemaObject, siblings: JsonSchemaObject) -> JsonSchemaObject:
     """A schema for values that satisfy a `$ref` target and the keywords written beside the reference."""
     # Inside a branch, these keywords would not see the names or items that the target declares.
-    unevaluated = {
-        key: value for key, value in siblings.items() if key in ("unevaluatedProperties", "unevaluatedItems")
-    }
+    unevaluated = {key: value for key, value in siblings.items() if key in _UNEVALUATED_KEYS}
     rest = {key: value for key, value in siblings.items() if key not in unevaluated}
     return {**unevaluated, "allOf": [target, rest]}
 
@@ -2159,7 +2167,7 @@ def _inline_allof_refs(
     all_of = schema.get("allOf")
     if not all_of:
         return schema, set()
-    new_all_of = []
+    new_all_of: list[JsonSchema] = []
     inlined_refs: set[str] = set()
     changed = False
     for sub_schema in all_of:
@@ -2171,13 +2179,18 @@ def _inline_allof_refs(
                 if isinstance(resolved, dict):
                     resolved, nested = _inline_allof_refs(resolved, ctx, seen | {ref}, counters=counters)
                     inlined_refs |= nested
-                new_all_of.append(resolved)
                 rest = {key: value for key, value in sub_schema.items() if key != "$ref"}
                 if rest:
-                    # Keywords beside the reference constrain the branch too; keep them as their own branch.
                     inlined, nested = _inline_allof_refs(rest, ctx, seen, counters=counters)
                     inlined_refs |= nested
-                    new_all_of.append(inlined)
+                    if isinstance(resolved, dict) and not _UNEVALUATED_KEYS.isdisjoint(rest):
+                        both = _target_with_siblings(resolved, inlined)
+                        new_all_of.append(_merge_all_of(both) or both)
+                    else:
+                        # Keywords beside the reference constrain the branch too; keep them as their own branch.
+                        new_all_of.extend((resolved, inlined))
+                else:
+                    new_all_of.append(resolved)
                 changed = True
             else:
                 new_all_of.append(sub_schema)
