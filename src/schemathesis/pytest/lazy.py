@@ -328,7 +328,7 @@ def get_schema(*, request: FixtureRequest, name: str, filter_set: FilterSet, tes
         raise ValueError(f"The given schema must be an instance of BaseSchema, got: {type(schema)}")
 
     # Respect operations disabled in `schemathesis.toml` alongside the user's filters
-    merged_filter_set = schema.config.operations.filter_set_with(include=filter_set)
+    merged_filter_set = schema.config.operations.filter_set_with(include=schema.filter_set.merge(filter_set))
 
     return schema.clone(filter_set=merged_filter_set, test_function=test_function)
 
