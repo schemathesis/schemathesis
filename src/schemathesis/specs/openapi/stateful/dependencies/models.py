@@ -28,6 +28,7 @@ from schemathesis.specs.openapi.stateful.dependencies.naming import (
     item_collection,
     key_kind,
     named_collection,
+    names_other_identifier,
     normalize_for_matching,
     owning_resource,
     parameter_names_source,
@@ -75,6 +76,7 @@ class DependencyGraph:
                 del output["named_after_path"]
                 del output["value_types"]
                 del output["field_types"]
+                del output["example_foreign_keys"]
                 if output.get("identifier_pointer") is None:
                     output.pop("identifier_pointer", None)
                 if output.get("path_parameter") is None:
@@ -242,22 +244,23 @@ class DependencyGraph:
                                 )
                             ):
                                 continue
+                            source_field = output_slot.source_field(
+                                input_slot.parameter_name, input_slot.resource_field
+                            )
                             # A pointer to an undeclared response field always resolves to nothing.
-                            if not output_slot.may_declare(input_slot.resource_field):
-                                identifier_pointer = output_slot.identifier_pointer_for(input_slot.resource_field)
+                            if not output_slot.may_declare(source_field):
+                                identifier_pointer = output_slot.identifier_pointer_for(source_field)
                                 if identifier_pointer is None:
                                     continue
                                 value_expr = f"$response.body#{identifier_pointer}"
                             else:
                                 body_pointer = extend_pointer(
-                                    output_slot.pointer, input_slot.resource_field, output_slot.cardinality
+                                    output_slot.pointer, source_field, output_slot.cardinality
                                 )
                                 value_expr = f"$response.body#{body_pointer}"
                                 # An array sent whole fills an array input with whatever items it holds.
                                 if not input_slot.takes_array or _sends_one_value(input_slot, output_slot, confirmed):
-                                    value_types = output_slot.field_types.get(
-                                        input_slot.resource_field, ANY_VALUE_TYPES
-                                    )
+                                    value_types = output_slot.field_types.get(source_field, ANY_VALUE_TYPES)
                         else:
                             if input_slot.item_fields is not None:
                                 source_fields = output_slot.declared_fields
@@ -394,7 +397,11 @@ class DependencyGraph:
                 declared = output_slot.response_fields
 
                 # Nested keys: `shipping.warehouse_id`, `line_items[].product_id`
-                for foreign_key in (*resource.fk_fields, *resource.nested_fk_fields):
+                foreign_keys = [*resource.fk_fields, *resource.nested_fk_fields]
+                if resource.source == DefinitionSource.RESPONSE_EXAMPLE:
+                    # An example describes its own response only
+                    foreign_keys = output_slot.example_foreign_keys
+                for foreign_key in foreign_keys:
                     if declared is not None and foreign_key.response_field not in declared:
                         continue
                     # Find the target resource in our resource map
@@ -1113,6 +1120,8 @@ class OutputSlot:
     value_types: frozenset[str] = frozenset()
     # Types of the fields the response declares at `pointer`, apart from those only its alternatives declare
     field_types: dict[str, frozenset[str]] = field(default_factory=dict)
+    # Foreign keys in the examples of a response whose schema declares no fields
+    example_foreign_keys: list[FKField] = field(default_factory=list)
 
     @property
     def declared_fields(self) -> Collection[str]:
@@ -1120,11 +1129,27 @@ class OutputSlot:
 
     def may_declare(self, field: str) -> bool:
         """Whether `field` can exist at `pointer`; only a response or resource listing all its fields rules one out."""
+        if self._is_in_example(field):
+            return True
         if self.resource.source < DefinitionSource.SCHEMA_WITH_PROPERTIES and (
             self.response_fields is None or isinstance(self.response_fields, OpenFields)
         ):
             return True
         return field in self.declared_fields
+
+    def source_field(self, parameter: str | int, resource_field: str) -> str:
+        """Field to fill `parameter` from: the one it names in the response's example, or `resource_field`."""
+        if self.response_fields is not None or not isinstance(parameter, str):
+            return resource_field
+        field = find_matching_field(parameter=parameter, resource=self.resource.name, fields=list(self.field_types))
+        # Every resource has an `id`, so it does not tell whether `parameter` refers to this one.
+        if field is None or (field != parameter and normalize_for_matching(field) == "id"):
+            return resource_field
+        return field
+
+    def _is_in_example(self, field: str) -> bool:
+        # Without declared fields, only an example gives types.
+        return self.response_fields is None and field in self.field_types
 
     def identifier_pointer_for(self, field: str) -> str | None:
         """Envelope pointer holding `field`, when `field` is the resource's own identifier and the resource lacks it."""
@@ -1200,7 +1225,15 @@ class ResourceDefinition:
 
     def matching_field(self, parameter: str) -> str | None:
         """The field that `parameter` refers to, if any."""
-        return find_matching_field(parameter=parameter, resource=self.name, fields=self.fields, types=self.types)
+        field = find_matching_field(parameter=parameter, resource=self.name, fields=self.fields, types=self.types)
+        # An example may leave `uuid` out, and its `id` holds another value.
+        if (
+            self.source == DefinitionSource.RESPONSE_EXAMPLE
+            and field is not None
+            and names_other_identifier(parameter, field)
+        ):
+            return None
+        return field
 
 
 def _unique_link_name(
@@ -1225,7 +1258,9 @@ class DefinitionSource(enum.IntEnum):
     SCHEMA_WITHOUT_PROPERTIES = 0
     # Guessed from parameter names, absent from the schema
     PARAMETER_INFERENCE = 1
-    SCHEMA_WITH_PROPERTIES = 2
+    # Taken from an example of a response whose schema declares no fields
+    RESPONSE_EXAMPLE = 2
+    SCHEMA_WITH_PROPERTIES = 3
 
 
 OperationMap: TypeAlias = dict[str, OperationNode]

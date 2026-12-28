@@ -38,6 +38,7 @@
 - Runtime error in the coverage phase on Python dates and times in `from_dict` schemas.
 - Fuzzing phase ending after about 30 requests on operations with varied XML responses.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
+- Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
 - gRPC errors that do not name the message and field with contradictory validation rules.
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
@@ -129,6 +130,7 @@
 - Path values from links with `%XX` sent decoded, e.g. `a%41` as `aA`.
 - `st replay` reporting failures as fixed for linked path values with `/` or `?`.
 - Runtime error in stateful tests on Open API links with lone surrogates in `parameters`.
+- Inferred links ignoring fields of response examples when the response schema declares none.
 - `st replay` failing to send requests with link values that headers cannot hold.
 - Stateful-only runs using only the first user when the WFC auth document lists several.
 - `st replay` marking failures as fixed after requesting another list item for IDs like `a b`.

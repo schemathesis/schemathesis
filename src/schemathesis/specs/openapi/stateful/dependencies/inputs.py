@@ -153,9 +153,11 @@ def _resolve_parameter_dependency(
 
     # A missing or weaker definition: look for a schema in this operation's responses
     if resource is None or resource.source < DefinitionSource.SCHEMA_WITH_PROPERTIES:
-        resource = _find_resource_in_responses(operation=operation, resource_name=resource_name, state=state)
-        if resource is not None:
-            resources[resource_name] = resource
+        found = _find_resource_in_responses(operation=operation, resource_name=resource_name, state=state)
+        if found is not None:
+            resources[resource_name] = found
+        if found is not None or (resource is not None and resource.source < DefinitionSource.RESPONSE_EXAMPLE):
+            resource = found
 
     is_suffix_matched = False
     if resource is None:
@@ -1123,7 +1125,13 @@ def _match_field(parameter_name: str, resource: ResourceDefinition) -> str:
     if matched is not None:
         return matched
     # `<resource>Id` falls back to the resource's `id` field; a name is never an `id`.
-    if "id" in resource.fields and naming.key_kind(parameter_name) != naming.KeyKind.NAME:
+    kind = naming.key_kind(parameter_name)
+    # An example may leave out the field that `{slug}` refers to.
+    if resource.source == DefinitionSource.RESPONSE_EXAMPLE:
+        may_be_id = kind == naming.KeyKind.IDENTIFIER and not naming.names_other_identifier(parameter_name, "id")
+    else:
+        may_be_id = kind != naming.KeyKind.NAME
+    if "id" in resource.fields and may_be_id:
         return "id"
     # Without an `id` field, use the parameter name so peer captures reach this slot.
     return parameter_name

@@ -7,7 +7,7 @@ from typing import Any, TypeAlias
 from schemathesis.core.jsonschema import ALL_KEYWORDS
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, bundle
 from schemathesis.core.jsonschema.resolver import Resolver
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_types
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get_types, to_json_type_name
 from schemathesis.core.text import to_snake_case
 from schemathesis.core.transforms import encode_pointer_segment
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
@@ -527,3 +527,42 @@ def _is_map(schema: Mapping[str, Any], resolver: Resolver) -> bool:
     return "additionalProperties" in resolved and not any(
         keyword in resolved for keyword in ("properties", "allOf", "oneOf", "anyOf")
     )
+
+
+# Links read identifiers near the top of a response
+_MAX_VALUE_DEPTH = 16
+
+
+def schema_from_value(value: object, *, max_depth: int = _MAX_VALUE_DEPTH) -> JsonSchemaObject:
+    """Schema with the types, fields and items `value` has; deeper than `max_depth`, types only."""
+    if isinstance(value, dict):
+        fields = value.items() if max_depth else ()
+        return {
+            "type": "object",
+            "properties": {name: schema_from_value(item, max_depth=max_depth - 1) for name, item in fields},
+        }
+    if isinstance(value, list):
+        items = value if max_depth else []
+        return {
+            "type": "array",
+            "items": merge_value_schemas([schema_from_value(item, max_depth=max_depth - 1) for item in items]),
+        }
+    return {} if value is None else {"type": to_json_type_name(value)}
+
+
+def merge_value_schemas(schemas: list[JsonSchemaObject]) -> JsonSchemaObject:
+    """One schema with the fields and items of all `schemas`; empty when they are of different types."""
+    types = {schema["type"] for schema in schemas if "type" in schema}
+    if len(types) != 1:
+        return {}
+    [merged_type] = types
+    merged: JsonSchemaObject = {"type": merged_type}
+    if merged_type == "object":
+        properties: dict[str, list[JsonSchemaObject]] = {}
+        for schema in schemas:
+            for name, subschema in schema.get("properties", {}).items():
+                properties.setdefault(name, []).append(subschema)
+        merged["properties"] = {name: merge_value_schemas(subschemas) for name, subschemas in properties.items()}
+    elif merged_type == "array":
+        merged["items"] = merge_value_schemas([schema["items"] for schema in schemas if "items" in schema])
+    return merged

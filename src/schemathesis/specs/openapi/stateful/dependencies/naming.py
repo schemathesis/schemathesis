@@ -65,6 +65,15 @@ def key_kind(parameter: str) -> KeyKind | None:
     return None
 
 
+def names_other_identifier(parameter: str, field: str) -> bool:
+    """Whether `parameter` asks for a kind of identifier that `field` is not, like `order_uuid` and `id`."""
+    normalized = normalize_for_matching(parameter).removesuffix("s")
+    for kind in ("identifier", "uuid", "guid", "uid"):
+        if normalized.endswith(kind):
+            return not normalize_for_matching(field).endswith(kind)
+    return False
+
+
 def trailing_path_parameter(path: str) -> str | None:
     last = path.rstrip("/").rsplit("/", 1)[-1]
     if last.startswith("{") and last.endswith("}"):
