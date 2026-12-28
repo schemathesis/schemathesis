@@ -385,11 +385,12 @@ class OpenApiSchema(BaseSchema):
         for location in list(meta._dirty):
             value = case.get_container(location)
             current_hash = case._hash_container(value)
-            if case._replaceable_credentials and isinstance(value, Mapping):
+            if case._left_out_credentials and isinstance(value, Mapping):
                 # Generated credentials that were left out do not make the case invalid.
                 original = meta._initial_containers.get(location, {})
-                credentials = case._replaceable_credentials
-                left_out = {name: item for name, item in original.items() if (location, name, None) in credentials}
+                left_out = {
+                    name: item for name, item in original.items() if (location, name) in case._left_out_credentials
+                }
                 value = {**left_out, **value}
             if location == ParameterLocation.HEADER and isinstance(value, Mapping):
                 # Undeclared headers like auth never make the input invalid.

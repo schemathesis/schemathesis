@@ -129,8 +129,10 @@ class Case(Generic[OperationT]):
     _cached_credentials: tuple[CacheEntry, ...]
     # WFC auth entry this case ran under, when several are in play.
     _auth_identity: str | None
-    # Credentials to replace when another WFC auth entry takes over: set by the current one, or generated without one.
-    _replaceable_credentials: list[tuple[ParameterLocation, str, Any]]
+    # Credentials set by the current WFC auth entry; another entry that takes over replaces them.
+    _user_credentials: list[tuple[ParameterLocation, str, Any]]
+    # Generated credentials removed because the operation refused every WFC user so far.
+    _left_out_credentials: list[tuple[ParameterLocation, str]]
     # Which kind of hook set or removed a header, by lower-case name.
     _header_sources: dict[str, ValueSource]
     # Base URL the latest `call` sent this case to; `None` means the operation's own.
@@ -158,7 +160,8 @@ class Case(Generic[OperationT]):
         "_auth_storage",
         "_cached_credentials",
         "_auth_identity",
-        "_replaceable_credentials",
+        "_user_credentials",
+        "_left_out_credentials",
         "_header_sources",
         "_base_url",
         "_generated_credentials",
@@ -202,7 +205,8 @@ class Case(Generic[OperationT]):
         object.__setattr__(self, "_auth_storage", None)
         object.__setattr__(self, "_cached_credentials", ())
         object.__setattr__(self, "_auth_identity", None)
-        object.__setattr__(self, "_replaceable_credentials", [])
+        object.__setattr__(self, "_user_credentials", [])
+        object.__setattr__(self, "_left_out_credentials", [])
         object.__setattr__(self, "_header_sources", {})
         object.__setattr__(self, "_base_url", None)
         object.__setattr__(self, "_generated_credentials", [])
@@ -499,7 +503,8 @@ class Case(Generic[OperationT]):
             derived._auth_storage = self._auth_storage
             derived._cached_credentials = self._cached_credentials
             derived._auth_identity = self._auth_identity
-            derived._replaceable_credentials = self._replaceable_credentials
+            derived._user_credentials = self._user_credentials
+            derived._left_out_credentials = self._left_out_credentials
         return derived
 
     @property
