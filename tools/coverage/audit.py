@@ -31,8 +31,8 @@ from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.overrides import Override
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.coverage._operation import iter_coverage_cases
-from schemathesis.transport.prepare import normalize_base_url, prepare_request
-from schemathesis.transport.requests import REQUESTS_TRANSPORT, _merge_query_components
+from schemathesis.transport.prepare import _merge_query_components, normalize_base_url, prepare_request
+from schemathesis.transport.requests import REQUESTS_TRANSPORT
 
 DEFAULT_FUZZING_MAX_EXAMPLES = 100
 

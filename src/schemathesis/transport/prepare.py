@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterable, Mapping
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, quote, urlsplit, urlunsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
 
 from schemathesis.config import SanitizationConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
@@ -20,8 +20,14 @@ from schemathesis.core.output.sanitization import (
     sanitize_url,
     sanitized_copy,
 )
-from schemathesis.core.parameters import DelimitedValue, ParameterLocation
-from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, to_wire_string, to_wire_text
+from schemathesis.core.parameters import (
+    RAW_QUERY_STRING_KEY,
+    DelimitedValue,
+    ParameterLocation,
+    RawQueryString,
+    split_delimited_query,
+)
+from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, query_value_as_sent, to_wire_string, to_wire_text
 from schemathesis.core.transport import USER_AGENT, find_header, has_header, split_cookie_header
 from schemathesis.generation.meta import CoveragePhaseData, CoverageScenario, FuzzingPhaseData, StatefulPhaseData
 from schemathesis.transport import SerializationContext, Serializer
@@ -174,6 +180,47 @@ def serialize_containers(case: Case, values: dict[str, Any], location: Parameter
         **{name: value for name, value in values.items() if name not in containers},
         **serializer(containers),
     }
+
+
+def _normalize_query_component(params: Mapping[str, Any] | str | None) -> str:
+    if isinstance(params, str):
+        return params.lstrip("?")
+    return urlencode(params or {}, doseq=True)
+
+
+def _merge_query_components(left: Any, right: Any) -> str:
+    left_chunk = _normalize_query_component(left)
+    right_chunk = _normalize_query_component(right)
+    if not left_chunk:
+        return right_chunk
+    if not right_chunk:
+        return left_chunk
+    return f"{left_chunk}&{right_chunk}"
+
+
+def prepare_query(case: Case) -> dict[str, Any] | str | None:
+    """Build the query for the wire: raw and delimited parts become a pre-encoded string."""
+    params: dict[str, Any] | str | None = case.query
+    raw_query = None
+    if isinstance(params, Mapping):
+        params = scalars_as_json_text(serialize_containers(case, dict(params), ParameterLocation.QUERY))
+        params = {key: query_value_as_sent(value) for key, value in params.items()}
+        marker_value = params.get(RAW_QUERY_STRING_KEY)
+        if isinstance(marker_value, RawQueryString):
+            raw_query = str(params.pop(RAW_QUERY_STRING_KEY))
+        delimited_raw, params = split_delimited_query(params)
+        if delimited_raw:
+            raw_query = delimited_raw if raw_query is None else _merge_query_components(raw_query, delimited_raw)
+    if raw_query is not None:
+        return _merge_query_components(raw_query, params)
+    return params
+
+
+def merge_params(params: Mapping[str, Any] | str | None, added: Mapping[str, Any] | str) -> dict[str, Any] | str:
+    """Query `params` with the `added` ones, which replace those with the same name unless either is a query string."""
+    if isinstance(params, str) or isinstance(added, str):
+        return _merge_query_components(params, added)
+    return {**(params or {}), **added}
 
 
 def serialize_cookies(case: Case) -> dict[str, Any] | None:
