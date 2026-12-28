@@ -3,6 +3,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from schemathesis.core.transport import response_content_type
+
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
     from schemathesis.schemas import APIOperation
@@ -17,6 +19,11 @@ def produces_v2(operation: APIOperation) -> list[str]:
 
 
 def response_content_types_v2(operation: APIOperation, response: Response) -> list[str]:
+    if not response.content and response_content_type(response) is None:
+        definition = operation.responses.find_by_status_code(response.status_code)
+        # `produces` covers all responses of the operation, while one without `schema` has no content.
+        if definition is None or "schema" not in definition.definition:
+            return []
     return produces_v2(operation)
 
 

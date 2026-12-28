@@ -126,6 +126,7 @@
 - False positive `negative_data_rejection` for cookie arrays of strings that servers read as a single item.
 - Missed `negative_data_rejection` and `positive_data_acceptance` failures for JSON-encoded arrays in header and path parameters.
 - Missing `missing_deserializer` warning for XML responses that go unvalidated.
+- False positive `content_type_conformance` and `response_schema_conformance` for responses without a body, like `204`.
 
 #### Links and stateful testing
 

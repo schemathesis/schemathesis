@@ -99,6 +99,11 @@ def response_content_type(response: Response) -> str | None:
     return values[0] if values else None
 
 
+def never_has_body(method: str, status_code: int) -> bool:
+    """Whether HTTP forbids a body in such a response, whatever content the schema declares."""
+    return method.upper() == "HEAD" or status_code in (204, 304)
+
+
 def read_event_stream(
     chunks: Iterable[bytes], timeout: float | tuple[float, float] | None, max_events: int = DEFAULT_MAX_STREAM_EVENTS
 ) -> tuple[bytes, bool]:
