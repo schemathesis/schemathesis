@@ -164,12 +164,13 @@ class Template:
         self.has_unsatisfiable_required_parameter = False
         self.fill_time = 0.0
 
+    @property
+    def lacks_valid_required_body(self) -> bool:
+        return self.body_is_fallback_negative or (self.has_required_body and not self.has_generated_required_body)
+
     def can_emit(self, mode: GenerationMode) -> bool:
         if mode == GenerationMode.POSITIVE:
-            return not (
-                (self.has_required_body and not self.has_generated_required_body)
-                or self.has_unsatisfiable_required_parameter
-            )
+            return not (self.lacks_valid_required_body or self.has_unsatisfiable_required_parameter)
         return not self.body_is_fallback_negative
 
     def __contains__(self, key: str) -> bool:
@@ -1154,8 +1155,9 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
             if body.is_required:
                 template.has_generated_required_body = True
             elapsed = instant.elapsed
-            if "body" not in template:
+            if "body" not in template or template.body_is_fallback_negative:
                 template.fill_time += elapsed
+                template.body_is_fallback_negative = False
                 template.set_body(first_custom_value, first_media_type, first_content_types)
             if GenerationMode.POSITIVE in generation_modes:
                 for resolved_media_type, content_types, custom_value in custom_values:
@@ -1216,9 +1218,10 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
         if body.is_required:
             template.has_generated_required_body = True
         elapsed = instant.elapsed
-        if "body" not in template:
+        if "body" not in template or template.body_is_fallback_negative:
             template.fill_time += elapsed
             if value.generation_mode == GenerationMode.POSITIVE:
+                template.body_is_fallback_negative = False
                 template.set_body(value, body.media_type)
             else:
                 # The template must be a valid positive baseline so that
@@ -1229,11 +1232,12 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
                 first_positive = _first_positive_value(
                     run, schema, ParameterLocation.BODY, is_required=body.is_required, media_type=media_type
                 )
-                if first_positive is None:
+                if first_positive is not None:
+                    template.body_is_fallback_negative = False
+                    template.set_body(first_positive, body.media_type)
+                elif body.is_required:
                     template.body_is_fallback_negative = True
                     template.set_body(value, body.media_type)
-                else:
-                    template.set_body(first_positive, body.media_type)
         if not _is_invalid_positive(template, value):
             case = _emit_body_case(run, value, body.media_type, elapsed)
             # A deduplicated first value skips the rest of this body alternative.
@@ -1284,7 +1288,7 @@ def _default_positive_case(run: CoverageRun) -> Generator[Case, None, None]:
         scenario=CoverageScenario.DEFAULT_POSITIVE_TEST,
         description="Default positive test case",
     )
-    # The first request of a run, so nothing sent earlier can repeat it.
+    # The first positive request without a body, so nothing sent earlier can repeat it.
     assert case is not None
     yield case
 
@@ -1314,11 +1318,7 @@ def _parameter_mutations(run: CoverageRun) -> Generator[Case, None, None]:
                     # Skip: would emit a case with NEGATIVE body + NEGATIVE param.
                     continue
             else:
-                if (
-                    template.has_required_body
-                    and not template.has_generated_required_body
-                    and not is_content_type_mutation
-                ):
+                if template.lacks_valid_required_body and not is_content_type_mutation:
                     continue
                 if template.has_unsatisfiable_required_parameter:
                     # A required parameter has no positive value, so no positive case is valid.
@@ -1773,9 +1773,8 @@ def iter_coverage_cases(
         if GenerationMode.NEGATIVE in generation_modes:
             yield from _missing_body_case(run)
         return
-    if operation.body:
-        yield from _body_cases(run)
-    else:
+    yield from _body_cases(run)
+    if "body" not in template:
         yield from _default_positive_case(run)
     yield from _parameter_mutations(run)
     if not template.can_emit(GenerationMode.NEGATIVE):

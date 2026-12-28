@@ -4853,6 +4853,57 @@ def test_parameter_positive_coverage_when_body_fallback_negative(ctx):
     } == {"json", "jsonp", "msgpack", "html"}
 
 
+@pytest.mark.parametrize(
+    ("body_required", "expected"),
+    [(True, []), (None, [{"format": "json"}, {"format": "jsonp"}])],
+    ids=["required", "optional"],
+)
+def test_no_invalid_body_in_positive_cases_when_the_schema_accepts_nothing(ctx, body_required, expected):
+    operation = body_operation(
+        ctx,
+        {
+            "type": "object",
+            "properties": {"id": {"type": "string", "enum": ["a"], "maxLength": 0}},
+            "required": ["id"],
+        },
+        body_required=body_required,
+        parameters=[ctx.openapi.parameter("query", "format", {"type": "string", "enum": ["json", "jsonp"]})],
+        path="/push",
+    )
+    positive = [
+        case for case in iter_cases(operation, *ALL_MODES) if case.meta.generation.mode == GenerationMode.POSITIVE
+    ]
+    assert [case.query for case in positive] == expected
+    assert [case.body for case in positive if case.body is not NOT_SET] == []
+
+
+@pytest.mark.parametrize(
+    ("media_type", "schema"),
+    [
+        ("application/xml", {"type": "object", "properties": {"a": {"enum": [1]}}, "required": ["a"]}),
+        ("application/pdf", {"type": "string", "format": "binary"}),
+    ],
+    ids=["from-schema", "file-sample"],
+)
+def test_positive_parameter_cases_use_the_body_alternative_that_has_values(ctx, media_type, schema):
+    operation = build_operation(
+        ctx,
+        request_body={
+            "required": True,
+            "content": {
+                "application/json": {"schema": {"type": "string", "enum": ["a"], "maxLength": 0}},
+                media_type: {"schema": schema},
+            },
+        },
+        parameters=[ctx.openapi.parameter("query", "format", {"type": "string", "enum": ["json", "jsonp"]})],
+    )
+    assert {
+        (case.media_type, case.query["format"])
+        for case in iter_cases(operation, *ALL_MODES)
+        if case.meta.generation.mode == GenerationMode.POSITIVE
+    } == {(media_type, "json"), (media_type, "jsonp")}
+
+
 def test_parameter_mutation_cases_do_not_inherit_negative_body(ctx):
     # When positive body coverage yields nothing (the body schema combines `allOf` with
     # readOnly properties, so template inflation requires fields rewritten to `{"not": {}}`),
