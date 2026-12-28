@@ -223,6 +223,15 @@ def merge_params(params: Mapping[str, Any] | str | None, added: Mapping[str, Any
     return {**(params or {}), **added}
 
 
+def prepend_query(url_query: str, params: Any) -> str:
+    """Query string that network transports send for a URL with `url_query` and separate `params`."""
+    import requests
+
+    prepared = requests.PreparedRequest()
+    prepared.prepare_url(f"http://localhost/?{url_query}", params)
+    return urlsplit(prepared.url or "").query
+
+
 def serialize_cookies(case: Case) -> dict[str, Any] | None:
     """Cookies of `case`, with object and array values in the wire form the schema declares for them."""
     cookies = case.cookies

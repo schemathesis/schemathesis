@@ -185,6 +185,7 @@
 - `Errored` in the HTML report of runs stopped with Ctrl-C while the schema loads.
 - Missing timeline in HTML reports of runs that finish within milliseconds on Windows.
 - Broken `curl` commands for long values with non-printable characters.
+- `params` and `cookies` of `case.call`, and session `params`, missing from reproduce commands.
 - Server crashes blamed on the request after the crashing one, or reported without any request.
 - Generated login cookies sent despite a login kept in the session or test client.
 - Unmasked secrets in NDJSON reports and pytest output when query is a list of pairs or a string.

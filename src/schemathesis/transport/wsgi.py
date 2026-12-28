@@ -29,6 +29,7 @@ from schemathesis.transport.prepare import (
     prepare_cookies,
     prepare_path,
     prepare_url,
+    prepend_query,
     replaces_body,
     serialize_body,
 )
@@ -83,15 +84,6 @@ def _authenticate(
     if prepared.url != original_url:
         data["query_string"] = urlsplit(cast("str", prepared.url)).query
     return prepared
-
-
-def _prepend_query(url_query: str, params: Any) -> str:
-    """Query string that network transports send for a URL with `url_query` and separate `params`."""
-    import requests
-
-    prepared = requests.PreparedRequest()
-    prepared.prepare_url(f"http://{wsgi.HOST}/?{url_query}", params)
-    return urlsplit(cast("str", prepared.url)).query
 
 
 def _without_none(headers: Mapping[str, Any]) -> dict[str, Any]:
@@ -168,7 +160,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             data["base_url"] = urlunsplit((url.scheme, url.netloc, "", "", ""))
 
         if url.query:
-            data["query_string"] = _prepend_query(url.query, data["query_string"])
+            data["query_string"] = prepend_query(url.query, data["query_string"])
 
         return data
 
@@ -344,6 +336,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
                 {"headers": values.added_headers, "params": params, "cookies": passed_cookies}
             ),
             _explicit_auth=values.has_caller_auth,
+            _query=values.query,
             app_exception=captured.exception,
         )
 

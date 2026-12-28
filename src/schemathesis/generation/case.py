@@ -61,6 +61,7 @@ from schemathesis.transport.prepare import (
     normalize_params,
     params_by_name,
     prepare_path,
+    prepend_query,
 )
 from schemathesis.transport.request_values import choose_request_values
 from schemathesis.transport.serialization import contains_binary
@@ -645,8 +646,13 @@ class Case(Generic[OperationT]):
                 # No request reproduces a failed application startup
                 if not transport_._is_startup_error(exc):
                     network_session = session if isinstance(session, requests.Session) else None
-                    values = choose_request_values(self, session=network_session, headers=headers)
-                    curl = sent.as_reproduction_command(headers=values.added_headers, verify=verify)
+                    values = choose_request_values(
+                        sent, session=network_session, headers=headers, params=params, cookies=cookies
+                    )
+                    sent_headers = values.headers_with_cookies() if cookies else values.added_headers
+                    curl = sent._with_sent_query(values.query).as_reproduction_command(
+                        headers=sent_headers, verify=verify
+                    )
                     exc.add_note(f"\nReproduce with:\n\n    {curl}")
             except Exception:
                 # Curl generation can fail for the same reason, e.g. a malformed path template; keep the original error
@@ -675,6 +681,16 @@ class Case(Generic[OperationT]):
         # Checks tell values set by the user from generated ones.
         object.__setattr__(anonymous, "_initial_components", self._initial_components)
         return anonymous
+
+    def _with_sent_query(self, query: Mapping[str, Any] | str | None) -> Case[OperationT]:
+        """Copy of this case with the query its request was sent with."""
+        if not query:
+            return self
+        sent = self.derive(query={}, keep_auth=True)
+        # Text is sent as it is, while other values are written the way the schema declares.
+        object.__setattr__(sent, "query", prepend_query("", query))
+        object.__setattr__(sent, "_base_url", self._base_url)
+        return sent
 
     def validate_response(
         self,
@@ -778,11 +794,11 @@ class Case(Generic[OperationT]):
             # Same order on every run and in the CLI report
             _failures = sorted(failures)
             message = failure_report_title(_failures) + "\n"
-            curl = case.as_reproduction_command(
+            curl = case._with_sent_query(response._query).as_reproduction_command(
                 headers=dict(response.request.headers), verify=response.verify, base_url=sent_base_url
             )
             for request in sent:
-                command = request.case.as_reproduction_command(
+                command = request.case._with_sent_query(request.response._query).as_reproduction_command(
                     headers=dict(request.response.request.headers), verify=request.response.verify
                 )
                 curl += "\n" + labeled_command(command, request.label)

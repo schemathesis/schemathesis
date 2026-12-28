@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 from schemathesis.auths import replaceable_login_cookies
 from schemathesis.core import NOT_SET, NotSet
+from schemathesis.core.transport import has_header
 from schemathesis.transport.prepare import (
     get_header_cookies,
     get_removed_cookies,
@@ -59,6 +60,15 @@ class RequestValues:
     def hidden_cookies(self) -> set[str]:
         """Names of the cookies that the client does not send, even if it has them."""
         return {*self.cookies, *self.left_out_cookies}
+
+    def headers_with_cookies(self) -> Mapping[str, object]:
+        """The added headers with all cookies in the `Cookie` one, unless it has to be sent as written."""
+        added = self.added_headers or {}
+        if has_header(self.headers, "Cookie") and not self.is_cookie_header_split:
+            return added
+        # Clients send a cookie without a value as its name alone.
+        cookies = [name if value is None else f"{name}={value}" for name, value in self.cookies.items()]
+        return {**added, "Cookie": "; ".join(cookies)}
 
 
 def choose_request_values(
