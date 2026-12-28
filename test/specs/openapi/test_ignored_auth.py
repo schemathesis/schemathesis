@@ -1224,8 +1224,9 @@ def test_login_cookie_kept_in_client(ctx, connect, validate, enforces_auth, expe
 
 
 @pytest.mark.hypothesis_nested
+@pytest.mark.parametrize("connect", [_network_session, _wsgi_session], ids=["network", "wsgi"])
 @pytest.mark.parametrize(("location", "name"), [("cookie", "sid"), ("header", "X-Key")], ids=["cookie", "header"])
-def test_session_credentials_replace_generated_ones_in_wsgi_app(ctx, location, name):
+def test_session_credentials_replace_generated_ones(ctx, connect, location, name):
     app = ctx.openapi.make_flask_app(
         {
             "/me": {
@@ -1243,8 +1244,7 @@ def test_session_credentials_replace_generated_ones_in_wsgi_app(ctx, location, n
         sent = request.cookies if location == "cookie" else request.headers
         return jsonify({}), 200 if sent.get(name) == "valid" else 401
 
-    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
-    session = requests.Session()
+    schema, session = connect(ctx, app)
     (session.cookies if location == "cookie" else session.headers)[name] = "valid"
     statuses = set()
 
@@ -1365,6 +1365,21 @@ def test_chosen_cookie_sent_over_login_cookie(ctx, connect, generation, edit, ar
     def test(case):
         case.cookies.update(edit)
         case.call(session=client, **arguments)
+
+    assert set(sent) == {"chosen"}
+
+
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize("connect", [_network_session, _wsgi_session], ids=["network", "wsgi"])
+def test_cookie_header_of_session_sent_over_login_cookie(ctx, connect):
+    sent = []
+    schema, session = connect(ctx, _cookie_login_app(ctx, sent, enforces_auth=False))
+    _login(session)
+    session.headers["Cookie"] = "sid=chosen"
+
+    @run_given(case=schema["/me"]["GET"].as_strategy(), max_examples=1)
+    def test(case):
+        case.call(session=session)
 
     assert set(sent) == {"chosen"}
 

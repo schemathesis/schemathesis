@@ -119,7 +119,7 @@ def get_default_headers() -> CaseInsensitiveDict:
     return headers
 
 
-def prepare_headers(case: Case, headers: dict[str, str] | None = None) -> CaseInsensitiveDict:
+def prepare_headers(case: Case, headers: Mapping[str, object] | None = None) -> CaseInsensitiveDict:
     prepared_headers = get_default_headers().copy()
     if case.headers:
         prepared_headers.update(serialize_containers(case, dict(case.headers), ParameterLocation.HEADER))
