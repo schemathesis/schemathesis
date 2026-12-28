@@ -17036,3 +17036,19 @@ def test_only_integer_pk_in_example_identifies_item(ctx, key, expected):
         },
     )
     assert [link["parameters"] for _, _, link in inferred_links(graph)] == expected
+
+
+def test_example_describes_response_with_reference_to_boolean_schema(ctx):
+    content = {"schema": component_ref("Order"), "example": ORDER_EXAMPLE}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {
+                "post": {"responses": {"200": {"description": "OK", "content": {"application/json": content}}}}
+            },
+            **operation("get", "/orders/{orderId}", "200", parameters=[path_param("orderId")]),
+        },
+        version="3.1.0",
+        components={"schemas": {"Order": True}},
+    )
+    assert [link["parameters"] for _, _, link in inferred_links(graph)] == [{"path.orderId": "$response.body#/id"}]
