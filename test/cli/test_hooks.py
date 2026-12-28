@@ -557,7 +557,7 @@ def after_validate(context, case, response, results):
 """
     )
 
-    result = cli.main("fuzz", api.schema_url, "-c", "not_a_server_error", "--max-time=1", hooks=module)
+    result = cli.main("fuzz", api.schema_url, "-c", "not_a_server_error", "--max-time=30", hooks=module)
 
     filtered = re.search(r"Filtered: (\d+)", result.stdout)
     assert filtered is not None, result.stdout

@@ -457,7 +457,12 @@ def test_fuzz_unmatched_filter_suggests_the_operation_it_nearly_names(cli, ctx, 
 def test_fuzz_unmatched_filter_with_fail_on(cli, ctx, config, expected, is_shown, final_line):
     api = ctx.openapi.apps.success()
     result = cli.main(
-        "fuzz", api.schema_url, "--include-path=/api/success", "--include-path=/api/nope", "--max-time=1", config=config
+        "fuzz",
+        api.schema_url,
+        "--include-path=/api/success",
+        "--include-path=/api/nope",
+        "--max-time=30",
+        config=config,
     )
     assert (result.exit_code, "Unmatched filters" in result.stdout, final_line in result.stdout.splitlines()[-1]) == (
         expected,

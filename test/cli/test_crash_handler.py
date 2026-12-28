@@ -241,7 +241,7 @@ def no_internal_error(ctx, response, case):
     assert len(recorded) == 1
 
     sent.append(response)
-    limits = ["--max-time=1"] if command == "fuzz" else ["--max-examples=1", "--phases=fuzzing"]
+    limits = ["--max-time=30"] if command == "fuzz" else ["--max-examples=1", "--phases=fuzzing"]
     cli.main(command, url, f"--checks={check}", *limits, hooks=module)
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])

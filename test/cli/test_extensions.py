@@ -32,7 +32,7 @@ class Recorder:
 """
 
 
-@pytest.mark.parametrize("args", [("run", "--max-examples=1"), ("fuzz", "--max-time=1")], ids=["run", "fuzz"])
+@pytest.mark.parametrize("args", [("run", "--max-examples=1"), ("fuzz", "--max-time=30")], ids=["run", "fuzz"])
 def test_extension_settings_and_state_span_the_run(ctx, cli, args):
     api = ctx.openapi.apps.success()
     result = cli.main(
