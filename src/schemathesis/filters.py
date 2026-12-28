@@ -356,6 +356,10 @@ class FilterSet:
         )
         return filter_set
 
+    def merge(self, other: FilterSet) -> Self:
+        """A new filter set with the filters from both."""
+        return self.__class__(_includes=self._includes | other._includes, _excludes=self._excludes | other._excludes)
+
     def _add_filter(
         self,
         include: bool,

@@ -5,6 +5,7 @@ import sys
 import pytest
 
 from schemathesis.generation.modes import GenerationMode
+from test.apps.catalog.openapi import basic
 
 
 def test_deadline_is_none(testdir):
@@ -214,6 +215,44 @@ def test_a(request, case):
     result.assert_outcomes(passed=1)
     result.stdout.re_match_lines([r"test_with_schema_filters.py::test_a PASSED"])
     result.stdout.re_match_lines([r"Hypothesis calls: 2$"])
+
+
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"operations": [{"include-path": "/api/write_only", "request-timeout": 5}]}],
+    ids=["no-config", "operations-config"],
+)
+@pytest.mark.parametrize(
+    ("fixture_filter", "lazy_filter", "expected"),
+    [
+        (".include(path='/api/success')", "", {"/api/success"}),
+        (".include(path='/api/success')", ".include(path='/api/text')", {"/api/success", "/api/text"}),
+        (".include(path_regex='success|text')", ".exclude(path='/api/text')", {"/api/success"}),
+        (".exclude(path='/api/text')", ".include(path_regex='success|text')", {"/api/success"}),
+        (".exclude(path='/api/text')", "", {"/api/success", "/api/write_only"}),
+    ],
+    ids=["include", "include-then-include", "include-then-exclude", "exclude-then-include", "exclude"],
+)
+def test_filters_of_fixture_schema_are_kept(ctx, testdir, config, fixture_filter, lazy_filter, expected):
+    api = ctx.openapi.serve(basic.success_text_and_write_only())
+    testdir.make_test(
+        f"""
+@pytest.fixture
+def api_schema():
+    config = schemathesis.Config.from_dict({config})
+    return schemathesis.openapi.from_url("{api.schema_url}", config=config){fixture_filter}
+
+lazy_schema = schemathesis.pytest.from_fixture("api_schema"){lazy_filter}
+
+@lazy_schema.parametrize()
+@settings(max_examples=1, phases=[Phase.generate])
+def test_(case):
+    case.call()
+"""
+    )
+    seen = len(api.requests)
+    testdir.runpytest().assert_outcomes(passed=1)
+    assert {request.path for request in api.requests[seen:] if request.path.startswith("/api/")} == expected
 
 
 def test_invalid_fixture(testdir):

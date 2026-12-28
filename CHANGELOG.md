@@ -202,6 +202,7 @@
 - Requests to operations filtered out by `schema.include` or `schema.exclude` when the config has `[[operations]]`.
 - Session headers missing from the reproduce command when `case.call` fails to get a response.
 - Runtime error when a `before_call` hook sets `headers`, `params` or `cookies` in `kwargs`.
+- Filters of schemas returned from fixtures ignored by `schemathesis.pytest.from_fixture`.
 
 #### `st fuzz`
 
