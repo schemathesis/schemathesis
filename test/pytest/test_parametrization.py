@@ -919,21 +919,23 @@ def verify_settings_after_collection(request):
     result.assert_outcomes(passed=1)
 
 
-def _queries_per_path(testdir, api, *, is_lazy):
-    load = f"schemathesis.openapi.from_url('{api.schema_url}', config=SchemathesisConfig(seed=42))"
-    if is_lazy:
-        setup = f"""
+def _schema_setup(load, *, is_lazy):
+    if not is_lazy:
+        return f"schema = {load}"
+    return f"""
 @pytest.fixture
 def api_schema():
     return {load}
 
 schema = schemathesis.pytest.from_fixture("api_schema")
 """
-    else:
-        setup = f"schema = {load}"
+
+
+def _queries_per_path(testdir, api, *, is_lazy):
+    load = f"schemathesis.openapi.from_url('{api.schema_url}', config=SchemathesisConfig(seed=42))"
     testdir.make_test(
         f"""
-{setup}
+{_schema_setup(load, is_lazy=is_lazy)}
 
 @schema.parametrize()
 @settings(max_examples=10, phases=[Phase.generate])
@@ -980,19 +982,9 @@ headers = { X-Custom = "value" }
 """,
     )
     load = f"schemathesis.openapi.from_url('{api.schema_url}')"
-    if is_lazy:
-        setup = f"""
-@pytest.fixture
-def api_schema():
-    return {load}
-
-schema = schemathesis.pytest.from_fixture("api_schema")
-"""
-    else:
-        setup = f"schema = {load}"
     testdir.make_test(
         f"""
-{setup}
+{_schema_setup(load, is_lazy=is_lazy)}
 
 @schema.parametrize()
 @settings(max_examples=5, phases=[Phase.generate])
@@ -1007,3 +999,30 @@ def test_(case):
         for request in api.requests[seen:]
         if request.path.startswith("/api/")
     } == {("ABCDEFGH", "value")}
+
+
+@pytest.mark.parametrize("is_lazy", [False, True], ids=["parametrize", "from_fixture"])
+def test_include_with_operations_config(ctx, testdir, is_lazy):
+    api = ctx.openapi.apps.success_and_failure()
+    testdir.makefile(
+        ".toml",
+        schemathesis="""
+[[operations]]
+include-path = "/api/failure"
+request-timeout = 5
+""",
+    )
+    load = f"schemathesis.openapi.from_url('{api.schema_url}')"
+    testdir.make_test(
+        f"""
+{_schema_setup(load, is_lazy=is_lazy)}
+
+@schema.include(path="/api/success").parametrize()
+@settings(max_examples=1, phases=[Phase.generate])
+def test_(case):
+    case.call()
+"""
+    )
+    seen = len(api.requests)
+    testdir.runpytest().assert_outcomes(passed=1)
+    assert {request.path for request in api.requests[seen:] if request.path.startswith("/api/")} == {"/api/success"}

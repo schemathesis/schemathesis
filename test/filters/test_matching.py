@@ -298,6 +298,49 @@ def test_unmatched_filter_uses_schema_terms_not_cli_names(ctx):
     ]
 
 
+@pytest.mark.parametrize(
+    ("operation_config", "disabled"),
+    [
+        ({"include-path": "/a", "request-timeout": 5}, None),
+        ({"include-path": "/b", "request-timeout": 5}, None),
+        ({"include-path": "/a", "enabled": False}, "GET /a"),
+        ({"include-path": "/b", "enabled": False}, "GET /b"),
+    ],
+    ids=["a-enabled", "b-enabled", "a-disabled", "b-disabled"],
+)
+@pytest.mark.parametrize(
+    ("narrow", "selected"),
+    [
+        (lambda schema: schema, ["GET /a", "GET /b", "GET /c"]),
+        (lambda schema: schema.include(path="/a"), ["GET /a"]),
+        (lambda schema: schema.include(path="/a").include(path="/b"), ["GET /a", "GET /b"]),
+        (lambda schema: schema.include(path_regex="a|b").exclude(path="/b"), ["GET /a"]),
+        (lambda schema: schema.exclude(path="/a"), ["GET /b", "GET /c"]),
+    ],
+    ids=["no-filters", "include", "two-includes", "include-and-exclude", "exclude"],
+)
+def test_schema_filters_with_operations_config(ctx, operation_config, disabled, narrow, selected):
+    config = schemathesis.Config.from_dict({"operations": [operation_config]})
+    schema = narrow(ctx.openapi.load_schema({"/a": {"get": {}}, "/b": {"get": {}}, "/c": {"get": {}}}, config=config))
+    assert [result.ok().label for result in schema.get_all_operations()] == [
+        label for label in selected if label != disabled
+    ]
+
+
+@pytest.mark.parametrize("method", ["include", "exclude"])
+def test_unmatched_schema_filter_is_reported_with_operations_config(ctx, method):
+    config = schemathesis.Config.from_dict({"operations": [{"include-path": "/orders", "request-timeout": 5}]})
+    schema = getattr(ctx.openapi.load_schema(SUGGESTION_PATHS, config=config), method)(path="/uesrs")
+    assert schema.statistic.unmatched_filters == [
+        UnmatchedFilter(
+            include=method == "include",
+            criteria=[FilterCriterion(attribute="path", value="/uesrs", is_regex=False)],
+            suggestion="/users",
+            source="selection",
+        )
+    ]
+
+
 TAG_HIERARCHY = [
     {"name": "pets"},
     {"name": "cats", "parent": "pets"},

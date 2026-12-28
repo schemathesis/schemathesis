@@ -1356,13 +1356,10 @@ def test(case):
     (
         # Only POST /api/write_only is enabled by the config; it fails on random input.
         ("", {"failed": 1}),
-        # Adds /api/success (passes) and /api/text (content-type failure) on top of write_only.
-        (".include(name_regex='GET /api/(success|text)')", {"failed": 2, "passed": 1}),
-        # Also drops write_only via name exclusion, leaving success + text.
-        (
-            ".include(name_regex='GET /api/(success|text)').exclude(name='POST /api/write_only')",
-            {"failed": 1, "passed": 1},
-        ),
+        # /api/success stays disabled, even when included explicitly.
+        (".include(name_regex='/api/(success|write_only)')", {"failed": 1}),
+        # Everything included is disabled by the config, so there is nothing to test.
+        (".include(name_regex='GET /api/(success|text)')", {"errors": 1}),
     ),
 )
 def test_filter_combination(ctx, testdir, filter, expected):
