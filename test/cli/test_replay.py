@@ -1222,8 +1222,8 @@ def test_soap_replay_of_a_dropped_connection(cli, ctx, tmp_path, replayed, path,
     "command",
     [
         ("run", "--phases=stateful", "--mode=positive"),
-        ("fuzz", "--max-time=20", "--mode=positive"),
-        ("fuzz", "--max-time=20", "--mode=negative", "--exclude-checks=negative_data_rejection"),
+        ("fuzz", "--max-time=120", "--mode=positive"),
+        ("fuzz", "--max-time=120", "--mode=negative", "--exclude-checks=negative_data_rejection"),
     ],
     ids=["run", "fuzz", "fuzz-with-invalid-requests"],
 )
