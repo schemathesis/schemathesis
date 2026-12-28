@@ -3,16 +3,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core import NOT_SET
+from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS
 from schemathesis.core.result import Ok
-from schemathesis.core.transforms import Unresolvable
-from schemathesis.core.validation import is_sendable_header
+from schemathesis.core.transforms import UNRESOLVABLE, Unresolvable
 from schemathesis.generation.stateful.state_machine import LinkCandidate, StepOutput, Transition
 from schemathesis.specs.openapi.stateful import LinkedBody
 from schemathesis.specs.openapi.stateful.link_values import (
     count_matches,
     linked_body_definition,
-    linked_path_value,
     select_match,
+    sendable_value,
     with_body_fields,
 )
 from schemathesis.specs.openapi.stateful.links import OpenApiLink
@@ -57,8 +57,6 @@ def collect_link_candidates(
                 if resolved is _FAILED_EXTRACTION:
                     failed = True
                     break
-                if container_name == "path_parameters":
-                    resolved = linked_path_value(param.definition, resolved)
                 container_overrides[param_name] = resolved
             if failed:
                 break
@@ -91,10 +89,15 @@ def _overrides_per_match(
     merge_body = merge_body or request_body is NOT_SET
     for index in range(count_matches(overrides)):
         selected = select_match(overrides, index)
-        if "headers" in selected:
-            selected["headers"] = {
-                name: value for name, value in selected["headers"].items() if is_sendable_header(name, value)
-            }
+        for location in NAMED_PARAMETER_LOCATIONS:
+            container = location.container_name
+            if container in selected:
+                parameters = transition.parameters[container]
+                sent = {
+                    name: sendable_value(location, name, parameters[name].definition, value)
+                    for name, value in selected[container].items()
+                }
+                selected[container] = {name: value for name, value in sent.items() if value is not UNRESOLVABLE}
         if merge_body and "body" in selected:
             selected["body"] = LinkedBody(selected["body"], definition, transition.is_inferred)
         yield selected

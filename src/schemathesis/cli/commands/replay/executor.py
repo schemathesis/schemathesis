@@ -26,7 +26,6 @@ from schemathesis.core.transport import (
     find_header,
     status_label,
 )
-from schemathesis.core.validation import is_sendable_header
 from schemathesis.engine import Status
 from schemathesis.reporting.crashes import NETWORK_ERROR, CrashCheck, CrashFile, CrashLink, CrashStep
 
@@ -617,7 +616,7 @@ def _apply_identity(case: Case, identities: EscalatingAuthProvider, name: str) -
 def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_body: str) -> list[LinkedValue]:
     from schemathesis.specs.openapi.expressions import body_pointers
     from schemathesis.specs.openapi.stateful import merge_link_body
-    from schemathesis.specs.openapi.stateful.link_values import linked_path_value, without_read_only_fields
+    from schemathesis.specs.openapi.stateful.link_values import sendable_value, without_read_only_fields
 
     schema = case.operation.schema
     linked: list[LinkedValue] = []
@@ -630,10 +629,7 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
             # Cases store path values percent-encoded, while responses hold them as is.
             in_response = unquote(recorded)
         value = schema.resolve_link_value(ParameterLocation(location), expression, parent_output, in_response)
-        if location == ParameterLocation.PATH:
-            value = linked_path_value(expression, value)
-        if location == ParameterLocation.HEADER and not is_sendable_header(name, value):
-            value = UNRESOLVABLE
+        value = sendable_value(ParameterLocation(location), name, expression, value)
         linked.append(
             LinkedValue(
                 location=location,

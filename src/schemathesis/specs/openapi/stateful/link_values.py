@@ -223,10 +223,17 @@ def _property_schemas(schemas: list[JsonSchemaObject], name: str) -> list[object
     return [properties[name] for properties in declared if name in properties]
 
 
-def linked_path_value(definition: object, value: Any) -> Any:
-    """`value` as cases store path parameters: percent-encoded, so an id like `a%41` is sent as `a%2541`, not `aA`."""
-    if isinstance(value, MultiMatch):
-        return MultiMatch([linked_path_value(definition, item) for item in value.values])
+def sendable_value(location: ParameterLocation, name: str, definition: object, value: Any) -> Any:
+    """Linked parameter `value` as cases store it, or `UNRESOLVABLE` when `location` cannot hold it."""
+    if location == ParameterLocation.PATH:
+        return _encode_path_value(definition, value)
+    if location == ParameterLocation.HEADER and not is_sendable_header(name, value):
+        return UNRESOLVABLE
+    return value
+
+
+def _encode_path_value(definition: object, value: Any) -> Any:
+    """`value` percent-encoded, so an id like `a%41` is sent as `a%2541`, not `aA`."""
     if (
         not isinstance(value, str)
         or not isinstance(definition, str)
@@ -265,29 +272,27 @@ def _plan_parameters(
 ) -> tuple[dict[ContainerName, dict[str, Any]], list[tuple[ParameterLocation, str | None]]]:
     overrides: dict[ContainerName, dict[str, Any]] = {container: {} for container in transition.parameters}
     applied_parameters: list[tuple[ParameterLocation, str | None]] = []
-    for container, name, is_required, value in _usable_parameters(transition):
+    for container, name, extracted, value in _usable_parameters(transition):
         probability = _parameter_use_probability(
-            container, is_required, use_probability=use_probability, calibrated=calibrated
+            container, extracted.is_required, use_probability=use_probability, calibrated=calibrated
         )
         if not _biased_coin(random, probability):
             continue
-        selected = select_match(value, index)
-        if container == "headers" and not is_sendable_header(name, selected):
+        location = CONTAINER_TO_LOCATION[container]
+        selected = sendable_value(location, name, extracted.definition, select_match(value, index))
+        if selected is UNRESOLVABLE:
             continue
         overrides[container][name] = selected
-        applied_parameters.append((CONTAINER_TO_LOCATION[container], name))
+        applied_parameters.append((location, name))
     return overrides, applied_parameters
 
 
-def _usable_parameters(transition: Transition) -> Iterator[tuple[ContainerName, str, bool, Any]]:
+def _usable_parameters(transition: Transition) -> Iterator[tuple[ContainerName, str, ExtractedParam, Any]]:
     """Extracted parameters whose value resolved to something other than null."""
     for container, data in transition.parameters.items():
         for name, extracted in data.items():
             if isinstance(extracted.value, Ok) and extracted.value.ok() not in (None, UNRESOLVABLE):
-                value = extracted.value.ok()
-                if container == "path_parameters":
-                    value = linked_path_value(extracted.definition, value)
-                yield container, name, extracted.is_required, value
+                yield container, name, extracted, extracted.value.ok()
 
 
 def _parameter_use_probability(
