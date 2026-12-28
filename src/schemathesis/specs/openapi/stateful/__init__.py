@@ -46,7 +46,11 @@ from schemathesis.generation.value import prune_overwritten_body_constants
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.checks import parameter_reads_as_valid
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
-from schemathesis.specs.openapi.stateful.link_values import plan_link_values, without_read_only_fields
+from schemathesis.specs.openapi.stateful.link_values import (
+    plan_link_values,
+    without_generated_values,
+    without_read_only_fields,
+)
 from schemathesis.specs.openapi.stateful.links import OpenApiLink, malformed_links_error
 from schemathesis.specs.openapi.utils import decoded_path_values, read_from_wire
 
@@ -386,7 +390,11 @@ def step_input_builder(
                 LinkedBody(plan.body_to_merge, plan.body_definition, link.is_inferred).apply(
                     draw, case, TestPhase.STATEFUL
                 )
-            return StepInput(case=case, transition=transition, applied_parameters=plan.applied_parameters)
+            return StepInput(
+                case=case,
+                transition=without_generated_values(transition, case, plan.applied_parameters),
+                applied_parameters=plan.applied_parameters,
+            )
 
         return inner(output=_output)
 

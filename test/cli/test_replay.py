@@ -2680,6 +2680,63 @@ def test_replay_fixed_when_link_value_was_missing_from_recorded_response(cli, ct
 
 
 @pytest.mark.parametrize(
+    ("link", "generated", "failing_after_run"),
+    # A generated value stays as it is, while one equal to the linked value is an ID that changes with the response.
+    [
+        ({"parameters": {"query.value": "$response.body#/id"}}, "generated", "generated"),
+        ({"parameters": {"query.value": "$response.body#/id"}}, "linked", "fresh"),
+        ({"requestBody": {"value": "$response.body#/id"}}, "generated", "generated"),
+        ({"parameters": {"body.value": "$response.body#/id"}}, "linked", "fresh"),
+    ],
+    ids=["query-other-value", "query-same-value", "request-body-other-value", "body-field-same-value"],
+)
+def test_replay_link_that_the_run_did_not_follow(cli, ctx, tmp_path, link, generated, failing_after_run):
+    state = {"id": "linked", "failing": generated}
+    value = {"type": "string", "enum": [generated]}
+    is_query = "query.value" in link.get("parameters", {})
+    target = (
+        {"parameters": [ctx.openapi.parameter("query", "value", value, required=None)]}
+        if is_query
+        else {"requestBody": ctx.openapi.request_body({"type": "object", "properties": {"value": value}})}
+    )
+    # The run follows some links and generates the value for others.
+    names = [f"target{index}" for index in range(8)]
+    links = {name: {"operationId": name, **link} for name in names}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/source": {"post": {"responses": {"201": {"description": "Created", "links": links}}}},
+            **{
+                f"/{name}": {"post": {"operationId": name, "responses": {"200": {"description": "OK"}}, **target}}
+                for name in names
+            },
+        }
+    )
+
+    @app.route("/source", methods=["POST"])
+    def source():
+        return jsonify({"id": state["id"]}), 201
+
+    @app.route("/<name>", methods=["POST"])
+    def receive(name):
+        sent = request.args.get("value") if is_query else request.get_json().get("value")
+        return jsonify({}), 500 if sent == state["failing"] else 200
+
+    cli.run_openapi_app(
+        app, "--max-examples=50", "--phases=stateful", "--mode=positive", "--seed=1", "--checks=not_a_server_error"
+    )
+    crash_dir = crash_cache_dir(tmp_path)
+    for crash_file in _list_crash_files(crash_dir):
+        if len(json.loads(crash_file.read_text())["sequence"]) == 1:
+            crash_file.unlink()
+    assert _list_crash_files(crash_dir)
+    state.update(id="fresh", failing=failing_after_run)
+
+    result = cli.main("replay")
+
+    assert set(re.findall(r"^  ([+x!] [A-Z]+)", result.stdout, re.MULTILINE)) == {"x FAILED"}, result.output
+
+
+@pytest.mark.parametrize(
     "command",
     [("run", "--phases=stateful", "--max-examples=10"), ("fuzz", "--max-time=60", "--mode=positive")],
     ids=["run", "fuzz"],
