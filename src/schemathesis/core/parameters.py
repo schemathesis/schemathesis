@@ -61,6 +61,10 @@ class DelimitedValue(str):
         instance.encoded = encoded
         return instance
 
+    def __getnewargs__(self) -> tuple[str, str]:  # type: ignore[override]
+        # `copy` and `pickle` rebuild `str` subclasses from the text alone.
+        return str(self), self.encoded
+
 
 class EncodedPath(str):
     """A fully percent-encoded path parameter value. Re-quoting it is a no-op."""

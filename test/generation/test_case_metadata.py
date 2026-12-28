@@ -5,7 +5,7 @@ from hypothesis import strategies as st
 from requests.structures import CaseInsensitiveDict
 
 from schemathesis.core.mutations import OperatorKind
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import DelimitedValue, ParameterLocation
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import (
@@ -802,9 +802,10 @@ def test_case_metadata_round_trip_preserves_fuzzing_mutations():
     assert restored.phase.data.mutations == (mutation,)
 
 
-def test_case_metadata_round_trip_preserves_pool_draw_provenance():
+@pytest.mark.parametrize("value", ["2", DelimitedValue("a b,c", "a%20b,c")], ids=["text", "joined-array"])
+def test_case_metadata_round_trip_preserves_pool_draw_provenance(value):
     draw = PoolDraw(
-        "path", "order_id", "Order", "id", "POST /orders/{order_id}/notes", 201, "alice", True, {"page": "2"}
+        "path", "order_id", "Order", "id", "POST /orders/{order_id}/notes", 201, "alice", True, {"page": value}
     )
     meta = CaseMetadata(
         generation=GenerationInfo(time=0.0, mode=GenerationMode.POSITIVE),
