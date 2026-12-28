@@ -16568,3 +16568,471 @@ def test_response_schema_with_non_string_ref(ctx, response_schema):
             },
         ]
     ]
+
+
+ORDER_EXAMPLE = {"id": "N_1", "title": "Books"}
+BARE_OBJECT = {"type": "object"}
+
+
+@pytest.mark.parametrize(
+    ("schema", "example", "pointer"),
+    [
+        (BARE_OBJECT, ORDER_EXAMPLE, "/id"),
+        ({}, ORDER_EXAMPLE, "/id"),
+        ({"type": "array", "items": BARE_OBJECT}, [ORDER_EXAMPLE], "/*/id"),
+        ({"type": "array"}, [{"title": "Books"}, ORDER_EXAMPLE], "/*/id"),
+        (component_ref("Order"), ORDER_EXAMPLE, "/id"),
+        (BARE_OBJECT, {"data": ORDER_EXAMPLE}, "/data/id"),
+        ({}, ["N_1", "N_2"], "/*"),
+        ({"type": "object", "additionalProperties": True}, ORDER_EXAMPLE, "/id"),
+        ({"type": "object", "properties": {}, "required": []}, ORDER_EXAMPLE, "/id"),
+        # Declared fields win over the example.
+        ({"type": "object", "properties": {"orderId": {"type": "string"}}}, ORDER_EXAMPLE, "/orderId"),
+        ({"type": "array", "items": {"type": "string"}}, [ORDER_EXAMPLE], "/*"),
+        # The example may leave fields out, and one of another type describes something else.
+        (BARE_OBJECT, {"title": "Books"}, "/orderId"),
+        (BARE_OBJECT, {"data": [{"beacon_id": "B_1"}]}, "/orderId"),
+        (BARE_OBJECT, {"data": "accepted"}, "/orderId"),
+        (BARE_OBJECT, [ORDER_EXAMPLE], "/orderId"),
+        (BARE_OBJECT, None, "/orderId"),
+        ({"type": "array", "items": BARE_OBJECT}, [], "/*/orderId"),
+        ({"type": "object", "required": ["orderId"]}, ORDER_EXAMPLE, "/orderId"),
+        ({"type": "object", "const": {"orderId": "N_1"}}, ORDER_EXAMPLE, "/orderId"),
+    ],
+    ids=[
+        "object",
+        "any",
+        "array",
+        "array-without-items",
+        "reference",
+        "envelope",
+        "identifiers",
+        "any-field-allowed",
+        "empty-keywords",
+        "declared-fields",
+        "declared-identifiers",
+        "no-identifier",
+        "identifier-of-something-else",
+        "scalar-in-envelope",
+        "another-type",
+        "null",
+        "empty-list",
+        "required-field",
+        "constant",
+    ],
+)
+@pytest.mark.parametrize("source", ["example", "examples", "schema"])
+def test_response_without_declared_fields_links_by_field_of_its_example(ctx, schema, example, pointer, source):
+    content = {"schema": schema}
+    components = {"schemas": {"Order": BARE_OBJECT}}
+    if source == "example":
+        content["example"] = example
+    elif source == "examples":
+        content["examples"] = {"first": {"value": example}}
+    elif "$ref" in schema:
+        components = {"schemas": {"Order": {**BARE_OBJECT, "example": example}}}
+    else:
+        content["schema"] = {**schema, "example": example}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": {"200": {"description": "OK", "content": {"application/json": content}}}}},
+            **operation("get", "/orders/{orderId}", "200", parameters=[path_param("orderId")]),
+        },
+        components=components,
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/get",
+            "200",
+            {
+                "operationRef": "#/paths/~1orders~1{orderId}/get",
+                "parameters": {"path.orderId": f"$response.body#{pointer}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+def test_example_without_resource_identifier_does_not_replace_declared_resource(ctx):
+    # Data about a map, listed under the key of that map, does not describe the map itself.
+    map_id = [path_param("map_id")]
+    beacons = {"schema": {"type": "array"}, "example": [{"beacon_id": "B_1", "device_id": "D_1"}]}
+    components = {"schemas": {"map": {"type": "object", "properties": {"id": {"type": "string"}}}}}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            **operation("get", "/maps", "200", {"type": "array", "items": component_ref("map")}),
+            "/beacons/map/{map_id}": {
+                "get": {
+                    "parameters": map_id,
+                    "responses": {"200": {"description": "OK", "content": {"application/json": beacons}}},
+                }
+            },
+            **operation("delete", "/maps/{map_id}/image", "204", parameters=map_id),
+        },
+        components=components,
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1maps/get",
+            "200",
+            {
+                "operationRef": target,
+                "parameters": {"path.map_id": "$response.body#/*/id"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+        for target in ("#/paths/~1beacons~1map~1{map_id}/get", "#/paths/~1maps~1{map_id}~1image/delete")
+    ]
+
+
+def example_response(example):
+    return {"200": {"description": "OK", "content": {"application/json": {"schema": BARE_OBJECT, "example": example}}}}
+
+
+def test_example_describes_its_own_response_only(ctx):
+    order = {"id": "N_1", "slug": "books", "shipping": {"warehouse_id": "W_1"}}
+    warehouse = {"type": "object", "properties": {"id": {"type": "string"}}}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {
+                "get": {"responses": example_response(order)},
+                "post": {"responses": example_response({"id": "N_1", "shipping": {}})},
+            },
+            # The example of `POST /orders` leaves `slug` out, and the schema does not rule it out.
+            **operation("get", "/orders/{slug}", "200", parameters=[path_param("slug")]),
+            # `warehouse_id` is in the example of `GET /orders` only.
+            **operation("get", "/warehouses/{warehouse_id}", "200", warehouse, parameters=[path_param("warehouse_id")]),
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            f"#/paths/~1orders/{method}",
+            "200",
+            {
+                "operationRef": f"#/paths/{target}/get",
+                "parameters": {f"path.{parameter}": f"$response.body#{pointer}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+        for method, target, parameter, pointer in [
+            ("get", "~1orders~1{slug}", "slug", "/slug"),
+            ("post", "~1orders~1{slug}", "slug", "/slug"),
+            ("get", "~1warehouses~1{warehouse_id}", "warehouse_id", "/shipping/warehouse_id"),
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "path"), [("get", "/attachments/{name}"), ("post", "/attachments")], ids=["item-key", "not-a-listing"]
+)
+def test_list_of_strings_in_example_does_not_identify_items(ctx, method, path):
+    actions = {"schema": {}, "example": ["compress", "data"]}
+    name = [path_param("name")]
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            path: {
+                method: {
+                    "parameters": name if "{" in path else [],
+                    "responses": {"200": {"description": "OK", "content": {"application/json": actions}}},
+                }
+            },
+            **operation("post", "/attachments/{name}/compress", "200", parameters=name),
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            f"#/paths/{path.replace('/', '~1')}/{method}",
+            "200",
+            {
+                "operationRef": "#/paths/~1attachments~1{name}~1compress/post",
+                "parameters": {"path.name": "$response.body#/name"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+def test_swagger_2_response_example_names_identifier(ctx):
+    responses = {"200": {"description": "OK", "schema": BARE_OBJECT, "examples": {"application/json": ORDER_EXAMPLE}}}
+    order_id = {"name": "orderId", "in": "path", "required": True, "type": "string"}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": responses}},
+            "/orders/{orderId}": {
+                "get": {"parameters": [order_id], "responses": {"200": {"description": "OK"}}},
+            },
+        },
+        version="2.0",
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/get",
+            "200",
+            {
+                "operationRef": "#/paths/~1orders~1{orderId}/get",
+                "parameters": {"path.orderId": "$response.body#/id"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("field_type", "expected"),
+    [("string", {"orderId": "$response.body#/id"}), ("integer", None)],
+    ids=["same-type", "another-type"],
+)
+def test_example_value_fills_body_field_of_its_type(ctx, field_type, expected):
+    invoice = {"type": "object", "properties": {"orderId": {"type": field_type}}, "required": ["orderId"]}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"post": {"responses": example_response(ORDER_EXAMPLE)}},
+            "/invoices": {
+                "post": {
+                    "requestBody": {"required": True, "content": {"application/json": {"schema": invoice}}},
+                    "responses": {"201": {"description": "Created"}},
+                }
+            },
+        },
+    )
+    assert [link["requestBody"] for _, _, link in inferred_links(graph)] == ([] if expected is None else [expected])
+
+
+def test_example_of_list_with_referenced_items_describes_referenced_resource(ctx):
+    content = {"schema": {"type": "array", "items": component_ref("Purchase")}, "example": [ORDER_EXAMPLE]}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": {"200": {"description": "OK", "content": {"application/json": content}}}}},
+            **operation("get", "/purchases/{purchaseId}", "200", parameters=[path_param("purchaseId")]),
+        },
+        components={"schemas": {"Purchase": BARE_OBJECT}},
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/get",
+            "200",
+            {
+                "operationRef": "#/paths/~1purchases~1{purchaseId}/get",
+                "parameters": {"path.purchaseId": "$response.body#/*/id"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+@pytest.mark.parametrize("parameter", ["slug", "identifier", "uuid", "order_uuid"])
+def test_example_identifier_fills_only_identifier_parameters(ctx, parameter):
+    # The example may leave the field out, and `id` can hold another value: `books:N_1` next to `N_1`.
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"post": {"responses": example_response(ORDER_EXAMPLE)}},
+            f"/orders/{{{parameter}}}": {
+                "get": {"parameters": [path_param(parameter)], "responses": example_response(ORDER_EXAMPLE)}
+            },
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/post",
+            "200",
+            {
+                "operationRef": f"#/paths/~1orders~1{{{parameter}}}/get",
+                "parameters": {f"path.{parameter}": f"$response.body#/{parameter}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+def test_example_of_another_media_type_does_not_describe_response(ctx):
+    content = {
+        "application/json": {"schema": BARE_OBJECT, "example": ORDER_EXAMPLE},
+        "application/hal+json": {"schema": BARE_OBJECT, "example": {"_embedded": {"orders": [ORDER_EXAMPLE]}}},
+    }
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": {"200": {"description": "OK", "content": content}}}},
+            **operation("get", "/orders/{orderId}", "200", parameters=[path_param("orderId")]),
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/get",
+            "200",
+            {
+                "operationRef": "#/paths/~1orders~1{orderId}/get",
+                "parameters": {"path.orderId": "$response.body#/id"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+def nested_example(depth):
+    value = {}
+    for _ in range(depth):
+        value = {"parent": [value]}
+    return {**ORDER_EXAMPLE, **value}
+
+
+@pytest.mark.parametrize(
+    ("version", "response", "pointer"),
+    [
+        ("2.0", {"schema": BARE_OBJECT, "examples": None}, "/orderId"),
+        ("2.0", {"schema": BARE_OBJECT, "examples": [ORDER_EXAMPLE]}, "/orderId"),
+        (
+            "2.0",
+            {
+                "schema": BARE_OBJECT,
+                "examples": {"application/xml": {"order": ORDER_EXAMPLE}, "application/json": ORDER_EXAMPLE},
+            },
+            "/id",
+        ),
+        ("2.0", {"schema": BARE_OBJECT, "examples": {"response": ORDER_EXAMPLE}}, "/id"),
+        (
+            "3.0.2",
+            {"content": {"application/json": {"schema": BARE_OBJECT, "example": nested_example(1000)}}},
+            "/id",
+        ),
+    ],
+    ids=["null", "list", "several-media-types", "not-a-media-type", "deeply-nested"],
+)
+def test_unusual_response_examples(ctx, version, response, pointer):
+    order_id = {"name": "orderId", "in": "path", "required": True}
+    order_id.update({"type": "string"} if version == "2.0" else {"schema": {"type": "string"}})
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": {"200": {"description": "OK", **response}}}},
+            "/orders/{orderId}": {"get": {"parameters": [order_id], "responses": {"200": {"description": "OK"}}}},
+        },
+        version=version,
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/get",
+            "200",
+            {
+                "operationRef": "#/paths/~1orders~1{orderId}/get",
+                "parameters": {"path.orderId": f"$response.body#{pointer}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+def test_example_field_with_lone_surrogate_is_sendable_in_links(ctx):
+    order = {"id": "N_1", "\ud800": {"warehouse_id": "W_1"}}
+    warehouse = {"type": "object", "properties": {"id": {"type": "string"}}}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": example_response(order)}},
+            **operation("get", "/warehouses/{warehouse_id}", "200", warehouse, parameters=[path_param("warehouse_id")]),
+        },
+    )
+    assert [link["parameters"] for _, _, link in inferred_links(graph)] == [
+        {"path.warehouse_id": "$response.body#/\ufffd/warehouse_id"}
+    ]
+
+
+def test_declared_schema_of_item_wins_over_example_of_its_collection(ctx):
+    order = {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"post": {"responses": example_response(ORDER_EXAMPLE)}},
+            **operation("get", "/orders/{slug}", "200", order, parameters=[path_param("slug")]),
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/post",
+            "200",
+            {
+                "operationRef": "#/paths/~1orders~1{slug}/get",
+                "parameters": {"path.slug": "$response.body#/id"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("parameter", "field"),
+    [("slug", "slug"), ("uuid", "uuid"), ("order_uuid", "uuid"), ("order_slug", "slug"), ("slug", "Slug")],
+)
+def test_list_example_names_field_that_item_schema_leaves_out(ctx, parameter, field):
+    order = {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}}
+    content = {"schema": {"type": "array"}, "example": [{**ORDER_EXAMPLE, field: "books"}]}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": {"200": {"description": "OK", "content": {"application/json": content}}}}},
+            **operation("get", f"/orders/{{{parameter}}}", "200", order, parameters=[path_param(parameter)]),
+        },
+    )
+    assert inferred_links(graph) == [
+        [
+            "#/paths/~1orders/get",
+            "200",
+            {
+                "operationRef": f"#/paths/~1orders~1{{{parameter}}}/get",
+                "parameters": {f"path.{parameter}": f"$response.body#/*/{field}"},
+                "x-schemathesis": {"is_inferred": True},
+            },
+        ]
+    ]
+
+
+def test_example_identifier_does_not_fill_namesake_from_another_collection(ctx):
+    # Both collections hold a `Group`, but the identifier of one means nothing to the other.
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/upgrades/groups": {"post": {"responses": example_response({"groupId": "G_1"})}},
+            "/policies/groups": {"post": {"responses": example_response({"id": "G_2"})}},
+            **operation("delete", "/upgrades/groups/{groupId}", "204", parameters=[path_param("groupId")]),
+        },
+    )
+    assert [(producer, link["parameters"]) for producer, _, link in inferred_links(graph)] == [
+        ("#/paths/~1upgrades~1groups/post", {"path.groupId": "$response.body#/groupId"}),
+        ("#/paths/~1policies~1groups/post", {"path.groupId": "$response.body#/groupId"}),
+    ]
+
+
+def test_string_parameter_takes_string_identifier_of_example(ctx):
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"post": {"responses": example_response({"id": 1, "uuid": "d7fa4948"})}},
+            **operation("get", "/orders/{order_id}", "200", parameters=[path_param("order_id")]),
+        },
+    )
+    assert [link["parameters"] for _, _, link in inferred_links(graph)] == [{"path.order_id": "$response.body#/uuid"}]
+
+
+@pytest.mark.parametrize(
+    ("key", "expected"), [("TENANT_1", []), (1, [{"path.order_id": "$response.body#/*/pk"}])], ids=["string", "integer"]
+)
+def test_only_integer_pk_in_example_identifies_item(ctx, key, expected):
+    # A string `pk` partitions a table next to a sort key.
+    order = {"type": "object", "properties": {"id": {"type": "string"}, "title": {"type": "string"}}}
+    content = {"schema": {"type": "array"}, "example": [{"pk": key, "sk": "books"}]}
+    _, graph = analyze_dependencies(
+        ctx,
+        {
+            "/orders": {"get": {"responses": {"200": {"description": "OK", "content": {"application/json": content}}}}},
+            **operation("get", "/orders/{order_id}", "200", order, parameters=[path_param("order_id")]),
+        },
+    )
+    assert [link["parameters"] for _, _, link in inferred_links(graph)] == expected

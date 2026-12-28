@@ -254,6 +254,19 @@ class OpenApiResponse:
             # Lone surrogates have no UTF-8 form, so data reused from such an example can not be sent.
             yield name, repair_lone_surrogates(value)
 
+    def iter_raw_schema_examples(self) -> Iterator[object]:
+        """Examples of the media type that `get_raw_schema` describes, as written."""
+        definition = self.definition
+        media_type = self.get_raw_schema_media_type()
+        if media_type is not None:
+            definition = {"content": {media_type: definition["content"][media_type]}}
+        examples = list(self.adapter.iter_response_examples(definition, self.status_code))
+        if media_type is None:
+            # Open API 2.0 lists an example per media type under one schema
+            examples = [item for item in examples if media_types.is_json_lenient(item[0])][:1] or examples[:1]
+        for _, value in examples:
+            yield value
+
     def iter_links(self) -> Iterator[tuple[str, object]]:
         # Links inferred after this response was built are added to the source only
         links = self.source.get(self.adapter.links_keyword)
@@ -747,8 +760,8 @@ def extract_header_schema_v3(
 
 
 def iter_response_examples_v2(response: Mapping[str, Any], status_code: str) -> Iterator[tuple[str, object]]:
-    examples = response.get("examples", {})
-    return iter(examples.items())
+    examples = response.get("examples")
+    return iter(examples.items() if isinstance(examples, dict) else ())
 
 
 def iter_response_examples_v3(response: Mapping[str, Any], status_code: str) -> Iterator[tuple[str, object]]:

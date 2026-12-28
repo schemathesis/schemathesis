@@ -21,7 +21,7 @@ from schemathesis.core.transforms import decode_pointer_segment, encode_pointer_
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
 from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver, try_resolve_with_resolver
-from schemathesis.specs.openapi.converter import WRITE_ONLY_KEYWORDS, has_annotation
+from schemathesis.specs.openapi.converter import WRITE_ONLY_KEYWORDS, has_annotation, repair_lone_surrogates
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import (
     Cardinality,
@@ -42,6 +42,8 @@ from schemathesis.specs.openapi.stateful.dependencies.naming import resource_nam
 from schemathesis.specs.openapi.stateful.dependencies.schemas import (
     ROOT_POINTER,
     flatten_schema,
+    merge_value_schemas,
+    schema_from_value,
     try_unwrap_composition,
     unwrap_schema,
 )
@@ -139,6 +141,13 @@ def iter_outputs_from_response(
             yield boolean_output
         return None
     elif not isinstance(schema, dict):
+        return None
+
+    example_output = _output_from_examples(
+        schema=schema, method=method, path=path, response=response, state=state, resolver=current_resolver
+    )
+    if example_output is not None:
+        yield example_output
         return None
 
     # A bare POST/PUT response identifies what it created: a slug string is `Recipe.slug`, an integer `User.id`
@@ -318,6 +327,107 @@ def iter_outputs_from_response(
                 )
                 if inner_output is not None:
                     yield inner_output
+
+
+def _output_from_examples(
+    *,
+    schema: JsonSchemaObject,
+    method: str,
+    path: str,
+    response: OpenApiResponse,
+    state: InferenceState,
+    resolver: Resolver,
+) -> OutputSlot | None:
+    """The resource that examples show when the response schema declares no fields; `None` if they do not identify it."""
+    shape = _schema_from_examples(schema, resolver, response)
+    if shape is None:
+        return None
+    # `GET /orders` returning `["N_1", "N_2"]` lists Order identifiers
+    item_type = shape.get("items", {}).get("type")
+    if method == "get" and item_type in ("string", "integer") and naming.trailing_path_parameter(path) is None:
+        return _output_from_primitive(
+            path=path,
+            resources=state.resources,
+            value_types=frozenset((item_type,)),
+            status_code=response.status_code,
+            cardinality=Cardinality.MANY,
+        )
+    pointer = ""
+    properties = shape.get("properties", {})
+    wrapper_field = _envelope_wrapper_field(properties)
+    if wrapper_field is not None:
+        pointer = f"/{wrapper_field}"
+        shape = properties[wrapper_field]
+    items = schema.get("items")
+    parent_ref = schema.get("$ref") or (items.get("$ref") if isinstance(items, dict) else None)
+    unwrapped = unwrap_schema(schema=shape, path=path, parent_ref=parent_ref, resolver=resolver)
+    example_fields = unwrapped.schema.get("items", unwrapped.schema).get("properties", {})
+    name = resource_name_from_ref(parent_ref) if parent_ref is not None else resource_name_from_path(path)
+    # Without an identifier, the example may describe something else, like settings or statistics.
+    types = {field: set(get_types(cast(dict, subschema))) for field, subschema in example_fields.items()}
+    if name is None or naming.find_matching_field(parameter="id", resource=name, fields=[*types], types=types) is None:
+        return None
+    output = _extract_output(
+        schema=unwrapped.schema,
+        path=path,
+        status_code=response.status_code,
+        pointer=(pointer + unwrapped.pointer).rstrip("/") or ROOT_POINTER,
+        state=state,
+        resolver=unwrapped.resolver,
+        parent_ref=parent_ref,
+        fields_source=DefinitionSource.RESPONSE_EXAMPLE,
+    )
+    assert output is not None
+    # An example may leave fields out, so the response still declares none.
+    output.response_fields = None
+    output.example_foreign_keys = [
+        *extract_fk_fields({field: (resolver, subschema) for field, subschema in example_fields.items()}),
+        *extract_nested_fk_fields({"properties": example_fields}, resolver),
+    ]
+    return output
+
+
+# Keywords that describe the fields or items of a value
+_SHAPE_KEYWORDS = (
+    "const",
+    "if",
+    "prefixItems",
+    "required",
+    "properties",
+    "patternProperties",
+    "additionalProperties",
+    "items",
+    "allOf",
+    "anyOf",
+    "oneOf",
+    "enum",
+)
+
+
+def _schema_from_examples(
+    schema: JsonSchemaObject, resolver: Resolver, response: OpenApiResponse
+) -> JsonSchemaObject | None:
+    """Schema of the response's examples when its own one declares no fields; `None` if it does or no example fits."""
+    resolver, resolved = maybe_resolve_with_resolver(schema, resolver)
+    types = get_types(cast(dict, resolved))
+    described = resolved
+    if resolved.get("type") == "array" and isinstance(resolved.get("items"), dict):
+        _, described = maybe_resolve_with_resolver(resolved["items"], resolver)
+        if not _may_be_object(described):
+            return None
+    # `additionalProperties: true` allows any field without naming one.
+    if any(described.get(keyword) not in (None, True, {}, []) for keyword in _SHAPE_KEYWORDS):
+        return None
+    examples = list(response.iter_raw_schema_examples())
+    if "example" in resolved:
+        examples.append(resolved["example"])
+    shapes = [
+        schema_from_value(example)
+        for example in examples
+        if (isinstance(example, dict) and "object" in types) or (isinstance(example, list) and "array" in types)
+    ]
+    # Lone surrogates have no UTF-8 form, so a link can not name a field with them.
+    return cast(JsonSchemaObject, repair_lone_surrogates(merge_value_schemas(shapes))) if shapes else None
 
 
 ENVELOPE_WRAPPER_FIELDS = frozenset({"data", "result", "response", "payload", "content"})
@@ -529,6 +639,7 @@ def _extract_output(
     state: InferenceState,
     resolver: Resolver,
     parent_ref: str | None,
+    fields_source: DefinitionSource = DefinitionSource.SCHEMA_WITH_PROPERTIES,
 ) -> OutputSlot | None:
     """The resource the schema, or the items of an array schema, declare at `pointer`; None if they name none."""
     named_after_path = _named_after_path(schema, parent_ref)
@@ -542,7 +653,12 @@ def _extract_output(
         resolver, schema = maybe_resolve_with_resolver(items, resolver)
 
     resource = _extract_resource_from_schema(
-        schema=schema, path=path, state=state, resolver=resolver, parent_ref=parent_ref
+        schema=schema,
+        path=path,
+        state=state,
+        resolver=resolver,
+        parent_ref=parent_ref,
+        fields_source=fields_source,
     )
     if resource is None:
         return None
@@ -558,7 +674,13 @@ def _extract_output(
 
 
 def _extract_resource_from_schema(
-    *, schema: Mapping[str, Any], path: str, state: InferenceState, resolver: Resolver, parent_ref: str | None
+    *,
+    schema: Mapping[str, Any],
+    path: str,
+    state: InferenceState,
+    resolver: Resolver,
+    parent_ref: str | None,
+    fields_source: DefinitionSource,
 ) -> ResourceDefinition | None:
     """Register or upgrade the resource the schema names; None for a non-object schema."""
     resource_name: str | None = None
@@ -593,7 +715,7 @@ def _extract_resource_from_schema(
                 types[property_name] = set(get_types(cast(dict, resolved_subschema)))
             own = resolved.get("properties")
             inherited_fields = frozenset(properties) - frozenset(own if isinstance(own, dict) else ())
-            source = DefinitionSource.SCHEMA_WITH_PROPERTIES
+            source = fields_source
             fk_fields = extract_fk_fields(properties)
             # Includes nested FKs under inherited properties
             nested_fk_fields = [
