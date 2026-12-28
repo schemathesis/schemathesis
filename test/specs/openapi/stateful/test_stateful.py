@@ -448,7 +448,7 @@ def test_body_field_link_parameters_keep_generated_body(ctx, response_factory, l
     ] == []
 
 
-def _bodies_from_link(ctx, response_factory, request_body, link_values, config=None):
+def _bodies_from_link(ctx, response_factory, request_body, link_values, config=None, **kwargs):
     schema = ctx.openapi.load_schema(
         {
             "/users": {
@@ -464,6 +464,7 @@ def _bodies_from_link(ctx, response_factory, request_body, link_values, config=N
             "/invites": {"post": {"operationId": "inviteUsers", "requestBody": request_body}},
         },
         config=config,
+        **kwargs,
     )
     source, target = schema["/users"]["GET"], schema["/invites"]["POST"]
     response = Response.from_requests(response_factory.requests(content=b'{"users": [{"id": "1"}]}'), True)
@@ -525,6 +526,36 @@ def test_link_sends_only_items_of_response_array(ctx, response_factory, link_val
     )
     bodies = _bodies_from_link(ctx, response_factory, request_body, link_values)
     assert [body for body in bodies if body != {"users": expected}] == []
+
+
+_READ_ONLY_ID = {"type": "object", "properties": {"id": {"type": "string", "readOnly": True}}, "required": ["id"]}
+_WRITABLE_ID = {"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}
+
+
+@pytest.mark.parametrize(
+    ("user", "is_inferred", "is_sent"),
+    [
+        (_READ_ONLY_ID, True, False),
+        ({"$ref": "#/components/schemas/User"}, True, False),
+        ({"allOf": [_READ_ONLY_ID, {"type": "object"}]}, True, False),
+        ({"oneOf": [_READ_ONLY_ID, {"type": "integer"}]}, True, False),
+        ({"anyOf": [_READ_ONLY_ID, _WRITABLE_ID]}, True, True),
+        # A written link sends what its author chose.
+        (_READ_ONLY_ID, False, True),
+    ],
+    ids=["inline", "reference", "all-of", "one-of", "writable-in-another-branch", "written-link"],
+)
+def test_inferred_link_leaves_out_read_only_fields_of_copied_objects(ctx, response_factory, user, is_inferred, is_sent):
+    users = {"type": "array", "items": user, "minItems": 1, "maxItems": 1}
+    request_body = ctx.openapi.request_body({"type": "object", "properties": {"users": users}, "required": ["users"]})
+    bodies = _bodies_from_link(
+        ctx,
+        response_factory,
+        request_body,
+        {"requestBody": {"users": "$response.body#/users"}, "x-schemathesis": {"is_inferred": is_inferred}},
+        components={"schemas": {"User": _READ_ONLY_ID}},
+    )
+    assert {"id" in user for body in bodies for user in body["users"]} == {is_sent}
 
 
 _MEMBER = {

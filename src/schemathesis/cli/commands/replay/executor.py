@@ -598,7 +598,7 @@ def _apply_identity(case: Case, identities: EscalatingAuthProvider, name: str) -
 def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_body: str) -> list[LinkedValue]:
     from schemathesis.specs.openapi.expressions import body_pointers
     from schemathesis.specs.openapi.stateful import merge_link_body
-    from schemathesis.specs.openapi.stateful.link_values import linked_path_value
+    from schemathesis.specs.openapi.stateful.link_values import linked_path_value, without_read_only_fields
 
     schema = case.operation.schema
     linked: list[LinkedValue] = []
@@ -632,6 +632,8 @@ def _apply_link(case: Case, link: CrashLink, parent_output: StepOutput, parent_b
     if link.request_body is not None:
         # Re-extract the body from the parent response, merging into the recorded one.
         body = schema.resolve_link_value(ParameterLocation.BODY, link.request_body, parent_output, case.body)
+        if body is not UNRESOLVABLE:
+            body = without_read_only_fields(case, body, case.body)
         if isinstance(body, dict) and isinstance(case.body, dict) and isinstance(link.request_body, dict):
             recorded_body = case.body
             linked.extend(

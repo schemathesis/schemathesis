@@ -888,6 +888,18 @@ def test_replay_keeps_recorded_header_when_it_cannot_hold_the_new_link_value(
             {"ids": ["old-1", "old-2"]},
             {"ids": ["new"]},
         ),
+        (
+            {"meta": {"size": 2, "state": "new"}},
+            {"meta": "$response.body#/meta"},
+            {"meta": {"size": 1}},
+            {"meta": {"size": 2}},
+        ),
+        (
+            {"meta": {"size": 2, "state": "new"}},
+            {"meta": "$response.body#/meta"},
+            {"meta": {"size": 1, "state": "old"}},
+            {"meta": {"size": 2, "state": "new"}},
+        ),
     ],
     ids=[
         "re-extract-field",
@@ -896,18 +908,24 @@ def test_replay_keeps_recorded_header_when_it_cannot_hold_the_new_link_value(
         "nested-keeps-recorded-siblings",
         "top-level-array",
         "fewer-items-in-new-response",
+        "read-only-field-not-recorded",
+        "read-only-field-recorded",
     ],
 )
 def test_replay_request_body_link(
     cli, app_runner, ctx, tmp_path, crash_factory, snapshot_cli, source_body, request_body, case_body, expected
 ):
     received = []
+    meta = {
+        "type": "object",
+        "properties": {"size": {"type": "integer"}, "state": {"type": "string", "readOnly": True}},
+    }
     app = ctx.openapi.make_flask_app(
         {
             "/source": {"get": {}},
             "/target": {
                 "post": {
-                    "requestBody": ctx.openapi.request_body({"type": "object"}),
+                    "requestBody": ctx.openapi.request_body({"type": "object", "properties": {"meta": meta}}),
                     "responses": {"500": {"description": "Error"}},
                 }
             },
