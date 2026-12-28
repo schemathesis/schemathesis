@@ -23,7 +23,6 @@ from schemathesis.transport.prepare import (
     BODY_KWARGS,
     body_with_credentials,
     drops_auth,
-    get_session_params,
     is_authorization_negated,
     is_form_data,
     is_sent_as,
@@ -39,9 +38,7 @@ from schemathesis.transport.request_values import RequestValues, choose_request_
 from schemathesis.transport.requests import (
     REQUESTS_TRANSPORT,
     encode_non_object_multipart,
-    merge_params_override,
     prepare_multipart_parts,
-    prepare_query,
 )
 from schemathesis.transport.serialization import Binary, serialize_binary
 
@@ -90,15 +87,6 @@ def _authenticate(
     return prepared
 
 
-def _merge_session_params(
-    params: Mapping[str, Any] | str | None, session_params: Mapping[str, Any]
-) -> Mapping[str, Any] | str:
-    """`params` of a request over the ones of its session, as network transports send them."""
-    if isinstance(params, str):
-        return params
-    return {name: value for name, value in {**session_params, **(params or {})}.items() if value is not None}
-
-
 def _prepend_query(url_query: str, params: Any) -> str:
     """Query string that network transports send for a URL with `url_query` and separate `params`."""
     import requests
@@ -136,12 +124,11 @@ def _encode_multipart_fields(data: Any) -> tuple[bytes, str]:
 class WSGITransport(BaseTransport["werkzeug.Client"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
-        return self.serialize_with_values(case, choose_request_values(case, headers=kwargs.get("headers")), kwargs)
+        values = choose_request_values(case, headers=kwargs.get("headers"), params=kwargs.get("params"))
+        return self.serialize_with_values(case, values, kwargs)
 
     def serialize_with_values(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Prepare the case for sending with the already chosen `values`."""
-        params_override = kwargs.get("params")
-        session_params = kwargs.get("session_params")
         base_url = kwargs.get("base_url")
 
         final_headers = values.headers.copy()
@@ -173,7 +160,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             "path": path.partition("?")[0],
             # Convert to regular dict for Werkzeug compatibility
             "headers": _without_none(final_headers),
-            "query_string": prepare_query(case),
+            "query_string": values.query,
             **extra,
         }
 
@@ -181,11 +168,6 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             # Werkzeug reads a path in its `base_url` as the mount point, so it only gets the origin.
             data["path"] = url.path
             data["base_url"] = urlunsplit((url.scheme, url.netloc, "", "", ""))
-
-        if params_override is not None:
-            merge_params_override(data, "query_string", params_override)
-        if session_params:
-            data["query_string"] = _merge_session_params(data["query_string"], session_params)
 
         if url.query:
             data["query_string"] = _prepend_query(url.query, data["query_string"])
@@ -215,16 +197,19 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         # Werkzeug clients have no headers of their own.
         network_session = session if isinstance(session, requests.Session) else None
         passed_cookies = kwargs.pop("cookies", None) or {}
-        values = choose_request_values(
-            case, session=network_session, headers=kwargs.pop("headers", None), cookies=passed_cookies
-        )
         params = kwargs.pop("params", None)
+        values = choose_request_values(
+            case,
+            session=network_session,
+            headers=kwargs.pop("headers", None),
+            params=params,
+            cookies=passed_cookies,
+        )
         timeout = kwargs.pop("timeout", None)
         # Socket-level settings have no in-process equivalent.
         for name in ("max_redirects", "verify", "cert", "proxies"):
             kwargs.pop(name, None)
         auth = None
-        session_params: dict[str, Any] = {}
         session_cookies: dict[str, Any] = {}
         if isinstance(session, requests.Session):
             # A network session still configures the call, but the application is reached in-process.
@@ -232,8 +217,6 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
             session_cookies = {name: value for name, value in session.cookies.get_dict().items() if name not in hidden}
             passed_cookies = {**session_cookies, **passed_cookies}
             auth = None if drops_auth(kwargs) or is_authorization_negated(case) else session.auth
-            if isinstance(session.params, Mapping):
-                session_params = get_session_params(case, session.params)
             session = None
         application = kwargs.pop("app")
         base_url = normalize_base_url(kwargs.pop("base_url", None), host=wsgi.HOST)
@@ -258,9 +241,7 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
                 values.headers["Content-Type"] = content_type
 
         body = {key: kwargs[key] for key in BODY_KWARGS if key in kwargs}
-        data = self.serialize_with_values(
-            case, values, {"params": params, "base_url": base_url, "session_params": session_params, **body}
-        )
+        data = self.serialize_with_values(case, values, {"base_url": base_url, **body})
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
         removed_headers = values.left_out_headers
@@ -322,14 +303,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         requests_kwargs = REQUESTS_TRANSPORT.serialize_with_values(
             case,
             replace(values, cookies=cookies),
-            {
-                "base_url": base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST),
-                "params": params,
-                **body,
-            },
+            {"base_url": base_url or normalize_base_url(case.operation.base_url, host=wsgi.HOST), **body},
         )
-        if session_params:
-            requests_kwargs["params"] = _merge_session_params(requests_kwargs["params"], session_params)
         # The reported request is the one sent, with the caller's body rather than the generated one.
         requests_kwargs.update(body)
         requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Generator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Generic, TypeVar, assert_never
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, assert_never, cast
 from urllib.parse import urlsplit
 
 import jsonschema_rs
@@ -57,6 +57,7 @@ from schemathesis.transport.prepare import (
     QueryParameters,
     base_url_from_request_url,
     drops_auth,
+    merge_params,
     normalize_params,
     params_by_name,
     prepare_path,
@@ -564,12 +565,9 @@ class Case(Generic[OperationT]):
             self.cookies.update(added)
             cookies = {**(cookies or {}), **added}
         if added := normalize_params(kwargs.pop("params", None)):
-            from schemathesis.transport.requests import merge_params_override
-
             added = params_by_name(added)
-            query: dict[str, Any] = {"query": normalize_params(self.query)}
-            merge_params_override(query, "query", added)
-            self.query = query["query"]
+            # A hook can leave a query string in place of the generated parameters.
+            self.query = cast("dict[str, Any]", merge_params(normalize_params(self.query), added))
             if isinstance(params, Mapping):
                 params = {name: value for name, value in params.items() if name not in added}
         return headers, params, cookies

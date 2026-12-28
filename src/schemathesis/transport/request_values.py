@@ -12,8 +12,11 @@ from schemathesis.transport.prepare import (
     get_removed_cookies,
     get_removed_headers,
     get_session_headers,
+    get_session_params,
+    merge_params,
     prepare_cookies,
     prepare_headers,
+    prepare_query,
     serialize_cookies,
 )
 
@@ -41,6 +44,8 @@ class RequestValues:
     generated_logins: list[str]
     # Whether the cookies of a `Cookie` header are in `cookies`, so the header itself is not sent.
     is_cookie_header_split: bool
+    # A query string if some values have to be sent exactly as they are written.
+    query: Mapping[str, Any] | str | None
 
     @property
     def hidden_cookies(self) -> set[str]:
@@ -53,6 +58,7 @@ def choose_request_values(
     *,
     session: requests.Session | None = None,
     headers: Mapping[str, object] | None = None,
+    params: Mapping[str, Any] | str | None = None,
     cookies: Mapping[str, Any] | None = None,
 ) -> RequestValues:
     """Values to send `case` with, given the `session` it goes through and what the caller passes."""
@@ -79,4 +85,21 @@ def choose_request_values(
         left_out_cookies=get_removed_cookies(case),
         generated_logins=generated_logins,
         is_cookie_header_split=header_cookies is not None,
+        query=_choose_query(case, session, params),
     )
+
+
+def _choose_query(
+    case: Case, session: requests.Session | None, passed: Mapping[str, Any] | str | None
+) -> Mapping[str, Any] | str | None:
+    query = prepare_query(case)
+    if passed or isinstance(passed, str):
+        query = merge_params(query, passed)
+    if session is None or not isinstance(session.params, Mapping):
+        return query
+    if not query:
+        query = {}
+    # As in `requests`, a query string or pairs set by a hook replace the parameters of the session.
+    if not isinstance(query, Mapping):
+        return query
+    return {**get_session_params(case, session.params), **query}

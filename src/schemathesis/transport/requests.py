@@ -24,9 +24,8 @@ from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
 from schemathesis.core.jsonschema import get_types, resolve_ref_in_bundle_of
 from schemathesis.core.jsonschema.types import JsonSchemaObject, declared_types
 from schemathesis.core.output.sanitization import sanitize_url
-from schemathesis.core.parameters import RAW_QUERY_STRING_KEY, ParameterLocation, RawQueryString, split_delimited_query
 from schemathesis.core.rate_limit import ratelimit
-from schemathesis.core.transforms import merge_at, query_value_as_sent, to_wire_text
+from schemathesis.core.transforms import to_wire_text
 from schemathesis.core.transport import (
     SERVER_GONE_ATTRIBUTE,
     STREAM_CUT_SHORT_ATTRIBUTE,
@@ -39,13 +38,10 @@ from schemathesis.transport import BaseTransport, SerializationContext, retry_on
 from schemathesis.transport.prepare import (
     body_with_credentials,
     drops_auth,
-    get_session_params,
     is_authorization_negated,
     is_sent_as,
     prepare_url,
-    scalars_as_json_text,
     serialize_body,
-    serialize_containers,
 )
 from schemathesis.transport.request_values import RequestValues, choose_request_values
 from schemathesis.transport.serialization import (
@@ -153,40 +149,6 @@ class ManagedCookiesSession(SameHostRedirectsSession):
 _NO_HOST = "invalid"
 
 
-def _normalize_query_component(params: Mapping[str, Any] | str | None) -> str:
-    if isinstance(params, str):
-        return params.lstrip("?")
-    return urlencode(params or {}, doseq=True)
-
-
-def _merge_query_components(left: Any, right: Any) -> str:
-    left_chunk = _normalize_query_component(left)
-    right_chunk = _normalize_query_component(right)
-    if not left_chunk:
-        return right_chunk
-    if not right_chunk:
-        return left_chunk
-    return f"{left_chunk}&{right_chunk}"
-
-
-def prepare_query(case: Case) -> dict[str, Any] | str | None:
-    """Build the query for the wire: raw and delimited parts become a pre-encoded string."""
-    params: dict[str, Any] | str | None = case.query
-    raw_query = None
-    if isinstance(params, Mapping):
-        params = scalars_as_json_text(serialize_containers(case, dict(params), ParameterLocation.QUERY))
-        params = {key: query_value_as_sent(value) for key, value in params.items()}
-        marker_value = params.get(RAW_QUERY_STRING_KEY)
-        if isinstance(marker_value, RawQueryString):
-            raw_query = str(params.pop(RAW_QUERY_STRING_KEY))
-        delimited_raw, params = split_delimited_query(params)
-        if delimited_raw:
-            raw_query = delimited_raw if raw_query is None else _merge_query_components(raw_query, delimited_raw)
-    if raw_query is not None:
-        return _merge_query_components(raw_query, params)
-    return params
-
-
 def _refuses_login_of_host(
     case: Case, data: dict[str, Any], kwargs: dict[str, Any], values: RequestValues, session: requests.Session | None
 ) -> bool:
@@ -203,24 +165,17 @@ def _refuses_login_of_host(
     return has_header(values.added_headers or {}, "Authorization") or has_header(configured, "Authorization")
 
 
-def merge_params_override(data: dict[str, Any], key: str, params_override: Any) -> None:
-    """Merge explicitly passed query parameters into the serialized query stored under `key`."""
-    if isinstance(data.get(key), str) or isinstance(params_override, str):
-        data[key] = _merge_query_components(data.get(key), params_override)
-    else:
-        merge_at(data, key, params_override)
-
-
 class RequestsTransport(BaseTransport["requests.Session"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
-        values = choose_request_values(case, headers=kwargs.get("headers"), cookies=kwargs.get("cookies"))
+        values = choose_request_values(
+            case, headers=kwargs.get("headers"), params=kwargs.get("params"), cookies=kwargs.get("cookies")
+        )
         return self.serialize_with_values(case, values, kwargs)
 
     def serialize_with_values(self, case: Case, values: RequestValues, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Prepare the case for sending with the already chosen `values`."""
         base_url = kwargs.get("base_url")
-        params_override = kwargs.get("params")
 
         final_headers = values.headers
 
@@ -256,8 +211,6 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             for key, value in additional_headers.items():
                 final_headers.setdefault(key, value)
 
-        params = prepare_query(case)
-
         if values.is_cookie_header_split:
             # Next to this header, the client sends no other cookies
             del final_headers["Cookie"]
@@ -267,12 +220,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             "url": url,
             "cookies": values.cookies,
             "headers": final_headers,
-            "params": params,
+            "params": values.query,
             **extra,
         }
-
-        if params_override is not None:
-            merge_params_override(data, "params", params_override)
 
         for name in values.left_out_headers:
             data["headers"].pop(name, None)
@@ -314,7 +264,11 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             max_redirects = config.max_redirects_for(operation=case.operation)
 
         values = choose_request_values(
-            case, session=session, headers=kwargs.get("headers"), cookies=kwargs.get("cookies")
+            case,
+            session=session,
+            headers=kwargs.get("headers"),
+            params=kwargs.get("params"),
+            cookies=kwargs.get("cookies"),
         )
         data = self._build_request_data(case, values, kwargs, session)
         # Unless redirects are configured, a documented redirect is the response under test, not its target.
@@ -342,7 +296,7 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             session.max_redirects = max_redirects
         session.headers = {}
         if isinstance(session.params, Mapping):
-            session.params = get_session_params(case, session.params)
+            session.params = {}
         hidden = values.hidden_cookies
         session_cookies = {cookie.name: cookie.value for cookie in session.cookies if cookie.name not in hidden}
         hidden_cookies = [(cookie, cookie.domain) for cookie in session.cookies if cookie.name in hidden]
