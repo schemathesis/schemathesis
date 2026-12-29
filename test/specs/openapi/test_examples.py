@@ -3800,10 +3800,26 @@ def test_property_examples_under_composition(ctx, body_schema, expected):
             },
             [{"media_type": "application/json", "value": {"x": 1}}],
         ),
+        (
+            {"type": "object", "required": True, "properties": {"x": {"example": 1}}},
+            [{"media_type": "application/json", "value": {"x": 1}}],
+        ),
+        (
+            {
+                "properties": {"x": {"example": 1}},
+                "oneOf": [{"required": True, "properties": {"y": {"example": 2}}}],
+            },
+            [{"media_type": "application/json", "value": {"x": 1, "y": 2}}],
+        ),
     ],
-    ids=["examples-as-object", "required-as-boolean"],
+    ids=[
+        "examples-as-object-in-all-of",
+        "required-as-boolean-in-all-of",
+        "required-as-boolean",
+        "required-as-boolean-in-one-of",
+    ],
 )
-def test_all_of_with_wrongly_typed_keywords(ctx, body_schema, expected):
+def test_wrongly_typed_schema_keywords(ctx, body_schema, expected):
     # Real-world schemas have `examples` / `required` with the wrong type, which must not abort the operation.
     assert _extract_json_body_examples(ctx, body_schema) == expected
 
