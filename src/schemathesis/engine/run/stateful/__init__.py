@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import queue
 import threading
-from contextlib import closing
 from typing import TYPE_CHECKING
 
 from schemathesis.core.errors import UnexpectedExit
@@ -11,10 +10,9 @@ from schemathesis.engine.run import (
     Phase,
     PhaseName,
     PhaseProgress,
-    deferred_interrupt,
     drain_events,
-    relay_events,
     report_outage,
+    running_workers,
 )
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.stateful import STATEFUL_TESTS_LABEL
@@ -67,29 +65,16 @@ def execute(engine: EngineContext, phase: Phase) -> events.EventGenerator:
     )
     progress = PhaseProgress()
 
-    try:
-        engine.control.raise_dropped_interrupt()
-        # Ctrl-C while the worker starts must stop it as well as one during the relay
-        with (
-            deferred_interrupt(),
-            closing(relay_events(event_queue, [thread], timeout=EVENT_QUEUE_TIMEOUT)) as worker_events,
-        ):
-            thread.start()
+    with running_workers(engine.control, [thread], event_queue, timeout=EVENT_QUEUE_TIMEOUT) as worker_events:
+        try:
             for event in worker_events:
                 progress.is_executed = True
                 _record_event(engine, event, progress)
                 yield event
-    except KeyboardInterrupt:
-        # Tell the engine thread to stop before `finally` joins it
-        engine.stop()
-        progress.status = Status.INTERRUPTED
-        yield events.Interrupted(phase=PhaseName.STATEFUL_TESTING)
-    except BaseException:
-        engine.stop()
-        raise
-    finally:
-        if thread.is_alive() and thread is not threading.current_thread():
-            thread.join()
+        except KeyboardInterrupt:
+            engine.stop()
+            progress.status = Status.INTERRUPTED
+            yield events.Interrupted(phase=PhaseName.STATEFUL_TESTING)
 
     for event in drain_events(event_queue):
         # The phase already reported the interrupt

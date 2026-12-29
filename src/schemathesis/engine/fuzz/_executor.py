@@ -7,7 +7,6 @@ import time
 import unittest
 import uuid
 import warnings
-from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from warnings import catch_warnings
@@ -29,7 +28,7 @@ from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import is_inconsistent_replay, replayable_case_id
 from schemathesis.engine.outage import ServerStatus, build_crash_sample
 from schemathesis.engine.recorder import ScenarioRecorder
-from schemathesis.engine.run import PhaseName, deferred_interrupt, drain_events, relay_events
+from schemathesis.engine.run import PhaseName, drain_events, running_workers
 from schemathesis.generation import derive_worker_seed, overrides
 from schemathesis.generation.hypothesis import examples
 from schemathesis.generation.hypothesis.reporting import FILTER_CASE_EXHAUSTED_MESSAGE, build_unsatisfiable_error
@@ -228,16 +227,6 @@ def run_forever(ctx: EngineContext) -> EventGenerator:
         yield from _run_forever(ctx, operations=operations, event_queue=event_queue)
 
 
-def _relay_events(
-    ctx: EngineContext, *, event_queue: queue.Queue[events.EngineEvent], threads: list[threading.Thread]
-) -> EventGenerator:
-    """Yield worker events, counting failed scenarios, until every worker has exited."""
-    with closing(relay_events(event_queue, threads, timeout=EVENT_QUEUE_TIMEOUT)) as worker_events:
-        for event in worker_events:
-            _count_failure(ctx, event)
-            yield event
-
-
 def _count_failure(ctx: EngineContext, event: events.EngineEvent) -> None:
     if isinstance(event, events.FuzzScenarioFinished) and event.status in (Status.FAILURE, Status.ERROR):
         ctx.control.count_failure(event.id)
@@ -283,26 +272,14 @@ def _run_forever(
         for worker_id in range(ctx.config.workers)
         if active_operations
     ]
-    try:
-        ctx.control.raise_dropped_interrupt()
-        # Ctrl-C while workers start must stop them as well as one during the relay
-        with deferred_interrupt():
-            for thread in threads:
-                thread.start()
-            yield from _relay_events(ctx, event_queue=event_queue, threads=threads)
-    except KeyboardInterrupt:
-        ctx.stop()
-        yield events.Interrupted(phase=None)
-    except BaseException:
-        # The consumer stopped reading events or failed, so wind workers down instead of fuzzing forever.
-        ctx.stop()
-        raise
-    finally:
-        # Stopped workers finish their in-flight call and exit; join them, as a Python API caller's process lives on.
-        for thread in threads:
-            # A dropped stream may be closed on one of its own workers
-            if thread.is_alive() and thread is not threading.current_thread():
-                thread.join()
+    with running_workers(ctx.control, threads, event_queue, timeout=EVENT_QUEUE_TIMEOUT) as worker_events:
+        try:
+            for event in worker_events:
+                _count_failure(ctx, event)
+                yield event
+        except KeyboardInterrupt:
+            ctx.stop()
+            yield events.Interrupted(phase=None)
     for event in drain_events(event_queue):
         _count_failure(ctx, event)
         yield event

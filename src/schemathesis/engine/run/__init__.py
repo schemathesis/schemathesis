@@ -5,8 +5,8 @@ import queue
 import signal
 import threading
 import warnings
-from collections.abc import Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import Generator, Iterator, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
@@ -230,6 +230,41 @@ def drain_events(event_queue: queue.Queue[T]) -> Generator[T]:
     """Yield what stopped producers left in the queue; Ctrl-C ends the relay before they report what they found."""
     while not event_queue.empty():
         yield event_queue.get_nowait()
+
+
+@contextmanager
+def running_workers(
+    control: ExecutionControl, threads: Sequence[threading.Thread], event_queue: queue.Queue[T], *, timeout: float
+) -> Generator[Iterator[T]]:
+    """Run the threads and give an iterator over their events; Ctrl-C raises `KeyboardInterrupt` in the body.
+
+    The threads finish before the context exits. An error that leaves the body tells them to stop first.
+    """
+    try:
+        # Ctrl-C while the threads start must stop them as well as one during the relay
+        with (
+            deferred_interrupt(),
+            closing(_start_and_relay(control, threads, event_queue, timeout=timeout)) as worker_events,
+        ):
+            yield worker_events
+    except BaseException:
+        control.stop()
+        raise
+    finally:
+        # A Python API caller's process lives on, so no thread may outlive its phase
+        for thread in threads:
+            # A dropped stream may be closed on one of its own threads
+            if thread.is_alive() and thread is not threading.current_thread():
+                thread.join()
+
+
+def _start_and_relay(
+    control: ExecutionControl, threads: Sequence[threading.Thread], event_queue: queue.Queue[T], *, timeout: float
+) -> Generator[T]:
+    control.raise_dropped_interrupt()
+    for thread in threads:
+        thread.start()
+    yield from relay_events(event_queue, threads, timeout=timeout)
 
 
 def execute(
