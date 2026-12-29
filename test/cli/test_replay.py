@@ -1761,7 +1761,8 @@ def test_replay_request_that_stops_the_server_is_sent_last(cli, app_runner, ctx,
 
 
 @skip_on_windows
-def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx):
+@pytest.mark.parametrize("is_rate_limited", [False, True], ids=["first-attempt", "after-rate-limit"])
+def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx, is_rate_limited):
     user = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
     app = ctx.openapi.make_flask_app(
         {
@@ -1774,9 +1775,19 @@ def test_replay_dropped_connection_after_linked_request(cli, app_runner, ctx):
     sent = []
     app.before_request(lambda: sent.append((request.method, request.path)))
     app.add_url_rule("/users", "create", lambda: (jsonify({"id": 7}), 201), methods=["POST"])
-    app.add_url_rule("/users/<user_id>", "get", lambda user_id: _drop_connection())
-    run = cli.run(app_runner.openapi_url(app), "--phases=stateful", "--max-examples=5", "--seed=4")
+    rate_limited = set()
+
+    @app.route("/users/<user_id>")
+    def get_user(user_id):
+        case_id = request.headers[SCHEMATHESIS_TEST_CASE_HEADER]
+        if is_rate_limited and case_id not in rate_limited:
+            rate_limited.add(case_id)
+            return "", 429, {"Retry-After": "0"}
+        return _drop_connection()
+
+    run = cli.run(app_runner.openapi_url(app), "--phases=stateful", "--max-examples=5", "--seed=4", "--rate-limit=auto")
     (case_id,) = re.findall(r"^    st replay (\w+)$", run.stdout, re.MULTILINE)
+    is_rate_limited = False
     sent.clear()
 
     result = cli.main("replay", case_id)

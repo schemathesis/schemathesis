@@ -318,14 +318,20 @@ def _send_step(
         machine.validate_response(response, case)
 
     kwargs = engine.get_transport_kwargs(operation=case.operation)
-    rate_limited, response = send_tracked(
-        engine,
-        case,
-        transport_kwargs=kwargs,
-        emit=ctx.event_queue.put,
-        send=lambda request_kwargs: machine.call(case, **request_kwargs),
-        after_response=lambda response: machine.after_call(response, case),
-    )
+    try:
+        rate_limited, response = send_tracked(
+            engine,
+            case,
+            transport_kwargs=kwargs,
+            emit=ctx.event_queue.put,
+            send=lambda request_kwargs: machine.call(case, **request_kwargs),
+            after_response=lambda response: machine.after_call(response, case),
+        )
+    except TRANSPORT_ERRORS as exc:
+        # A request refused after an outage says nothing about the operation.
+        if engine.check_server_status(exc) is ServerStatus.RESPONDING or not engine.server.is_after_outage(exc):
+            machine.recorder.record_network_error(case_id=case.id, error=exc, suspect=engine.server.find_suspect(exc))
+        raise
     return validate_with_rate_limited(
         rate_limited,
         response,
@@ -598,14 +604,8 @@ def _run_step(
         raise
     except Exception as exc:
         status = check_server_status(exc, case, engine, machine.recorder)
-        if isinstance(exc, TRANSPORT_ERRORS):
-            # With a response, the failed request is one that a check sent, which is recorded with the check.
-            if machine.recorder.find_response(case_id=case.id) is None:
-                machine.recorder.record_network_error(
-                    case_id=case.id, error=exc, suspect=engine.server.find_suspect(exc)
-                )
-            if status is ServerStatus.RESTARTED:
-                _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
+        if isinstance(exc, TRANSPORT_ERRORS) and status is ServerStatus.RESTARTED:
+            _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
         network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
         ctx.current_step_status = Status.ERROR
         # Replaying the scenario against an API that stopped responding would only wait out more timeouts.
