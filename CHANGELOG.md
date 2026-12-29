@@ -56,6 +56,7 @@
 
 - Operations with failures reported as skipped in negative mode when a hook drops generated values.
 - Header changes in `before_call`, `map_*` and `flatmap_*` hooks ignored for headers set via `--header` or config.
+- Hangs and exhausted memory in negative testing when many schemas refer to each other.
 - `filter_too_much` errors and always-empty request bodies for `application/x-www-form-urlencoded` with a `string` schema.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - `filter_too_much` errors in negative mode for XML request bodies with a `string` schema.

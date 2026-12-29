@@ -1,3 +1,5 @@
+from collections import Counter
+
 import pytest
 
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
@@ -113,6 +115,26 @@ def test_cycle_protection_via_ancestor_stack():
     walks = {d.walk for d in descriptors}
     assert (WalkStep("$ref", "node"),) in walks
     assert (WalkStep("$ref", "node"), WalkStep("properties", "child")) not in walks
+
+
+def test_many_definitions_referring_to_each_other_yield_every_part_once():
+    names = [f"node{index}" for index in range(9)]
+    children = {"type": "array", "items": {"anyOf": [{"$ref": f"#/x-bundled/{name}"} for name in names]}}
+    definition = {"type": "object", "properties": {"any": {"$ref": "#/x-bundled/any"}, "children": children}}
+    schema = {
+        "$ref": "#/x-bundled/node0",
+        BUNDLE_STORAGE_KEY: {"any": True, **{name: deepclone(definition) for name in names}},
+    }
+    parts = Counter()
+    for descriptor in compute_mutation_targets(schema):
+        *_, last_reference = (index for index, step in enumerate(descriptor.walk) if step.keyword == "$ref")
+        parts[descriptor.walk[last_reference:]] += 1
+    properties_step = WalkStep("properties", "children")
+    assert parts == {
+        (WalkStep("$ref", name), *steps): 1
+        for name in names
+        for steps in ((), (properties_step,), (properties_step, WalkStep("items", None)))
+    }
 
 
 def test_walk_terminates_at_max_depth():
