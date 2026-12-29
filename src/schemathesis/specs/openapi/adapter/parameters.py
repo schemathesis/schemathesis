@@ -110,13 +110,13 @@ INVALID_SCHEMA_MESSAGE = (
 )
 
 # Some specs write `query` as `querystring`; other values map to UNKNOWN at the call site.
+# `body` is one of them: Swagger 2.0 bodies are built separately, and Open API 3 has no such location.
 _IN_TO_LOCATION: dict[str | None, ParameterLocation] = {
     "query": ParameterLocation.QUERY,
     "querystring": ParameterLocation.QUERY,
     "header": ParameterLocation.HEADER,
     "path": ParameterLocation.PATH,
     "cookie": ParameterLocation.COOKIE,
-    "body": ParameterLocation.BODY,
     None: ParameterLocation.UNKNOWN,
 }
 

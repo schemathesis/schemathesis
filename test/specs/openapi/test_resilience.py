@@ -7,6 +7,7 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.parameters import SkippedParameter
 from schemathesis.core.result import Err, Ok
 from schemathesis.engine import events
+from schemathesis.generation.modes import GenerationMode
 from schemathesis.specs.openapi.adapter.responses import ResolvedSchema
 from test.utils import EventStream
 
@@ -281,6 +282,51 @@ def test_non_string_operation_id_is_ignored(ctx, operation_id):
 
     assert stream.find_all((events.FatalError, events.NonFatalError)) == []
     assert {request.path for request in api.requests} >= {"/api/success", "/ok"}
+
+
+_FIXED_BODY = {"type": "object", "enum": [{"id": 1}]}
+_REQUEST_BODY = {"required": True, "content": {"application/json": {"schema": _FIXED_BODY}}}
+_BODY_API_KEY = {"api_key": {"type": "apiKey", "name": "token", "in": "body"}}
+
+
+@pytest.mark.parametrize(
+    ("version", "operation", "extra"),
+    [
+        (
+            "3.0.2",
+            {"parameters": [{"name": "payload", "in": "body", "schema": {}}], "requestBody": _REQUEST_BODY},
+            {},
+        ),
+        (
+            "3.0.2",
+            {"security": [{"api_key": []}], "requestBody": _REQUEST_BODY},
+            {"components": {"securitySchemes": _BODY_API_KEY}},
+        ),
+        (
+            "2.0",
+            {
+                "security": [{"api_key": []}],
+                "parameters": [{"name": "payload", "in": "body", "required": True, "schema": _FIXED_BODY}],
+            },
+            {"securityDefinitions": _BODY_API_KEY},
+        ),
+    ],
+    ids=["v3-parameter", "v3-api-key", "v2-api-key"],
+)
+def test_invalid_body_location_is_ignored(ctx, version, operation, extra):
+    api = ctx.openapi.apps.success()
+    schema = ctx.openapi.load_schema(
+        {"/things": {"post": {**operation, **_OK_RESPONSES}}, "/api/success": {"get": _OK_RESPONSES}},
+        version=version,
+        **extra,
+    )
+    schema.config.update(base_url=api.base_url)
+
+    stream = EventStream(schema, max_examples=1, modes=[GenerationMode.POSITIVE]).execute()
+
+    assert stream.find_all((events.FatalError, events.NonFatalError)) == []
+    assert {request.path for request in api.requests} >= {"/api/success", "/things"}
+    assert all(request.json() == {"id": 1} for request in api.requests if request.path == "/things")
 
 
 @pytest.mark.parametrize("security", [{"api_key": []}, "api_key"], ids=["mapping", "string"])
