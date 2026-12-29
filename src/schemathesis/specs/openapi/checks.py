@@ -3,13 +3,13 @@ from __future__ import annotations
 import enum
 import json
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from email.parser import BytesParser
 from email.policy import HTTP
 from functools import wraps
 from typing import TYPE_CHECKING, Any, NoReturn, cast
-from urllib.parse import ParseResult, parse_qs, unquote, urlparse
+from urllib.parse import ParseResult, parse_qs, urlparse
 
 import schemathesis
 from schemathesis.auths import without_credentials
@@ -45,12 +45,10 @@ from schemathesis.core.transport import (
     Response,
     expand_status_code,
     expand_status_codes,
-    find_header,
     has_header,
     is_success_status,
     response_content_type,
 )
-from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.generation.case import Case
 from schemathesis.generation.meta import (
     REQUEST_SHAPE_PROBES,
@@ -82,18 +80,30 @@ from schemathesis.specs.openapi._auth_retry import (
     parse_cookie_header,
     set_invalid_auth,
 )
+from schemathesis.specs.openapi.sent_parameters import (
+    items_read_as_valid,
+    member_reads_as_valid,
+    member_schemas,
+    path_text,
+    query_object_misses_required_member,
+    sent_member_texts,
+    sent_parameter_reads_as_valid,
+    sent_value,
+)
 from schemathesis.specs.openapi.serialization import (
     COLLECTION_FORMAT_DELIMITERS,
     inner_array_separator,
     sends_members_as_query_parameters,
 )
 from schemathesis.specs.openapi.utils import (
+    allows_container_type,
     array_separator,
     coerce_wire_string,
     declared_methods,
     numeric_wire_value_is_valid,
+    object_pairs_from_text,
     parameter_types,
-    path_array_delimiters,
+    parse_json_or_text,
     reads_as_null,
     sent_text_is_valid,
     sibling_template_declares,
@@ -268,7 +278,7 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
         except ValueError as error:
             raise invalid_header_schema(case.operation, error, name, header.name_to_uri) from error
         if header.is_json:
-            coerced = _parse_json_or_text(values[0])
+            coerced = parse_json_or_text(values[0])
         else:
             coerced = _coerce_header_value(
                 values[0],
@@ -295,28 +305,6 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
         errors.append(MissingHeaders(operation=case.operation.label, message=message, missing_headers=missing_headers))
 
     return maybe_raise_one_or_more(errors)  # type: ignore[func-returns-value]
-
-
-def _parse_json_or_text(value: str) -> object:
-    # A value that is not JSON is validated as text, so the schema reports the mismatch
-    try:
-        parsed = json.loads(value)
-    except ValueError:
-        return value
-    # Python accepts escapes of lone surrogates, which valid JSON can not contain
-    return value if contains_lone_surrogate(parsed) else parsed
-
-
-def _object_pairs_from_text(value: str, *, explode: bool, separator: str = ",") -> list[list[str]] | None:
-    """Key-value pairs of an object sent as `k=v,k=v` when exploded and `k,v,k,v` otherwise, if they all pair up."""
-    if explode:
-        pairs = [item.split("=", 1) for item in value.split(separator)]
-    else:
-        items = value.split(separator)
-        pairs = [items[i : i + 2] for i in range(0, len(items), 2)]
-    if any(len(pair) != 2 for pair in pairs):
-        return None
-    return pairs
 
 
 def _coerce_header_value(
@@ -377,7 +365,7 @@ def _header_readings(
     readings: list[object] = []
     # OpenAPI 3 headers use `simple` style: `k=v,k=v` when exploded, `k,v,k,v` otherwise.
     if "object" in types and "type" in schema:
-        pairs = _object_pairs_from_text(value, explode=explode)
+        pairs = object_pairs_from_text(value, explode=explode)
         if pairs is not None:
             properties = property_schemas(schema)
             additional = schema_with_bundle(schema.get("additionalProperties", {}), schema)
@@ -528,16 +516,9 @@ def _has_misread_array(case: Case) -> bool:
         ):
             # Exploded `form` arrays have no separator inside a cookie, so servers may read the text as the only item.
             readings.append([text])
-        if not all(_items_read_as_valid(parameter, items, validator.is_valid) for items in readings):
+        if not all(items_read_as_valid(parameter, items, validator.is_valid) for items in readings):
             return True
     return False
-
-
-def _items_read_as_valid(parameter: OpenApiParameter, items: list[str], is_valid: Callable[[object], bool]) -> bool:
-    """Whether a server reading the item texts of an array parameter gets a valid array."""
-    return wire_items_are_valid(
-        items, is_valid, parameter.validation_schema, inner_separator=inner_array_separator(parameter.definition)
-    )
 
 
 def _has_form_array_misread_by_splitting(response: Response, case: Case) -> bool:
@@ -901,7 +882,7 @@ def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, mut
     value = case_container[name]
     if isinstance(value, (str, int, float)):
         # `str` subclasses like already-encoded path values are rejected by the validator.
-        wire_value = _path_text(parameter, value) if location == ParameterLocation.PATH else str(value)
+        wire_value = path_text(parameter, value) if location == ParameterLocation.PATH else str(value)
         return _wire_value_matches_parameter(parameter, wire_value)
     if location == ParameterLocation.QUERY and isinstance(value, dict):
         # `urlencode(doseq=True)` sends each dict key as a value: `{"5": "x"}` becomes `?page_size=5`.
@@ -928,116 +909,7 @@ def _query_object_member(mutation: Mutation, container: OpenApiParameterSet) -> 
     parameter = container.get(parameter_name)
     if parameter is None or parameter.definition.get("in") != "query":
         return None
-    return QueryObjectMember(parameter=parameter, name=name, schema=_member_schemas(parameter).get(name, {}))
-
-
-def _member_schemas(parameter: OpenApiParameter) -> dict[str, JsonSchema]:
-    schema = parameter.validation_schema
-    return property_schemas(resolve_ref_keeping_bundle(schema)) if isinstance(schema, dict) else {}
-
-
-def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) -> dict[str, object]:
-    """Values sent for the declared members of an object query parameter, by member name, as its style writes them."""
-    members = _member_schemas(parameter)
-    definition = parameter.definition
-    style = definition.get("style", "form")
-    if style == "deepObject":
-        sent = {name: query[f"{parameter.name}[{name}]"] for name in members if f"{parameter.name}[{name}]" in query}
-    elif definition.get("explode", style == "form"):
-        sent = {name: query[name] for name in members if name in query}
-    else:
-        items = str(query.get(parameter.name, "")).split(",")
-        sent = {name: text for name, text in zip(items[::2], items[1::2], strict=False) if name in members}
-    # Repeated names hold list values, and an empty list sends nothing.
-    return {
-        name: value[0] if isinstance(value, list) and len(value) == 1 else value
-        for name, value in sent.items()
-        if value != []
-    }
-
-
-def _nested_names(key: str, query: Mapping[str, object]) -> set[str]:
-    prefix = f"{key}["
-    return {name[len(prefix) :].split("]", 1)[0] for name in query if name.startswith(prefix)}
-
-
-def _has_forbidden_member(schema: JsonSchemaObject, members: Mapping[str, JsonSchema], names: set[str]) -> bool:
-    """Whether some name is not among the declared members of an object that allows no others."""
-    return (
-        schema.get("additionalProperties") is False
-        and "patternProperties" not in schema
-        and not names.issubset(members)
-    )
-
-
-def _nested_member_is_valid(
-    parameter: OpenApiParameter, key: str, schema: JsonSchema, query: Mapping[str, object]
-) -> bool:
-    """Whether a server gets a valid value for an object member sent under `key`; `True` if that is unknown."""
-    types = parameter_types(schema)
-    if key in query:
-        validator = try_make_validator(schema, parameter.adapter.jsonschema_validator_cls)
-        text = str(to_wire_text(query[key]))
-        return (
-            validator is None
-            or sent_text_is_valid(text, validator.is_valid, types)
-            # An empty object or array is sent as an empty value
-            or (text == "" and (validator.is_valid({}) or validator.is_valid([])))
-        )
-    if "array" in types:
-        return True
-    if "object" not in types:
-        return False
-    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    members = property_schemas(resolved)
-    names = _nested_names(key, query)
-    if _has_forbidden_member(resolved, members, names):
-        return False
-    return names.issuperset(resolved.get("required", [])) and all(
-        _nested_member_is_valid(parameter, f"{key}[{name}]", members[name], query) for name in names & members.keys()
-    )
-
-
-def _query_object_misses_required_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    """Whether a required or sent object query parameter reaches the wire without a required member or a valid nested one."""
-    definition = parameter.definition
-    schema = parameter.validation_schema
-    # `content` parameters have no `schema` and are sent as one encoded value
-    if (
-        definition.get("in") != "query"
-        or not isinstance(definition.get("schema"), dict)
-        or not isinstance(schema, dict)
-    ):
-        return False
-    required = resolve_ref_keeping_bundle(schema).get("required")
-    if parameter_types(schema) != ["object"] or not isinstance(required, list):
-        return False
-    if definition.get("style", "form") == "form" and definition.get("explode", True):
-        if not sends_members_as_query_parameters(definition):
-            return False
-        # Members are sent as top-level parameters, so an absent object reads the same as one without members
-        is_sent = False
-        member_keys = {name: name for name in required}
-    else:
-        member_keys = {name: f"{parameter.name}[{name}]" for name in required}
-        is_sent = any(
-            key.startswith(f"{parameter.name}[") or (key == parameter.name and query[key] not in ("", []))
-            for key in query
-        )
-    if not (is_sent or parameter.is_required):
-        return False
-    # An object member is sent as one parameter per nested value, like `filter[a][x]`
-    members = _member_schemas(parameter)
-    required = [
-        name
-        for name in required
-        if not (
-            _nested_names(member_keys[name], query)
-            and _nested_member_is_valid(parameter, member_keys[name], members.get(name, {}), query)
-        )
-    ]
-    sent = sent_member_texts(parameter, query)
-    return any(name not in sent for name in required)
+    return QueryObjectMember(parameter=parameter, name=name, schema=member_schemas(parameter).get(name, {}))
 
 
 def _is_negated_query_parameter(
@@ -1074,126 +946,11 @@ def _is_required_query_parameter_absent(
     return not validator.is_valid([]) and not validator.is_valid({})
 
 
-def _has_top_level_type(schema: JsonSchema) -> bool:
-    """Whether the schema tells how to read a text; under `anyOf` and alike, item and property schemas are unknown."""
-    return "type" in resolve_ref_keeping_bundle(as_object_schema(schema))
-
-
-def _query_parameter_reads_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    """Whether a server gets a valid value for an array or object query parameter; `True` if that is unknown."""
-    definition = parameter.definition
-    schema = parameter.validation_schema
-    try:
-        is_valid = parameter.get_validator().is_valid
-    except Exception:
-        return True
-    if definition.get("in") != "query":
-        return True
-    value = query.get(parameter.name)
-    items = value if isinstance(value, list) else [value]
-    texts = [str(to_wire_text(item)) for item in items if item is not None]
-    if media_types.is_json_lenient(parameter.content_media_type):
-        if not texts:
-            return not parameter.is_required
-        return any(is_valid(_parse_json_or_text(text)) for text in texts)
-    if "content" in definition:
-        return True
-    if not _has_top_level_type(schema):
-        # Declared members apply even without `type: object`, but text under the parameter's own name may be of any type.
-        return bool(texts) or _query_object_members_read_as_valid(parameter, query)
-    types = parameter_types(schema)
-    if any(sent_text_is_valid(text, is_valid, types) for text in texts):
-        return True
-    if "object" in types and _query_object_members_read_as_valid(parameter, query):
-        return True
-    return "array" in types and _query_array_reads_as_valid(parameter, texts, is_valid)
-
-
-def _query_array_reads_as_valid(
-    parameter: OpenApiParameter, texts: list[str], is_valid: Callable[[object], bool]
-) -> bool:
-    if texts in ([], [""]) and (not parameter.is_required or is_valid([])):
-        return True
-    schema = parameter.validation_schema
-    inner_separator = inner_array_separator(parameter.definition)
-    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    item_schema = schema_with_bundle(resolved.get("items", {}), resolved)
-    if inner_separator is None and _allows_container_type(item_schema):
-        # No style defines how arrays and objects are written inside an array.
-        return True
-    separator = array_separator(parameter.definition, ParameterLocation.QUERY)
-    if separator is not None and len(texts) == 1:
-        texts = texts[0].split(separator)
-    texts = [_without_zero_fraction(text, item_schema) for text in texts]
-    if _items_read_as_valid(parameter, texts, is_valid):
-        return True
-    if inner_separator is not None:
-        return False
-    validator = make_validator(item_schema, parameter.adapter.jsonschema_validator_cls)
-    # Items of different types are read one by one, e.g. `1` and `null` in an array of nullable integers.
-    types = parameter_types(item_schema)
-    readings: list[object] = []
-    for text in texts:
-        if validator.is_valid(text):
-            readings.append(text)
-        elif reads_as_null(text, validator.is_valid):
-            readings.append(None)
-        elif (coerced := coerce_wire_string(text, types)) is not None:
-            readings.append(coerced)
-        else:
-            return False
-    return is_valid(readings)
-
-
-def _without_zero_fraction(text: str, schema: JsonSchema) -> str:
-    """Write a whole number like `1.0` as `1` for an integer schema, since many servers read it as an integer."""
-    types = parameter_types(schema)
-    if "integer" not in types or "number" in types or "string" in types:
-        return text
-    number = coerce_wire_string(text, ["number"])
-    return str(int(number)) if isinstance(number, float) and number.is_integer() else text
-
-
-def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    definition = parameter.definition
-    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
-    members = _member_schemas(parameter)
-    style = definition.get("style", "form")
-    if style == "deepObject":
-        names = _nested_names(parameter.name, query)
-    elif definition.get("explode", style == "form"):
-        # Undeclared members are sent as top-level query parameters, which servers read like any other extra one.
-        names = set()
-    else:
-        text = str(query.get(parameter.name) or "")
-        parts = text.split(",") if text else []
-        if len(parts) % 2:
-            return False
-        names = set(parts[::2])
-    if _has_forbidden_member(schema, members, names):
-        return False
-    for name, value in sent_member_texts(parameter, query).items():
-        member = members[name]
-        if not _allows_container_type(member) and not _member_reads_as_valid(parameter, member, value):
-            return False
-    return True
-
-
-def _member_reads_as_valid(parameter: OpenApiParameter, schema: JsonSchema, value: object) -> bool:
-    """Whether a server gets a valid value for an object member sent as `value`; `True` if that is unknown."""
-    validator = try_make_validator(schema, parameter.adapter.jsonschema_validator_cls)
-    texts = [_without_zero_fraction(text, schema) for text in _query_texts(value)]
-    # Servers may read any of the repeated values.
-    return validator is None or any(
-        sent_text_is_valid(text, validator.is_valid, parameter_types(schema)) for text in texts
-    )
-
-
 def _member_is_valid_on_wire(query: Mapping[str, object], member: QueryObjectMember) -> bool:
     """Whether the text sent for an object member satisfies the member schema."""
     sent = sent_member_texts(member.parameter, query)
     # A member that is not sent has no value to be invalid.
-    return member.name not in sent or _member_reads_as_valid(member.parameter, member.schema, sent[member.name])
+    return member.name not in sent or member_reads_as_valid(member.parameter, member.schema, sent[member.name])
 
 
 def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
@@ -1217,45 +974,12 @@ def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
         parameter = operation_container.get(param_name)
         if not isinstance(parameter, OpenApiParameter):
             continue
-        if isinstance(value, str) and _allows_container_type(parameter.validation_schema):
+        if isinstance(value, str) and allows_container_type(parameter.validation_schema):
             has_container = True
-        if not _path_text_reads_as_valid(parameter, _decoded_path_text(value)):
+        if sent_parameter_reads_as_valid(parameter, container) is False:
             return False
 
     return has_container
-
-
-def _path_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
-    """Whether a server reading `text`, sent for a path parameter in its declared style, gets a valid value."""
-    definition = parameter.definition
-    schema = parameter.validation_schema
-    types = parameter_types(schema)
-    try:
-        is_valid = parameter.get_validator().is_valid
-    except Exception:
-        return True
-    if media_types.is_json_lenient(parameter.content_media_type):
-        return is_valid(_parse_json_or_text(text))
-    style = definition.get("style", "simple")
-    explode = definition.get("explode", False)
-    prefix, separator = path_array_delimiters(definition)
-    if text.startswith(prefix):
-        unprefixed = text[len(prefix) :]
-        if sent_text_is_valid(unprefixed, is_valid, types):
-            return True
-        if (
-            "array" in types
-            and separator is not None
-            and _items_read_as_valid(parameter, unprefixed.split(separator), is_valid)
-        ):
-            return True
-    if style == "matrix" and explode:
-        # Members of an exploded object take the place of the parameter name.
-        prefix = separator = ";"
-    if "object" not in types or "schema" not in definition or separator is None or not text.startswith(prefix):
-        return False
-    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    return is_valid(_object_from_text(text[len(prefix) :], resolved, explode=explode, separator=separator))
 
 
 def _declares_type(schema: JsonSchema, name: str) -> bool:
@@ -1375,17 +1099,6 @@ def _headers_as_read(headers: Mapping[str, object], operation: APIOperation) -> 
     }
 
 
-def _decoded_path_text(value: object) -> str:
-    # Only text is stored percent-encoded, and `unquote` keeps `str` subclasses, which the validator rejects.
-    return unquote(str(value)) if isinstance(value, str) else to_wire_text(value)
-
-
-def _path_text(parameter: OpenApiParameter, value: object) -> str:
-    """A path value as the server reads it, without the text its style puts in front."""
-    prefix, _ = path_array_delimiters(parameter.definition)
-    return _decoded_path_text(value).removeprefix(prefix)
-
-
 def _path_values_as_read(values: Mapping[str, object], container: OpenApiParameterSet) -> dict[str, object]:
     """Path values as the text a server reads, or as a boolean where the schema allows it."""
     read = dict(values)
@@ -1393,7 +1106,7 @@ def _path_values_as_read(values: Mapping[str, object], container: OpenApiParamet
         parameter = container.get(name)
         if parameter is not None and (isinstance(value, str) or not parameter.is_valid(value)):
             read[name] = _boolean_from_wire_text(
-                _path_text(parameter, value),
+                path_text(parameter, value),
                 parameter.validation_schema,
                 parameter.adapter.jsonschema_validator_cls,
             )
@@ -2003,13 +1716,13 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                 ):
                     return False
                 if location != ParameterLocation.QUERY and any(
-                    not _sent_text_reads_as_valid(parameter, text)
+                    sent_parameter_reads_as_valid(parameter, value) is False
                     for parameter in container
-                    if _allows_container_type(properties.get(parameter.name, {}))
-                    and isinstance(text := _sent_value(value, parameter.name, location), str)
+                    if allows_container_type(properties.get(parameter.name, {}))
+                    and isinstance(sent_value(value, parameter.name, location), str)
                 ):
                     return False
-                if any(_query_object_misses_required_member(parameter, value) for parameter in container):
+                if any(query_object_misses_required_member(parameter, value) for parameter in container):
                     return False
                 if location == ParameterLocation.QUERY and any(
                     _is_required_query_parameter_absent(parameter, value, container) for parameter in container
@@ -2017,9 +1730,9 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                     return False
                 # Joined text is ambiguous when items hold the separator, so only negated parameters are read back.
                 if location == ParameterLocation.QUERY and any(
-                    not _query_parameter_reads_as_valid(parameter, value)
+                    sent_parameter_reads_as_valid(parameter, value) is False
                     for parameter in container
-                    if _allows_container_type(properties.get(parameter.name, {}))
+                    if allows_container_type(properties.get(parameter.name, {}))
                     and (
                         _is_negated_query_parameter(phase_data, parameter.name)
                         or _is_required_array_missing(parameter, value)
@@ -2038,7 +1751,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
                     and phase_data.parameter_location == location
                     and phase_data.parameter is not None
                     and phase_data.parameter in container
-                    and not _allows_container_type(properties.get(phase_data.parameter, {}))
+                    and not allows_container_type(properties.get(phase_data.parameter, {}))
                 ):
                     return False
                 continue
@@ -2099,139 +1812,10 @@ def _negates_declared_parameter(
             return False
     member = _query_object_member(mutation, container)
     schema = member.schema if member is not None else properties.get(mutation.parameter, {})
-    if not _allows_container_type(schema):
+    if not allows_container_type(schema):
         return True
     # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
     return mutation.operator != OperatorKind.CHANGE_TYPE and "required" not in mutation.keywords
-
-
-def _sent_value(container: Mapping[str, object], name: str, location: ParameterLocation) -> object:
-    if location == ParameterLocation.HEADER:
-        return find_header(container.items(), name)
-    return container.get(name)
-
-
-def parameter_reads_as_valid(parameter: OpenApiParameter, container: Mapping[str, object]) -> bool:
-    """Whether servers read what is sent for a parameter as a valid value; `False` if that is unknown or disputed."""
-    schema = parameter.validation_schema
-    if "content" in parameter.definition:
-        return False
-    try:
-        is_valid = parameter.get_validator().is_valid
-    except Exception:
-        return False
-    if parameter.location == ParameterLocation.QUERY:
-        return _query_reads_as_valid(parameter, container, is_valid)
-    text = str(_sent_value(container, parameter.name, parameter.location))
-    if parameter.location == ParameterLocation.PATH:
-        text = unquote(text)
-        if is_valid(None) and not is_valid(text):
-            # Not every server reads a null from a path.
-            return False
-    if not _has_top_level_type(schema):
-        # The item and property schemas are unknown, so only the text as a whole tells.
-        return sent_text_is_valid(text, is_valid, parameter_types(schema))
-    if parameter.location == ParameterLocation.PATH:
-        return _path_text_reads_as_valid(parameter, text)
-    # Servers read a blank array as no items or as one blank item.
-    if not text and "array" in parameter_types(schema) and not is_valid([""]):
-        return False
-    return _sent_text_reads_as_valid(parameter, text)
-
-
-def _query_reads_as_valid(
-    parameter: OpenApiParameter, query: Mapping[str, object], is_valid: Callable[[object], bool]
-) -> bool:
-    definition = parameter.definition
-    schema = parameter.validation_schema
-    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    types = parameter_types(schema)
-    sends_members_apart = sends_members_as_query_parameters(definition)
-    texts = _query_texts(query.get(parameter.name, []))
-    if not _has_top_level_type(schema):
-        return any(sent_text_is_valid(text, is_valid, types) for text in texts)
-    if not texts and "object" in types:
-        if sends_members_apart:
-            # Other names belong to other parameters, unless the object is a map of them.
-            if isinstance(resolved.get("additionalProperties"), dict):
-                return False
-            members = sent_member_texts(parameter, query)
-        else:
-            prefix = f"{parameter.name}["
-            members = {key[len(prefix) : -1]: value for key, value in query.items() if key.startswith(prefix)}
-        pairs = [[name, text] for name, value in members.items() for text in _query_texts(value)]
-        if pairs:
-            return "][" not in "".join(members) and is_valid(_object_from_pairs(pairs, resolved))
-    if not texts:
-        return not parameter.is_required
-    if any(sent_text_is_valid(text, is_valid, types) for text in texts):
-        return True
-    separator = array_separator(definition, ParameterLocation.QUERY)
-    if "array" in types:
-        items = texts[0].split(separator) if separator is not None and len(texts) == 1 else texts
-        # Servers read a blank text as no items or as one blank item.
-        if (texts != [""] or is_valid([])) and _items_read_as_valid(parameter, items, is_valid):
-            return True
-    if "object" not in types or sends_members_apart:
-        return False
-    parsed = _object_from_text(texts[0], resolved, explode=False, separator=separator or ",")
-    return parsed is not None and is_valid(parsed)
-
-
-def _query_texts(value: object) -> list[str]:
-    return [str(to_wire_text(item)) for item in (value if isinstance(value, list) else [value])]
-
-
-def _sent_text_reads_as_valid(parameter: OpenApiParameter, text: str) -> bool:
-    """Whether a server splitting `text`, sent for a header or cookie that allows arrays or objects, gets a valid value."""
-    # Serialized values keep their wire form alongside the text; the validator takes only plain strings.
-    text = str(text)
-    schema = parameter.validation_schema
-    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    types = parameter_types(schema)
-    try:
-        is_valid = parameter.get_validator().is_valid
-    except Exception:
-        return True
-    if media_types.is_json_lenient(parameter.content_media_type):
-        return is_valid(_parse_json_or_text(text))
-    if not _has_top_level_type(schema) or sent_text_is_valid(text, is_valid, types):
-        return True
-    style = parameter.definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
-    explode = parameter.definition.get("explode", style == "form")
-    separator = array_separator(parameter.definition, parameter.location)
-    if "array" in types and separator is not None:
-        if _items_read_as_valid(parameter, text.split(separator) if text else [], is_valid):
-            return True
-        # Exploded `form` arrays have no separator inside a cookie, so servers may read the text as the only item.
-        if style == "form" and explode and is_valid([text]):
-            return True
-    if "object" not in types:
-        return False
-    parsed = _object_from_text(text, resolved, explode=explode)
-    return parsed is not None and is_valid(parsed)
-
-
-def _object_from_text(
-    text: str, schema: dict[str, Any], *, explode: bool, separator: str = ","
-) -> dict[str, object] | None:
-    """An object sent as one text, as a server reads it."""
-    if not text:
-        return {}
-    pairs = _object_pairs_from_text(text, explode=explode, separator=separator)
-    return None if pairs is None else _object_from_pairs(pairs, schema)
-
-
-def _object_from_pairs(pairs: list[list[str]], schema: dict[str, Any]) -> dict[str, object]:
-    properties = property_schemas(schema)
-    additional = schema.get("additionalProperties")
-    fallback = schema_with_bundle(additional, schema) if isinstance(additional, dict) else {}
-    parsed: dict[str, object] = {}
-    for key, item in pairs:
-        types = parameter_types(properties.get(key, fallback))
-        coerced = None if "string" in types else coerce_wire_string(item, types)
-        parsed[key] = item if coerced is None else coerced
-    return parsed
 
 
 def _boolean_from_wire_text(value: object, schema: JsonSchema, validator_cls: type[jsonschema_rs.Validator]) -> object:
@@ -2263,14 +1847,8 @@ def _declared_values(
 def _has_serialization_sensitive_types(properties: Mapping[str, JsonSchema], container: OpenApiParameterSet) -> bool:
     """Whether a declared parameter allows arrays or objects, which are sent as strings the original schema rejects."""
     return any(
-        _allows_container_type(prop_schema) for prop_name, prop_schema in properties.items() if prop_name in container
+        allows_container_type(prop_schema) for prop_name, prop_schema in properties.items() if prop_name in container
     )
-
-
-def _allows_container_type(schema: JsonSchema) -> bool:
-    """Whether a parameter schema allows arrays or objects."""
-    types = parameter_types(schema)
-    return "array" in types or "object" in types
 
 
 # Methods that read, modify in place or remove, so cannot re-create a resource; POST, PUT and custom verbs can.
