@@ -14,6 +14,7 @@ from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, HEADER
 from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.simple_types import item_type
+from schemathesis.specs.soap.text_forms import write_text_as
 from schemathesis.specs.soap.wsdl import ENCODING_NAMESPACE, local_name, namespace_of
 from schemathesis.transport.serialization import (
     XML_SCHEMA_INSTANCE_NAMESPACE,
@@ -41,9 +42,12 @@ class InvalidValue(Exception):
     """A value that the message it is given for has no place for."""
 
 
-def write_envelope(operation: Operation, body: object, login: str = "", *, is_strict: bool = True) -> bytes:
+def write_envelope(
+    operation: Operation, body: object, login: str = "", *, is_strict: bool = True, text_form: str | None = None
+) -> bytes:
     """Envelope for a request of `operation` with `body` as the value of its message and `login` among its headers.
 
+    `text_form` is another way to write the text of the message.
     Values the message has no place for raise `InvalidValue`, or are written as they are if `is_strict` is off.
     """
     message = operation.input
@@ -69,6 +73,8 @@ def write_envelope(operation: Operation, body: object, login: str = "", *, is_st
         payload = "".join(
             _element(part.element, body, "", is_strict) for part in message.parts if part.element is not None
         )
+    if text_form is not None:
+        payload = write_text_as(text_form, payload)
     namespace = ENVELOPE_NAMESPACES[operation.soap_version]
     return (
         f'<?xml version="1.0" encoding="utf-8"?><soap:Envelope xmlns:soap="{namespace}">'

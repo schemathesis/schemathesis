@@ -456,6 +456,28 @@ def never_refused(ctx, response, case):
     assert "x FAILED" in result.stdout
 
 
+@pytest.mark.parametrize(
+    "refuses_usual_form",
+    [False, True],
+    ids=["other-forms", "every-form"],
+)
+def test_soap_failure_on_a_form_of_the_message(ctx, cli, refuses_usual_form):
+    other_forms = r"<!\[CDATA\[|<!-- -->|>(&#\d+;)+<"
+
+    def respond():
+        if refuses_usual_form or re.search(other_forms, request.get_data(as_text=True)):
+            return "<soap:Fault><faultcode>soap:Server</faultcode><faultstring>No</faultstring></soap:Fault>", 500
+        return "", 200
+
+    server = ctx.soap.serve(orders.orders_with_response(respond))
+    # Few messages have another form.
+    options = ("--phases=fuzzing", "--mode=positive", "--max-examples=100", "--checks=not_a_server_error", "--seed=1")
+    result = cli.main("run", server.wsdl_url, *options)
+    assert "SOAP fault `Server`: No" in result.stdout, result.stdout
+    assert bool(re.search(other_forms, result.stdout)) is not refuses_usual_form, result.stdout
+    assert "x FAILED Orders." in cli.main("replay").stdout
+
+
 SESSION = (
     '<xs:complexType><xs:sequence><xs:element name="token" type="xs:string"/></xs:sequence></xs:complexType>',
     {"token": "abc"},
