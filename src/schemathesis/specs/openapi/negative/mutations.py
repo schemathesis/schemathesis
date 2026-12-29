@@ -32,6 +32,8 @@ PathSelector: TypeAlias = str | int | None
 
 # Defensive cap on schema-walk recursion depth.
 MAX_WALK_DEPTH = 32
+# Targets listed along every path before each part of the schema is listed only once.
+MAX_MUTATION_TARGETS = 50_000
 # Cap on extra mutation targets per case beyond the always-chosen primary.
 MAX_SECONDARY_TARGETS = 2
 # Chance of each extra mutation target.
@@ -82,7 +84,10 @@ class MutationTargetDescriptor:
 
 
 def compute_mutation_targets(raw_schema: JsonSchemaObject | bool) -> tuple[MutationTargetDescriptor, ...]:
-    """Return walk recipes for every reachable mutation target in `raw_schema`."""
+    """Return walk recipes for every reachable mutation target in `raw_schema`.
+
+    With more than `MAX_MUTATION_TARGETS` of them, only the shortest walk to each part of the schema.
+    """
     if not isinstance(raw_schema, dict):
         return ()
     bundle = raw_schema.get(BUNDLE_STORAGE_KEY)
@@ -92,7 +97,7 @@ def compute_mutation_targets(raw_schema: JsonSchemaObject | bool) -> tuple[Mutat
     def walk(node: object, recipe: tuple[WalkStep, ...], stack: tuple[int, ...]) -> None:
         if not isinstance(node, dict):
             return
-        if id(node) in stack or len(stack) > MAX_WALK_DEPTH:
+        if id(node) in stack or len(stack) > MAX_WALK_DEPTH or len(descriptors) > MAX_MUTATION_TARGETS:
             return
         new_stack = stack + (id(node),)
 
@@ -110,6 +115,8 @@ def compute_mutation_targets(raw_schema: JsonSchemaObject | bool) -> tuple[Mutat
             walk(child, recipe + (step,), new_stack)
 
     walk(raw_schema, (), ())
+    if len(descriptors) > MAX_MUTATION_TARGETS:
+        return compute_shortest_mutation_targets(raw_schema)
     return tuple(descriptors)
 
 
@@ -127,7 +134,9 @@ def compute_shortest_mutation_targets(raw_schema: JsonSchemaObject) -> tuple[Mut
         name = bundled_name(node.get("$ref"))
         if name is not None and name not in reached:
             reached.add(name)
-            queue.append((bundle_map[name], recipe + (WalkStep("$ref", name),)))
+            target = bundle_map.get(name)
+            if isinstance(target, dict):
+                queue.append((target, recipe + (WalkStep("$ref", name),)))
         if _is_mutation_target(node):
             descriptors.append(MutationTargetDescriptor(walk=recipe))
         queue.extend((child, recipe + (step,)) for step, child in _child_steps(node) if isinstance(child, dict))
