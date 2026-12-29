@@ -57,13 +57,10 @@ def raise_if_stopped(stop_reason: StopReason) -> None:
         raise KeyboardInterrupt
 
 
-def check_server_status(exc: Exception, case: Case, ctx: EngineContext, recorder: ScenarioRecorder) -> ServerStatus:
+def check_server_status(exc: Exception, ctx: EngineContext) -> ServerStatus:
     """Tell whether the server went down; an error that only hit the dead server stops the scenario at once."""
     status = ctx.check_server_status(exc)
     if status is not ServerStatus.RESPONDING and ctx.server.is_after_outage(exc):
-        # A check's own request may be the refused one; the case itself got a response then.
-        if recorder.find_response(case_id=case.id) is None:
-            recorder.forget_case(case_id=case.id)
         raise ServerWentAway from None
     return status
 
@@ -162,7 +159,7 @@ def _raise_case_error(exc: Exception, *, case: Case, ctx: EngineContext, scenari
             exc, case.media_type, path=case.operation.path, method=case.operation.method
         )
     network_error = _as_unrecoverable_network_error(exc, case, ctx, scenario)
-    status = check_server_status(exc, case, ctx, scenario.recorder)
+    status = check_server_status(exc, ctx)
     if network_error is not None:
         # The server likely crashed; report only the original crash, not each refused connection
         scenario.state.store_unrecoverable_network_error(network_error)
@@ -191,7 +188,13 @@ def _as_unrecoverable_network_error(
 def _do_call_and_validate(*, case: Case, ctx: EngineContext, scenario: Scenario) -> None:
     recorder = scenario.recorder
     recorder.record_case(case=case)
-    rate_limited, response = _call_with_reauth(case=case, ctx=ctx, scenario=scenario)
+    rate_limited, response = send_tracked(
+        ctx,
+        case,
+        recorder=recorder,
+        transport_kwargs=scenario.transport_kwargs,
+        emit=scenario.pending_events.append,
+    )
     recorder.record_response(case_id=case.id, response=response)
     _record_response_signals(case=case, ctx=ctx, scenario=scenario, response=response)
     metrics.maximize(scenario.generation.maximize, case=case, response=response)
@@ -205,19 +208,6 @@ def _do_call_and_validate(*, case: Case, ctx: EngineContext, scenario: Scenario)
         continue_on_failure=scenario.continue_on_failure,
     )
     response.clear_cache()
-
-
-def _call_with_reauth(*, case: Case, ctx: EngineContext, scenario: Scenario) -> tuple[list[Response], Response]:
-    """Call the server, retrying on rate limits and replaying after expired auth."""
-    try:
-        return send_tracked(ctx, case, transport_kwargs=scenario.transport_kwargs, emit=scenario.pending_events.append)
-    except TRANSPORT_ERRORS as error:
-        scenario.recorder.record_network_error(case_id=case.id, error=error, suspect=ctx.server.find_suspect(error))
-        raise
-    except BudgetExpired:
-        # Cut off by the time limit, the request says nothing about the operation.
-        scenario.recorder.forget_case(case_id=case.id)
-        raise
 
 
 def _record_response_signals(*, case: Case, ctx: EngineContext, scenario: Scenario, response: Response) -> None:

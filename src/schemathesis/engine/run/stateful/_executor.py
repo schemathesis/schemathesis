@@ -318,20 +318,15 @@ def _send_step(
         machine.validate_response(response, case)
 
     kwargs = engine.get_transport_kwargs(operation=case.operation)
-    try:
-        rate_limited, response = send_tracked(
-            engine,
-            case,
-            transport_kwargs=kwargs,
-            emit=ctx.event_queue.put,
-            send=lambda request_kwargs: machine.call(case, **request_kwargs),
-            after_response=lambda response: machine.after_call(response, case),
-        )
-    except TRANSPORT_ERRORS as exc:
-        # A request refused after an outage says nothing about the operation.
-        if engine.check_server_status(exc) is ServerStatus.RESPONDING or not engine.server.is_after_outage(exc):
-            machine.recorder.record_network_error(case_id=case.id, error=exc, suspect=engine.server.find_suspect(exc))
-        raise
+    rate_limited, response = send_tracked(
+        engine,
+        case,
+        recorder=machine.recorder,
+        transport_kwargs=kwargs,
+        emit=ctx.event_queue.put,
+        send=lambda request_kwargs: machine.call(case, **request_kwargs),
+        after_response=lambda response: machine.after_call(response, case),
+    )
     return validate_with_rate_limited(
         rate_limited,
         response,
@@ -603,7 +598,7 @@ def _run_step(
         ctx.current_step_status = Status.FAILURE
         raise
     except Exception as exc:
-        status = check_server_status(exc, case, engine, machine.recorder)
+        status = check_server_status(exc, engine)
         if isinstance(exc, TRANSPORT_ERRORS) and status is ServerStatus.RESTARTED:
             _skip_step_after_restart(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
         network_error = _record_network_error(exc, case=case, engine=engine, ctx=ctx, recorder=machine.recorder)
@@ -612,10 +607,7 @@ def _run_step(
         if status is ServerStatus.DOWN or (network_error is not None and network_error.reason is not None):
             raise ServerWentAway from None
         raise
-    except KeyboardInterrupt as exc:
-        if isinstance(exc, BudgetExpired):
-            # Cut off by the time limit, the request says nothing about the operation.
-            machine.recorder.forget_case(case_id=case.id)
+    except KeyboardInterrupt:
         ctx.current_step_status = Status.INTERRUPTED
         raise
     else:
