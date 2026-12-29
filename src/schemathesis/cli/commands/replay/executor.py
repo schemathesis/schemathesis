@@ -518,6 +518,12 @@ def _replay_sequence(
         reason = next((item for item in notes if item is not None), None)
         if reason is not None:
             check_outcomes = _fixed_to_errored(check_outcomes, reason)
+        # If the server responds as recorded, a schema or config change made the check pass.
+        elif recorded_response is not None and any(
+            output.response.status_code != step.response_status
+            for step, output in zip(sequence[: checked_index + 1], step_outputs, strict=False)
+        ):
+            check_outcomes = _unclear_fixes_to_errored(check_outcomes, checked, recorder)
     status = _case_status(check_outcomes)
     sent_responses = []
     curls = [outcome.curl for outcome in step_outcomes]
@@ -703,6 +709,27 @@ def _not_served_note(
     return f"the {status} response may not come from this operation; check the base URL and that the API still has it"
 
 
+def _unclear_response_note(schema: BaseSchema, response: Response) -> str:
+    status = status_label(response.status_code, schema.status_name_for_code)
+    return f"the {status} response does not show whether the failure is fixed"
+
+
+def _unclear_fixes_to_errored(
+    check_outcomes: list[CheckOutcome], checked: StepOutput, recorder: ScenarioRecorder
+) -> list[CheckOutcome]:
+    """A pass on a response that does not show whether the failure is gone, like a 429, never counts as fixed."""
+    case, response = checked.case, checked.response
+    schema = case.operation.schema
+    return [
+        CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=_unclear_response_note(schema, response))
+        if check.status is ReplayStatus.FIXED
+        and schema.documents_checked_part(check.name, case.operation, response)
+        and not schema.shows_failure_is_fixed(check.name, case, response, recorder)
+        else check
+        for check in check_outcomes
+    ]
+
+
 def _unclear_drop_note(step: CrashStep, output: StepOutput) -> str | None:
     """Why a response does not show that the server stopped dropping the connection."""
     schema, response = output.case.operation.schema, output.response
@@ -711,8 +738,7 @@ def _unclear_drop_note(step: CrashStep, output: StepOutput) -> str | None:
     status = schema.classify_status(schema.response_status_code(response))
     # Servers also send these when data the crash needs is missing, and proxies when the server drops the connection.
     if status.is_server_error or status is StatusClass.NOT_FOUND:
-        label = status_label(response.status_code, schema.status_name_for_code)
-        return f"the {label} response does not show whether the failure is fixed"
+        return _unclear_response_note(schema, response)
     return None
 
 
@@ -781,14 +807,8 @@ def _evaluate_checks(
         elif not schema.documents_checked_part(check.name, case.operation, response) and schema.documents_checked_part(
             check.name, case.operation, recorded_response
         ):
-            status = status_label(response.status_code, schema.status_name_for_code)
-            check_outcomes.append(
-                CheckOutcome(
-                    name=check.name,
-                    status=ReplayStatus.ERRORED,
-                    note=f"the {status} response does not show whether the failure is fixed",
-                )
-            )
+            note = _unclear_response_note(schema, response)
+            check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note))
         else:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FIXED))
 

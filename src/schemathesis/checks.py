@@ -25,7 +25,7 @@ from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.registries import Registry
 from schemathesis.core.transport import CallOutcome, Response, has_header
 from schemathesis.engine import Status
-from schemathesis.generation.meta import MEDIA_TYPE_PROBES, CoverageScenario, coverage_scenario
+from schemathesis.generation.meta import MEDIA_TYPE_PROBES, REQUEST_SHAPE_PROBES, CoverageScenario, coverage_scenario
 from schemathesis.generation.overrides import Override
 from schemathesis.hooks import HookContext, dispatch_after_validate, schema_hook_dispatchers, should_keep_failure
 
@@ -656,11 +656,14 @@ def _link_sent(failure: Failure, checked_case_id: str | None, sent: list[SentReq
 
 
 def check_applies_to(check_name: str, case: Case) -> bool:
-    """Whether the check looks for failures in requests like `case`; it passes on any other request."""
+    """Whether a pass of the check on a request like `case` says anything about its failures on other requests."""
     # Reading `Case.meta` would revalidate the case.
     meta = case._meta
     if meta is None:
         return True
+    if check_name == "not_a_server_error":
+        # Refused methods and media types hide how the operation handles the data.
+        return coverage_scenario(case) not in REQUEST_SHAPE_PROBES
     if check_name == "negative_data_rejection":
         return meta.generation.mode.is_negative
     if check_name == "positive_data_acceptance":
