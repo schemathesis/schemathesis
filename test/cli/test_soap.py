@@ -471,8 +471,9 @@ SESSION = (
         # The recorded token may have expired, so a refusal does not show that the bug is fixed.
         (*SESSION, "s:Client", "recorded credentials may have expired"),
         (*SESSION, "s:FailedAuthentication", "does not show whether the failure is fixed"),
+        (*SESSION, "wsse:FailedAuthentication", "replay was not authenticated: the API responded with 401"),
     ],
-    ids=["object", "string", "fixed", "refused", "not-authenticated"],
+    ids=["object", "string", "fixed", "refused", "unknown-code", "not-authenticated"],
 )
 def test_soap_replay_sends_recorded_credentials(ctx, cli, header_type, header, fault, expected):
     app = Flask("calculator")
@@ -496,7 +497,8 @@ def test_soap_replay_sends_recorded_credentials(ctx, cli, header_type, header, f
         code = current[0] if b">abc<" in request.get_data() else "s:Client"
         body = '<c:AddResponse xmlns:c="urn:calculator"><result>1</result></c:AddResponse>'
         if code is not None:
-            body = f"<s:Fault><faultcode>{code}</faultcode><faultstring>Failed</faultstring></s:Fault>"
+            code = f'<faultcode xmlns:wsse="{orders.WSSE}">{code}</faultcode>'
+            body = f"<s:Fault>{code}<faultstring>Failed</faultstring></s:Fault>"
         return Response(
             f'<s:Envelope xmlns:s="{orders.ENVELOPES["1.1"]}"><s:Body>{body}</s:Body></s:Envelope>',
             content_type="text/xml",
@@ -554,6 +556,48 @@ def login_is_required(ctx, response, case):
     assert result.exit_code == 0, result.stdout
     accepted, anonymous = login.outcomes.count("accepted"), login.outcomes.count("0 logins")
     assert (accepted, accepted + anonymous) == (2 * anonymous, len(login.outcomes))
+
+
+def test_soap_run_without_a_ws_security_login(ctx, cli, snapshot_cli):
+    login = orders.RequiredLogin(username="alice", password="secret")
+    server = ctx.soap.serve(login.protect(tickets.tickets()))
+    assert cli.run(server.wsdl_url, *RUN) == snapshot_cli
+
+
+def coded_fault(code, namespace):
+    return (
+        f'<soap:Fault xmlns:n="{namespace}"><faultcode>n:{code}</faultcode><faultstring>No</faultstring></soap:Fault>'
+    )
+
+
+def subcoded_fault(code, subcode, namespace):
+    return (
+        f"<soap:Fault><soap:Code><soap:Value>soap:{code}</soap:Value>"
+        f'<soap:Subcode><soap:Value xmlns:n="{namespace}">n:{subcode}</soap:Value></soap:Subcode></soap:Code>'
+        '<soap:Reason><soap:Text xml:lang="en">No</soap:Text></soap:Reason></soap:Fault>'
+    )
+
+
+@pytest.mark.parametrize(
+    ("version", "fault", "status", "expected"),
+    [
+        ("1.1", coded_fault("InvalidSecurity", orders.WSSE), 500, "401 Unauthorized (1 operation)"),
+        ("1.1", coded_fault("SecurityError", "http://ws.apache.org/wss4j"), 500, "401 Unauthorized (1 operation)"),
+        ("1.1", coded_fault("FailedAuthentication", orders.WSSE), 403, "403 Forbidden (1 operation)"),
+        ("1.2", subcoded_fault("Sender", "FailedAuthentication", orders.WSSE), 400, "401 Unauthorized (1 operation)"),
+        ("1.2", subcoded_fault("Receiver", "InvalidSecurity", orders.WSSE), 500, "401 Unauthorized (1 operation)"),
+        ("1.1", coded_fault("FailedAuthentication", "urn:orders"), 500, None),
+    ],
+    ids=["standard", "generic", "forbidden", "subcode", "subcode-of-a-server-error", "other-namespace"],
+)
+def test_soap_faults_that_refuse_the_login(ctx, cli, version, fault, status, expected):
+    server = ctx.soap.serve(orders.orders_with_response(lambda: (fault, status), version))
+    result = cli.run(server.wsdl_url, *RUN, "--include-name=Orders.CancelOrder")
+    assert result.exit_code == 0, result.stdout
+    if expected is None:
+        assert "Authentication failed" not in result.stdout, result.stdout
+    else:
+        assert f"{expected}:\n  - Orders.CancelOrder" in result.stdout, result.stdout
 
 
 @pytest.mark.parametrize("command", ["run", "fuzz"])

@@ -227,13 +227,16 @@ def _find_fault(version: str, body: Element, namespaces_of: NamespaceLookup) -> 
         required = "`Code/Value` or `Reason/Text`"
     if code is None or reason is None:
         raise MalformedEnvelope("fault", f"`Fault` lacks {required}")
-    prefix, _, name = (code.text or "").strip().rpartition(":")
-    # A SOAP 1.1 code has its subcodes after dots.
-    codes = name.split(".") if version == "1.1" else [name]
-    for value in fault.iterfind(f"{soap}Code//{soap}Subcode/{soap}Value"):
-        codes.append((value.text or "").strip().rpartition(":")[2])
+    namespaces, codes = [], []
+    for value in (code, *fault.iterfind(f"{soap}Code//{soap}Subcode/{soap}Value")):
+        prefix, _, name = (value.text or "").strip().rpartition(":")
+        namespaces.append((namespaces_of(value) or {}).get(prefix, ""))
+        codes.append(name)
+    if version == "1.1":
+        # Subcodes follow the code after dots.
+        codes = codes[0].split(".")
     return Fault(
-        namespace=(namespaces_of(code) or {}).get(prefix, ""),
+        namespaces=namespaces,
         codes=codes,
         reason=(reason.text or "").strip(),
         detail=list(detail) if detail is not None else [],
