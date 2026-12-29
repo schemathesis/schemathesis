@@ -241,7 +241,13 @@ def _number(type_: XsdSimpleType, primitive: str, facets: dict[str, list[Any]]) 
         if primitive == "float":
             schema["minimum"] = max(schema.get("minimum", -_FLOAT_LIMIT), -_FLOAT_LIMIT)
             schema["maximum"] = min(schema.get("maximum", _FLOAT_LIMIT), _FLOAT_LIMIT)
-        return schema
+        # Every limit excludes `NaN`, as it compares with nothing. The schema library accepts it.
+        candidates = ("INF", "-INF") if _LIMITS & facets.keys() else ("INF", "-INF", "NaN")
+        not_finite = [value for value in candidates if type_.is_valid(value)]
+        if not not_finite:
+            return schema
+        pattern = f"^(?:{'|'.join(not_finite)})$"
+        return {"anyOf": [schema, {"type": "string", "format": formats.NOT_FINITE, "pattern": pattern}]}
     total_digits = min((facet.value for facet in facets.get("totalDigits", ())), default=None)
     fraction_digits = min((facet.value for facet in facets.get("fractionDigits", ())), default=total_digits)
     if any(ancestor.name == f"{XSD}integer" for ancestor in _chain(type_)):

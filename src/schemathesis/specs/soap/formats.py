@@ -5,6 +5,7 @@ from __future__ import annotations
 import string
 from base64 import b64encode
 from dataclasses import replace
+from datetime import datetime
 from functools import cache
 from typing import TYPE_CHECKING
 
@@ -12,13 +13,16 @@ import jsonschema_rs
 
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
-from schemathesis.generation.jsonschema.builder import build
+from schemathesis.generation.hypothesis import uniform_randoms
+from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 from schemathesis.specs.openapi.negative import negative_strategy
 from schemathesis.specs.openapi.negative.mutations import compute_shortest_mutation_targets
 from schemathesis.specs.soap.content import merge_groups
 
 if TYPE_CHECKING:
+    from collections.abc import Container
+
     from hypothesis.strategies import SearchStrategy
 
     from schemathesis.config import GenerationConfig
@@ -27,6 +31,10 @@ if TYPE_CHECKING:
 
 PREFIX = "xsd-"
 TOKEN = f"{PREFIX}token"
+# Floating-point values that JSON has no numbers for.
+NOT_FINITE = f"{PREFIX}not-finite"
+# Share of messages with such forms. A service that refuses them still accepts the rest.
+_RARE_FORMS_SHARE = 0.1
 _NAME_START = "A-Za-z_"
 _NAME_REST = r"A-Za-z0-9._\-"
 # What values of the types are, for schemas that restrict them further.
@@ -55,13 +63,32 @@ def alphabet(*, allow_x00: bool = True, codec: str | None = "utf-8") -> Alphabet
 
 def message_values(schema: JsonSchema, characters: Alphabet) -> SearchStrategy[JsonValue]:
     """Values a message schema allows, with strings XML can carry."""
+    usual = _values(schema, characters, _generators(characters.codec))
+    rare_forms = _rare_forms()
+    if usual is EMPTY_STRATEGY or not _has_format(schema, rare_forms):
+        return usual
+    rare = _values(schema, characters, _generators_with_rare_forms(characters.codec))
+    return uniform_randoms().flatmap(lambda random: rare if random.random() < _RARE_FORMS_SHARE else usual)
+
+
+def _values(
+    schema: JsonSchema, characters: Alphabet, generators: dict[str, SearchStrategy[str]]
+) -> SearchStrategy[JsonValue]:
     return build(
         schema,
         draft=jsonschema_rs.Draft202012,
-        formats=_generators(characters.codec),
+        formats=generators,
         format_lengths=_lengths(),
         alphabet=characters,
     ).map(merge_groups)
+
+
+def _has_format(node: object, names: Container[str]) -> bool:
+    if isinstance(node, dict):
+        # A property can have this name.
+        name = node.get("format")
+        return (isinstance(name, str) and name in names) or any(_has_format(child, names) for child in node.values())
+    return isinstance(node, list) and any(_has_format(child, names) for child in node)
 
 
 def invalid_message_values(
@@ -128,7 +155,37 @@ def _generators(codec: str | None) -> dict[str, SearchStrategy[str]]:
         "base64Binary": st.binary(max_size=48).map(lambda value: b64encode(value).decode()),
         "hexBinary": st.binary(max_size=48).map(lambda value: value.hex().upper()),
     }
-    return {f"{PREFIX}{name}": strategy for name, strategy in generators.items()}
+    # Only messages with rare forms have these values.
+    return {NOT_FINITE: st.nothing(), **{f"{PREFIX}{name}": strategy for name, strategy in generators.items()}}
+
+
+@cache
+def _generators_with_rare_forms(codec: str | None) -> dict[str, SearchStrategy[str]]:
+    return {**_generators(codec), **_rare_forms()}
+
+
+@cache
+def _rare_forms() -> dict[str, SearchStrategy[str]]:
+    """Valid forms of values that services often do not expect, by the format of the type."""
+    from hypothesis import strategies as st
+
+    # The end of the last day is in a year with five digits.
+    moments = st.datetimes(max_value=datetime(9999, 12, 30))
+
+    def forms(*templates: str) -> SearchStrategy[str]:
+        return st.builds(_format_moment, st.sampled_from(templates), moments)
+
+    # `+14:00` is the largest offset there is.
+    return {
+        NOT_FINITE: st.sampled_from(["INF", "-INF", "NaN"]),
+        f"{PREFIX}dateTime": forms("{day}T24:00:00", "{day}T{time}+14:00"),
+        f"{PREFIX}time": forms("24:00:00", "{time}+14:00"),
+        f"{PREFIX}date": forms("{day}+14:00"),
+    }
+
+
+def _format_moment(template: str, moment: datetime) -> str:
+    return template.format(day=moment.date().isoformat(), time=moment.time().isoformat())
 
 
 @cache
