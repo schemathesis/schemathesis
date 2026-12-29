@@ -9,10 +9,11 @@ from typing import TYPE_CHECKING, cast
 from schemathesis.config import DynamicTokenAuthConfig
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import (
-    make_validator,
+    passes_validator,
     resolve_bundled_ref,
     resolve_ref_keeping_bundle,
     schema_with_bundle,
+    try_make_validator,
 )
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.media_types import is_json
@@ -101,8 +102,8 @@ class OpenApiAuthFlow:
                     value[name] = cast("JsonValue", privileged)
         # Servers often enforce password and email rules the schema omits; realistic values pass them.
         with_credentials = {**value, **{name: _generate_credential(name) for name in self.spec.credentials}}
-        validator = make_validator(schema, operation.schema.adapter.jsonschema_validator_cls)
-        return (with_credentials if validator.is_valid(with_credentials) else value), body.media_type
+        validator = try_make_validator(schema, operation.schema.adapter.jsonschema_validator_cls)
+        return (with_credentials if passes_validator(with_credentials, validator) else value), body.media_type
 
     def use_signed_up_account(
         self, sign_up_body: dict[str, JsonValue], sign_up_media_type: str, credentials: dict[str, JsonValue], token: str
