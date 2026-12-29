@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.shell import detect_shell, escape_for_shell, has_non_printable, quote_printable
+from schemathesis.core.transport import has_header
 
 if TYPE_CHECKING:
     from requests.models import CaseInsensitiveDict
@@ -19,6 +20,11 @@ class CurlCommand:
 
     warnings: list[str]
     """Warnings about non-printable characters or shell compatibility."""
+
+
+# Headers that curl sends unless told otherwise; `-d` adds the last one.
+_CURL_DEFAULT_HEADERS = ("User-Agent", "Accept")
+_CURL_DEFAULT_BODY_HEADERS = (*_CURL_DEFAULT_HEADERS, "Content-Type")
 
 
 def _escape_and_quote(value: str, warnings: list[str], ctx: str) -> str:
@@ -42,6 +48,8 @@ def generate(
     headers: dict[str, Any],
     known_generated_headers: dict[str, Any] | None,
 ) -> CurlCommand:
+    added_by_curl = _CURL_DEFAULT_HEADERS if body is None else _CURL_DEFAULT_BODY_HEADERS
+    left_out = [name for name in added_by_curl if not has_header(headers, name)]
     _filter_headers(headers, known_generated_headers or {})
     warnings: list[str] = []
     if method.upper() == "HEAD" and body is None:
@@ -58,6 +66,9 @@ def generate(
 
         escaped_header = _escape_and_quote(header, warnings, f"Header '{key}'")
         command += f" -H {escaped_header}"
+
+    for name in left_out:
+        command += f" -H '{name}:'"
 
     if body is not None:
         if isinstance(body, bytes):
