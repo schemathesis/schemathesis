@@ -9,7 +9,7 @@ import pytest
 import requests
 from _pytest.main import ExitCode
 from fastapi import FastAPI
-from flask import jsonify, redirect
+from flask import jsonify, redirect, request
 from hypothesis import HealthCheck, settings
 from werkzeug.exceptions import InternalServerError
 
@@ -22,6 +22,7 @@ from schemathesis.core.shell import MAX_SHELL_SCAN_BYTES, ShellType
 from schemathesis.generation.meta import (
     CaseMetadata,
     ComponentInfo,
+    CoverageScenario,
     FuzzingPhaseData,
     GenerationInfo,
     PhaseInfo,
@@ -30,6 +31,7 @@ from schemathesis.generation.meta import (
 from schemathesis.generation.modes import GenerationMode
 from test.apps.builders import make_permissive_flask_app
 from test.apps.catalog.openapi import users
+from test.specs.openapi.coverage.helpers import collect_cases
 from test.utils import run_given
 
 
@@ -755,3 +757,35 @@ def test_head_request_reproduced_with_head_option(ctx, app_runner, curl):
     command = operation.Case().as_curl_command(base_url=app_runner.openapi_url(app, path=""))
     assert curl.run(command).ret == 0
     assert command.startswith("curl -I ")
+
+
+@pytest.mark.parametrize("name", ["User-Agent", "Accept", "Content-Type"])
+def test_command_leaves_out_headers_that_curl_adds(ctx, app_runner, curl, name):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "parameters": [ctx.openapi.parameter("header", name, {"type": "string"})],
+                    "requestBody": {"required": True, "content": {"text/plain": {"schema": {"type": "string"}}}},
+                }
+            }
+        }
+    )
+    received = []
+
+    @app.route("/items", methods=["POST"])
+    def items():
+        received.append((name in request.headers, request.get_data(as_text=True)))
+        return ""
+
+    operation = schemathesis.openapi.from_url(app_runner.openapi_url(app))["/items"]["POST"]
+    case = next(
+        case
+        for case in collect_cases(operation, GenerationMode.NEGATIVE)
+        if case.meta.phase.data.scenario == CoverageScenario.MISSING_PARAMETER
+        and case.meta.phase.data.parameter == name
+    )
+    case.body, case.media_type = "a", "text/plain"
+    command = case.as_curl_command()
+    assert curl.run(command).ret == 0
+    assert received[-1] == (False, "a"), command
