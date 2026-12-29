@@ -74,6 +74,7 @@ _UNICODE_PROPERTY_RAW_MAP: dict[str, str] = {
     "M": _MARK_CLASS,
     "S": _SYMBOL_CLASS,
     "C": _CONTROL_CLASS,
+    "Cc": _CONTROL_CLASS,
     "Cntrl": _CONTROL_CLASS,
     "ASCII": _ASCII_CLASS,
     "Graph": _GRAPH_CLASS,
@@ -100,7 +101,7 @@ _UNICODE_SHORTHAND_MAP = (
 # Escapes standing on their own; the ones inside a class are inlined before these run.
 _UNICODE_PROPERTY_MAP = (
     *((rf"\p{{{name}}}", f"[{raw}]") for name, raw in _UNICODE_PROPERTY_RAW_MAP.items()),
-    *((rf"\P{{{name}}}", f"[^{_UNICODE_PROPERTY_RAW_MAP[name]}]") for name in ("L", "N", "Nd", "C", "M")),
+    *((rf"\P{{{name}}}", f"[^{_UNICODE_PROPERTY_RAW_MAP[name]}]") for name in ("L", "N", "Nd", "C", "Cc", "M")),
     *_UNICODE_SHORTHAND_MAP,
 )
 
