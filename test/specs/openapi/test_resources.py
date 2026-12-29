@@ -2342,6 +2342,49 @@ def test_top_level_array_body_variant_combines_item_fields(ctx):
     assert [variant.overlay for variant in variants] == [[{"groupId": "G-1", "ownerId": "O-1"}]]
 
 
+def test_body_with_thousands_of_nested_identifiers_keeps_related_values(ctx):
+    created = {"201": RESPONSE_WITH_ID}
+    line = {"type": "object", "properties": {name: {"type": "string"} for name in ("userId", "projectId", "taskId")}}
+    lines = {f"line{index}": line for index in range(40_000)}
+    schema = ctx.openapi.load_schema(
+        {
+            "/projects": {"post": {"responses": created}},
+            "/projects/{projectId}/tasks": {
+                "post": {
+                    "parameters": [ctx.openapi.parameter("path", "projectId", {"type": "string"})],
+                    "responses": created,
+                }
+            },
+            "/users": {"post": {"responses": created}},
+            "/reports": {
+                "post": {
+                    "requestBody": ctx.openapi.request_body({"type": "object", "properties": lines}),
+                    "responses": {"201": {"description": "Created"}},
+                }
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    repository = data_source.repository
+    repository.record_response(operation="POST /projects", status_code=201, payload={"id": "P-1"})
+    for task_id, project_id in (("T-2", "P-2"), ("T-1", "P-1")):
+        repository.record_response(
+            operation="POST /projects/{projectId}/tasks",
+            status_code=201,
+            payload={"id": task_id},
+            context={"projectId": project_id},
+        )
+    repository.record_response(operation="POST /users", status_code=201, payload={"id": "U-1"})
+
+    operation = schema["/reports"]["POST"]
+    variants = data_source.get_captured_variants(
+        operation=operation, location=ParameterLocation.BODY, schema=operation.body[0].optimized_schema
+    )
+    assert [variant.overlay for variant in variants] == [
+        dict.fromkeys(lines, {"userId": "U-1", "projectId": "P-1", "taskId": "T-1"})
+    ]
+
+
 def test_positive_form_urlencoded_body_pool_overlay_survives_form_prep(ctx):
     # Pool-captured form-urlencoded body values must reach the wire, not be filtered out before send.
     consumer_body_schema = {
