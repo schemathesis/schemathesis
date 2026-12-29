@@ -2617,6 +2617,43 @@ def test_canonical_string_format_binary_with_excluded_text(excluded):
         assert isinstance(value, Binary), value
 
 
+BINARY = {"type": "string", "format": "binary"}
+
+
+@pytest.mark.parametrize(
+    ("branches", "is_expected"),
+    [
+        (
+            [{**BINARY, "minLength": 1}, {"type": "string", "format": "uri"}],
+            lambda value: isinstance(value, Binary) and len(value.data) >= 1,
+        ),
+        (
+            [
+                {"type": "object", "properties": {"file": BINARY}, "required": ["file"]},
+                {
+                    "type": "object",
+                    "properties": {"file": BINARY, "name": {"type": "string"}},
+                    "required": ["file", "name"],
+                },
+            ],
+            lambda value: isinstance(value["file"], Binary) and not isinstance(value.get("name"), str),
+        ),
+    ],
+    ids=["text", "object"],
+)
+def test_canonical_one_of_references_with_binary_format(branches, is_expected):
+    definitions = {str(index): branch for index, branch in enumerate(branches)}
+    built = _canonical_strategy(
+        {"oneOf": [{"$ref": f"#/$defs/{name}"} for name in definitions], "$defs": definitions},
+        GenerationConfig(),
+        jsonschema_rs.Draft202012Validator,
+    )
+
+    @run_given(built, max_examples=25)
+    def test(value):
+        assert is_expected(value), value
+
+
 def test_canonical_format_drops_values_over_the_length_bound():
     # A format generator ignores length, so the bound is filtered: 32-character date-times must all be discarded.
     schema = {"type": "string", "format": "date-time", "maxLength": 25}

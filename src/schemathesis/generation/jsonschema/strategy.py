@@ -51,7 +51,7 @@ from schemathesis.core.output import truncate_json
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.validation import has_surrounding_whitespace
 from schemathesis.generation.jsonschema.context import Alphabet, StrategyContext
-from schemathesis.transport.serialization import Binary, contains_binary
+from schemathesis.transport.serialization import Binary, binary_as_text, contains_binary
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -1013,7 +1013,13 @@ def _element(items: jsonschema_rs.CanonicalSchema | None, ctx: StrategyContext) 
 # checks.
 @lru_cache(maxsize=4096)
 def _validator(schema: jsonschema_rs.CanonicalSchema) -> Callable[[JsonValue], bool]:
-    return build_validator_for(cast("JsonSchema", schema.to_json_schema())).is_valid
+    is_valid = build_validator_for(cast("JsonSchema", schema.to_json_schema())).is_valid
+
+    def accepts(value: JsonValue) -> bool:
+        # The validator raises an error on binary payloads.
+        return is_valid(binary_as_text(value) if contains_binary(value) else value)
+
+    return accepts
 
 
 def _allowed_values(

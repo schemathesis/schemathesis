@@ -168,6 +168,17 @@ def contains_binary(value: object) -> bool:
     return False
 
 
+def binary_as_text(value: JsonValue) -> JsonValue:
+    """Copy the value with each binary payload as text of the same length, one character per byte."""
+    if isinstance(value, Binary):
+        return value.data.decode("latin-1")
+    if isinstance(value, dict):
+        return {key: binary_as_text(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [binary_as_text(item) for item in value]
+    return value
+
+
 def serialize_json(value: Body) -> dict[str, Any]:
     if isinstance(value, bytes):
         # Possible to get via explicit examples, e.g. `externalValue`
