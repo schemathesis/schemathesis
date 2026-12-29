@@ -317,6 +317,41 @@ def test_replay_attempt_with_nothing_to_compare_does_not_count_as_a_pass(
     assert _list_crash_files(crash_dir) == [conformance]
 
 
+@pytest.mark.parametrize(
+    ("check", "method", "recorded", "current", "accepted", "expected"),
+    [
+        ("unsupported_method", "DELETE", 200, 429, ["2xx"], "ERROR"),
+        ("not_a_server_error", "DELETE", 500, 405, ["2xx"], "FIXED"),
+        ("positive_data_acceptance", "GET", 401, 401, ["2xx", "401"], "FIXED"),
+    ],
+    ids=["rate-limited", "undeclared-method-refused", "status-accepted-in-config"],
+)
+def test_replay_counts_only_responses_that_show_a_fix(
+    cli, app_runner, ctx, tmp_path, check, method, recorded, current, accepted, expected
+):
+    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
+    statuses = [recorded]
+
+    @app.route("/data", methods=["GET", "DELETE"])
+    def data():
+        return {}, statuses[-1] if request.method == method else 200
+
+    config = {
+        "phases": {"coverage": {"unexpected-methods": ["DELETE"]}},
+        "checks": {"positive_data_acceptance": {"expected-statuses": ["2xx"]}},
+    }
+    cli.run(app_runner.openapi_url(app), f"--checks={check}", "--phases=coverage", config=config)
+    recorded_files = _list_crash_files(crash_cache_dir(tmp_path))
+    assert recorded_files
+
+    statuses.append(current)
+    config["checks"]["positive_data_acceptance"]["expected-statuses"] = accepted
+    result = cli.main("replay", config=config)
+
+    assert {status for status, _ in _outcomes(result)} == {expected}, result.output
+    assert _list_crash_files(crash_cache_dir(tmp_path)) == (recorded_files if expected == "ERROR" else [])
+
+
 def test_replay_base_url_override(cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli):
     schema_url, base = _users_app(ctx, app_runner)
     # Recorded against a dead host; the live schema still loads and --url redirects traffic to it.
@@ -1920,7 +1955,7 @@ def test_replay_links_resolve_against_recorded_parent_not_previous_step(cli, app
     assert "FIXED" not in result.output, result.output
 
 
-def _items_app(ctx, app_runner, *, fixed=False):
+def _items_app(ctx, app_runner, *, fixed=False, delete_status=200):
     # Every POST creates a new id, so ids recorded in a crash file never exist on a later replay.
     item_id = ctx.openapi.parameter("path", "item_id", {"type": "integer"})
     app = ctx.openapi.make_flask_app(
@@ -1948,7 +1983,7 @@ def _items_app(ctx, app_runner, *, fixed=False):
             return jsonify({"error": "not found"}), 404
         if fixed:
             del items[item_id]
-        return jsonify({"id": item_id}), 200
+        return jsonify({"id": item_id}), delete_status
 
     @app.route("/items/latest")
     def latest():
@@ -2009,14 +2044,25 @@ def _items_chain(crash_factory, *, parent: int | None, request_headers: dict[str
     return crash
 
 
-def test_replay_is_fixed_once_a_deleted_item_is_not_found(cli, app_runner, ctx, tmp_path, crash_factory):
-    # The schema documents no 404, but the steps before it show that the base URL is right.
-    schema_url, _ = _items_app(ctx, app_runner, fixed=True)
+@pytest.mark.parametrize(
+    ("fixed", "delete_status", "expected"),
+    [
+        # The schema documents no 404, but the steps before it show that the base URL is right.
+        (True, 200, "FIXED"),
+        # Nothing was deleted, so reading the item is right.
+        (False, 409, "ERROR"),
+    ],
+    ids=["item-deleted", "delete-refused"],
+)
+def test_replay_reads_an_item_after_its_deletion(
+    cli, app_runner, ctx, tmp_path, crash_factory, fixed, delete_status, expected
+):
+    schema_url, _ = _items_app(ctx, app_runner, fixed=fixed, delete_status=delete_status)
     _open_writer(tmp_path, schema_url).write(_items_chain(crash_factory, parent=0))
 
     result = cli.main("replay")
 
-    assert _outcomes(result) == [("FIXED", "GET /items/{item_id}")], result.output
+    assert _outcomes(result) == [(expected, "GET /items/{item_id}")], result.output
 
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
