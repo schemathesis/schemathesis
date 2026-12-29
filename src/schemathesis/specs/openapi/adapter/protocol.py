@@ -85,6 +85,8 @@ class ParameterAdapter(SchemaVocabulary, Protocol):
 
     example_keyword: str
     examples_container_keyword: str
+    # Lowercase names of header parameters whose definitions the specification tells to ignore
+    ignored_header_parameters: frozenset[str]
 
     extract_parameter_schema: ExtractParameterSchema
     iter_parameters: IterParameters

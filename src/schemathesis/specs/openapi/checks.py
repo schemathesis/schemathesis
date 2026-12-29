@@ -1834,6 +1834,8 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
         and data.parameter_location == ParameterLocation.HEADER
         and data.scenario == CoverageScenario.MISSING_PARAMETER
     ):
+        if data.parameter.lower() in _get_openapi_schema(case).adapter.ignored_header_parameters:
+            return None
         # A hook can set the header again before the request is sent.
         if has_header(response.request.headers, data.parameter):
             return None
@@ -1984,7 +1986,7 @@ def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
         if isinstance(value, Mapping) and location == ParameterLocation.HEADER:
             value = _headers_as_read(value, case.operation)
         if isinstance(value, Mapping) and meta_for_location is not None and meta_for_location.mode.is_negative:
-            container = case.operation.get_parameter_set(location)
+            container = case.operation.get_parameter_set(location).without_ignored_headers()
             schema = container.schema
             properties = property_schemas(schema)
 
@@ -2084,6 +2086,11 @@ def _negates_declared_parameter(
 ) -> bool:
     """Whether `mutation` invalidates a declared parameter in a way that survives wire serialization."""
     if mutation.parameter_location != location or mutation.parameter is None:
+        return False
+    if (
+        location == ParameterLocation.HEADER
+        and mutation.parameter.lower() in container.adapter.ignored_header_parameters
+    ):
         return False
     if mutation.keywords == ("additionalProperties",):
         parameter = container.get(mutation.parameter)
