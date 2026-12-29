@@ -152,3 +152,56 @@ def test_stateful_body_generation_consumes_format_inferred_during_fuzzing(ctx):
         f"None of {len(stateful_commit_dates)} stateful `commitDate` draws match the inferred date-time format; "
         f"first few: {stateful_commit_dates[:5]}"
     )
+
+
+def test_fuzzing_continues_when_enum_error_names_enclosing_object(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/api/rules": {
+                "post": {
+                    "requestBody": {
+                        "required": True,
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"rule": {"allOf": [{"$ref": "#/components/schemas/Rule"}]}},
+                                    "required": ["rule"],
+                                }
+                            }
+                        },
+                    },
+                    "responses": {"200": {"description": "OK"}, "422": {"description": "Invalid"}},
+                }
+            }
+        },
+        components={
+            "schemas": {
+                "Rule": {
+                    "type": "object",
+                    "properties": {"operator": {"type": "string", "enum": ["=", "contains"]}},
+                    "required": ["operator"],
+                }
+            }
+        },
+    )
+
+    @app.route("/api/rules", methods=["POST"])
+    def rules():
+        operator = request.get_json()["rule"]["operator"]
+        if operator == "=":
+            return jsonify({})
+        message = (
+            f"Failed to deserialize the JSON body into the target type: rule: unknown variant `{operator}`, "
+            "expected `=` or `Contains` at line 1 column 31"
+        )
+        return message, 422, {"Content-Type": "text/plain; charset=utf-8"}
+
+    stream = EventStream(
+        ctx.openapi.load_app_schema(app),
+        phases=[PhaseName.COVERAGE, PhaseName.FUZZING],
+        modes=[GenerationMode.POSITIVE],
+        max_examples=5,
+    ).execute()
+
+    assert [str(event.value) for event in stream.find_all(events.NonFatalError)] == []
