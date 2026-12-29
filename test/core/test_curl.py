@@ -759,14 +759,23 @@ def test_head_request_reproduced_with_head_option(ctx, app_runner, curl):
     assert command.startswith("curl -I ")
 
 
-@pytest.mark.parametrize("name", ["User-Agent", "Accept", "Content-Type"])
-def test_command_leaves_out_headers_that_curl_adds(ctx, app_runner, curl, name):
+@pytest.mark.parametrize(
+    ("name", "media_type", "body", "expected"),
+    [
+        ("User-Agent", "text/plain", "a", "a"),
+        ("Accept", "text/plain", "a", "a"),
+        ("Content-Type", "text/plain", "a", "a"),
+        ("Content-Type", "application/json", {"a": 1}, '{"a": 1}'),
+        ("Content-Type", "application/x-www-form-urlencoded", {"a": 1}, "a=1"),
+    ],
+)
+def test_command_leaves_out_headers_that_curl_adds(ctx, app_runner, curl, name, media_type, body, expected):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
                 "post": {
                     "parameters": [ctx.openapi.parameter("header", name, {"type": "string"})],
-                    "requestBody": {"required": True, "content": {"text/plain": {"schema": {"type": "string"}}}},
+                    "requestBody": {"required": True, "content": {media_type: {"schema": {}}}},
                 }
             }
         }
@@ -785,7 +794,7 @@ def test_command_leaves_out_headers_that_curl_adds(ctx, app_runner, curl, name):
         if case.meta.phase.data.scenario == CoverageScenario.MISSING_PARAMETER
         and case.meta.phase.data.parameter == name
     )
-    case.body, case.media_type = "a", "text/plain"
+    case.body, case.media_type = body, media_type
     command = case.as_curl_command()
     assert curl.run(command).ret == 0
-    assert received[-1] == (False, "a"), command
+    assert received[-1] == (False, expected), command

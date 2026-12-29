@@ -105,6 +105,7 @@
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` and `ignored_auth` with a login in the URL or netrc.
 - False positive `negative_data_rejection` for omitted or invalid cookies when the session has valid ones.
+- False positive `negative_data_rejection` for omitted `Content-Type` headers that were still sent with JSON and form bodies.
 - False positive `negative_data_rejection` for omitted query parameters or credentials when the session has valid ones.
 - Missed `negative_data_rejection` failures for arrays and objects in query parameters.
 - False positive `negative_data_rejection` for omitted required headers that the session still sends.
