@@ -553,7 +553,7 @@ def test_pin_pattern_length_declines_when_zero_width_checks_reject_the_pinned_sh
         (r"\p{Digit}+", r"[0-9]+"),
         (r"\p{Alnum}+", r"[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F0-9]+"),
         (r"\p{Space}", r"[ \t\n\r\f\v]"),
-        (r"\p{Z}", r"[ \t\n\r\f\v]"),
+        (r"\p{Z}", r"[ \u00A0\u2000-\u200A\u202F\u205F\u3000]"),
         (r"\pL+", r"[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]+"),
         (r"\pN+", r"[0-9]+"),
         (r"\PL", r"[^a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]"),

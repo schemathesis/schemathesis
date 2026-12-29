@@ -1338,6 +1338,23 @@ def test_positive_arrays_reach_max_items_for_patterned_strings_with_min_length(c
     assert {len(case.body) for case in collect_coverage_cases(ctx, body, positive=True)} >= {49, 50}
 
 
+@pytest.mark.parametrize(
+    "pattern",
+    ["^\\p{Lu}+$", "^[^\\p{L}]+$", "^[\\p{L}\\p{Zs}]+$", "^\\p{Hiragana}+\\P{L}$"],
+    ids=["property", "negated-class", "class", "excluded-elsewhere"],
+)
+def test_unicode_property_pattern_length_boundaries(ctx, pattern):
+    body = {"type": "string", "pattern": pattern, "minLength": 3, "maxLength": 10}
+
+    assert {len(case.body) for case in collect_coverage_cases(ctx, body, positive=True)} >= {3, 4, 9, 10}
+    scenarios = {case.meta.phase.data.scenario for case in collect_coverage_cases(ctx, body)}
+    assert scenarios >= {
+        CoverageScenario.INVALID_PATTERN,
+        CoverageScenario.STRING_BELOW_MIN_LENGTH,
+        CoverageScenario.STRING_ABOVE_MAX_LENGTH,
+    }
+
+
 def test_positive_oversized_strings_only_for_unbounded_body_strings(ctx):
     body = {
         "type": "object",

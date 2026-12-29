@@ -5,6 +5,7 @@ import re._constants as sre
 import re._parser as sre_parse
 import string
 import sys
+import unicodedata
 import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -16,18 +17,22 @@ from schemathesis.core.jsonschema import pattern_matcher
 
 # Python approximations of PCRE/Java/JS Unicode property escapes, covering Latin-based scripts
 _LETTER_CLASS = r"a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F"
-_LETTER_UPPER_CLASS = r"A-Z\u00C0-\u00D6\u00D8-\u00DE\u0100-\u0136\u0139-\u0147\u014A-\u0178\u0179-\u017D"
-_LETTER_LOWER_CLASS = r"a-z\u00DF-\u00F6\u00F8-\u00FF\u0101-\u0137\u013A-\u0148\u014B-\u0177\u017A-\u017E"
+# Cases alternate between neighbours past Latin-1, so no range covers one of them.
+_LETTER_UPPER_CLASS, _LETTER_LOWER_CLASS = (
+    "".join(rf"\u{code:04X}" for code in range(0x250) if unicodedata.category(chr(code)) == category)
+    for category in ("Lu", "Ll")
+)
 _OTHER_LETTER_CLASS = r"\u00AA\u00BA\u01BB\u01C0-\u01C3\u0294"
 _DIGIT_CLASS = r"0-9"
 _ALNUM_CLASS = rf"{_LETTER_CLASS}{_DIGIT_CLASS}"
 _SPACE_CLASS = r" \t\n\r\f\v"
+_SEPARATOR_CLASS = r" \u00A0\u2000-\u200A\u202F\u205F\u3000"
 _XDIGIT_CLASS = r"0-9A-Fa-f"
 _ASCII_CLASS = r"\x00-\x7F"
 # Punctuation: ASCII + Latin-1 Supplement + General Punctuation
 _PUNCT_CLASS = r"!\"#%&'()*,\-./:;?@\[\\\]_{}\u00A1\u00A7\u00AB\u00B6\u00B7\u00BB\u00BF\u2010-\u2027\u2030-\u203E"
 # Combining marks (common diacritical marks)
-_MARK_CLASS = r"\u0300-\u036F\u0483-\u0489\u1DC0-\u1DFF\u20D0-\u20FF"
+_MARK_CLASS = r"\u0300-\u036F\u0483-\u0489\u1DC0-\u1DFF\u20D0-\u20F0"
 # Symbols: currency, math, misc symbols
 _SYMBOL_CLASS = r"$+<=>^`|~\u00A2-\u00A6\u00A8\u00A9\u00AC\u00AE-\u00B1\u00B4\u00D7\u00F7\u2200-\u22FF\u2600-\u26FF"
 # Control characters
@@ -67,8 +72,8 @@ _UNICODE_PROPERTY_RAW_MAP: dict[str, str] = {
     "XDigit": _XDIGIT_CLASS,
     "Alnum": _ALNUM_CLASS,
     "Space": _SPACE_CLASS,
-    "Z": _SPACE_CLASS,
-    "Zs": _SPACE_CLASS,
+    "Z": _SEPARATOR_CLASS,
+    "Zs": _SEPARATOR_CLASS,
     "P": _PUNCT_CLASS,
     "Punct": _PUNCT_CLASS,
     "M": _MARK_CLASS,
@@ -365,6 +370,7 @@ def normalize_regex(pattern: object) -> str | None:
     return None
 
 
+_POSIX_NAME_RE = re.compile(r"\[:\^?[a-zA-Z]+:\]")
 _POSIX_CLASS_RE = re.compile(r"\[\[:\^?[a-zA-Z]+:\]")
 
 
@@ -375,6 +381,15 @@ def is_valid_jsonschema_rs_regex(pattern: str) -> bool:
 
 def enforced_pattern(pattern: object) -> str | None:
     """The pattern a schema keeps, or `None` when the validator cannot compile it and it is dropped."""
+    # Python's stand-in for a Unicode property is approximate, so the validator reads the property itself. POSIX classes
+    # still need the translation: the validator takes them for literal characters.
+    if (
+        isinstance(pattern, str)
+        and (r"\p" in pattern or r"\P" in pattern)
+        and _POSIX_NAME_RE.search(pattern) is None
+        and is_valid_jsonschema_rs_regex(pattern)
+    ):
+        return pattern
     translated = normalize_regex(pattern)
     current = translated if translated is not None else pattern
     if not isinstance(current, str) or not is_valid_jsonschema_rs_regex(current):
@@ -394,6 +409,72 @@ def is_valid_python_regex(pattern: str) -> bool:
         return True
     except re.error:
         return False
+
+
+@lru_cache(maxsize=256)
+def python_pattern(pattern: object) -> str | None:
+    """`pattern` in a form Python `re` compiles, or `None`. Approximate, so check drawn values against the original."""
+    if not isinstance(pattern, str):
+        return None
+    return pattern if is_valid_python_regex(pattern) else normalize_regex(pattern)
+
+
+_LAST_LATIN_CODEPOINT = 0x24F
+# Categories holding the members of a property its class above leaves out, for names that are not categories themselves.
+_PROPERTY_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "Alpha": ("L", "M", "Nl", "So"),
+    "Alnum": ("L", "M", "N", "So"),
+    "Digit": ("Nd",),
+    "Upper": ("Lu", "Nl", "So"),
+    "IsLetter": ("L",),
+    "Space": ("Cc", "Z"),
+    "Blank": ("Zs",),
+    "Graph": ("Cf", "Co", "L", "M", "N", "P", "S"),
+    "Print": ("Cf", "Co", "L", "M", "N", "P", "S", "Zs"),
+    "Punct": ("P",),
+    "Greek": ("L", "M", "N", "S"),
+    "Cyrillic": ("L", "M"),
+    "Han": ("Lo", "Lm", "Nl"),
+    "Hiragana": ("L", "So"),
+    "Katakana": ("L", "So"),
+    "Hangul": ("Lo", "M", "So"),
+}
+_NEGATED_CLASS_OR_PROPERTY = re.compile(r"\[\^(?:\\.|[^\]\\])*\]|\\P(?:\{\w+\}|\w)")
+_PROPERTY_NAME = re.compile(r"\\[pP](?:\{(\w+)\}|(\w))")
+
+
+class NegatedProperties(NamedTuple):
+    """Characters to keep out of a string so a negated Unicode property never lets a member through."""
+
+    categories: tuple[str, ...]
+    # Latin characters stay drawable whatever their category, as the property classes list them.
+    latin: str
+
+
+@lru_cache(maxsize=256)
+def negated_properties(pattern: str) -> NegatedProperties | None:
+    r"""What to avoid when drawing for `[^\p{L}]` or `\P{L}`, whose class lists only some letters."""
+    names = {
+        braced or shorthand
+        for negated in _NEGATED_CLASS_OR_PROPERTY.findall(pattern)
+        for braced, shorthand in _PROPERTY_NAME.findall(negated)
+    }
+    # The validator may know a newer Unicode version, where an unassigned character belongs to the property.
+    categories = {"Cn"}
+    unlisted: set[str] = set()
+    for name in names & _UNICODE_PROPERTY_RAW_MAP.keys():
+        found = _PROPERTY_CATEGORIES.get(name) or ((name,) if len(name) <= 2 else ())
+        categories.update(found)
+        listed = re.compile(f"[{_UNICODE_PROPERTY_RAW_MAP[name]}]")
+        unlisted.update(
+            char
+            for char in map(chr, range(_LAST_LATIN_CODEPOINT + 1))
+            if unicodedata.category(char).startswith(found) and not listed.match(char)
+        )
+    if categories == {"Cn"}:
+        return None
+    latin = "".join(char for char in map(chr, range(_LAST_LATIN_CODEPOINT + 1)) if char not in unlisted)
+    return NegatedProperties(tuple(sorted(categories)), latin)
 
 
 REPEATS = (sre.MIN_REPEAT, sre.MAX_REPEAT, sre.POSSESSIVE_REPEAT)

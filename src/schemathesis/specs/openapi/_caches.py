@@ -16,6 +16,8 @@ def clear_all() -> None:
     """Empty every process-wide cache that generation fills per schema."""
     DEFAULT_GENERATION_SESSION.close()
     patterns.normalize_regex.cache_clear()
+    patterns.python_pattern.cache_clear()
+    patterns.negated_properties.cache_clear()
     patterns._parse_regex.cache_clear()
     patterns.pattern_length_bounds.cache_clear()
     patterns.matches_every_string.cache_clear()

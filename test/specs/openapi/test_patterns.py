@@ -1,3 +1,4 @@
+import json
 import re
 from itertools import product
 
@@ -12,6 +13,7 @@ from schemathesis.core.jsonschema import FANCY_REGEX_OPTIONS
 from schemathesis.engine import from_schema
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import examples
+from schemathesis.openapi.checks import JsonSchemaError
 from schemathesis.specs.openapi.converter import update_pattern_in_schema
 from test.utils import run_given
 
@@ -287,9 +289,9 @@ LETTERS = r"^[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]+$"
 @pytest.mark.parametrize(
     ("pattern", "expected"),
     [
-        (r"^[\p{L}]+$", LETTERS),
+        (r"^[\p{L}]+$", r"^[\p{L}]+$"),
         (r"^[\p{L]+$", None),
-        (r"^[\pL]+$", LETTERS),
+        (r"^[\pL]+$", r"^[\pL]+$"),
         (r"^[\pQ]\pL$", None),
         (r"^[[:alpha:]]+$", LETTERS),
         (r"^[[:digit:]]x[[:alpha]$", r"^[0-9]x[\[:alpha]$"),
@@ -307,7 +309,7 @@ LETTERS = r"^[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]+$"
         "unclosed-named-group",
     ],
 )
-def test_pcre_class_syntax_is_translated_or_dropped(ctx, pattern, expected):
+def test_pcre_class_syntax_is_kept_translated_or_dropped(ctx, pattern, expected):
     operation = ctx.openapi.load_operation(
         "GET /items",
         {
@@ -507,3 +509,65 @@ def test_coverage_phase_header_values_match_pattern(ctx, pattern, meaning):
     validator = jsonschema_rs.validator_for({"type": "string", "pattern": meaning})
     assert values
     assert all(validator.is_valid(value) for value in values), values
+
+
+UNICODE_PROPERTY_PATTERNS = [
+    r"^\p{Lu}{8}$",
+    r"^a\p{Zs}b$",
+    r"^\P{L}{20}$",
+    r"^[^\p{L}]{20}$",
+    r"^\p{L}\P{L}{10}$",
+    r"^\p{M}{8}$",
+    r"^[^\p{Alpha}]{20}$",
+    r"^[^\p{Han}]{50}$",
+    r"^\p{Hiragana}{3}\P{L}$",
+]
+
+
+@pytest.mark.parametrize("pattern", UNICODE_PROPERTY_PATTERNS)
+def test_generated_values_match_unicode_property_pattern(ctx, pattern):
+    body_schema = {"type": "string", "pattern": pattern}
+    operation = ctx.openapi.load_operation("POST /items", {"requestBody": ctx.openapi.request_body(body_schema)})
+    validator = jsonschema_rs.validator_for(body_schema)
+
+    # Most classes draw a wrong character only now and then.
+    @run_given(operation.as_strategy(), max_examples=100, derandomize=True)
+    def check(case):
+        assert validator.is_valid(case.body), case.body
+
+
+@pytest.mark.parametrize("pattern", [r"^[a-z]+-[^\p{L}]+$", r"^([^\p{L}]|[a-z])+$"], ids=["sequence", "alternation"])
+def test_negated_unicode_property_keeps_other_parts_of_the_pattern(ctx, pattern):
+    operation = ctx.openapi.load_operation(
+        "POST /items", {"requestBody": ctx.openapi.request_body({"type": "string", "pattern": pattern})}
+    )
+    bodies = [case.body for case in examples.generate_many(operation.as_strategy(), 50)]
+    assert any(character.isalpha() for body in bodies for character in body), bodies
+    assert any(ord(character) > 0x24F for body in bodies for character in body), bodies
+
+
+@pytest.mark.parametrize(
+    ("pattern", "valid", "invalid"),
+    [
+        (r"^\p{L}+$", "\u0434\u043e\u043c", "123"),
+        (r"^\p{Lu}$", "\u0414", "\u0434"),
+        (r"^\p{N}{2}$", "\u0664\u0665", "ab"),
+        (r"^a\p{Zs}b$", "a\u00a0b", "a\tb"),
+    ],
+    ids=["letters", "uppercase", "numbers", "spaces"],
+)
+def test_response_matches_unicode_property_pattern(ctx, response_factory, pattern, valid, invalid):
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {
+            "responses": {
+                "200": {
+                    "description": "OK",
+                    "content": {"application/json": {"schema": {"type": "string", "pattern": pattern}}},
+                }
+            }
+        },
+    )
+    assert operation.validate_response(response_factory.requests(content=json.dumps(valid).encode())) is None
+    with pytest.raises(JsonSchemaError, match="does not match"):
+        operation.validate_response(response_factory.requests(content=json.dumps(invalid).encode()))

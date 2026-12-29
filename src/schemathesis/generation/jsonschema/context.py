@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     import jsonschema_rs
     from hypothesis.strategies import SearchStrategy
 
+    from schemathesis.core.jsonschema.patterns import NegatedProperties
     from schemathesis.generation.jsonschema.strategy import _Node
 
 
@@ -30,9 +31,11 @@ class Alphabet:
     name_characters: str | None = None
     # Characters generated keys never contain, on top of `exclude_characters`.
     exclude_name_characters: str = ""
+    # What a negated Unicode property in the pattern rules out.
+    negated: NegatedProperties | None = None
 
     def as_strategy(self) -> SearchStrategy[str]:
-        return _characters(self.allow_x00, self.codec, self.max_codepoint, self.exclude_characters)
+        return _characters(self.allow_x00, self.codec, self.max_codepoint, self.exclude_characters, self.negated)
 
     def names_as_strategy(self) -> SearchStrategy[str]:
         if self.name_characters is None:
@@ -55,18 +58,34 @@ def _sampled_characters(characters: str) -> SearchStrategy[str]:
 
 
 def _characters(
-    allow_x00: bool, codec: str | None, max_codepoint: int | None, exclude_characters: str
+    allow_x00: bool,
+    codec: str | None,
+    max_codepoint: int | None,
+    exclude_characters: str,
+    negated: NegatedProperties | None = None,
 ) -> SearchStrategy[str]:
     from hypothesis import strategies as st
 
     if not allow_x00 and "\x00" not in exclude_characters:
         exclude_characters += "\x00"
-    if codec is None:
-        # Lone surrogates cannot be encoded for the wire.
-        return st.characters(
-            max_codepoint=max_codepoint, exclude_characters=exclude_characters, exclude_categories=["Cs"]
+    # Lone surrogates cannot be encoded for the wire.
+    exclude_categories: tuple[str, ...] = () if codec is not None else ("Cs",)
+    include_characters = ""
+    if negated is not None:
+        exclude_categories += negated.categories
+        include_characters = "".join(
+            character
+            for character in negated.latin.encode(codec or "utf-8", "ignore").decode(codec or "utf-8")
+            if character not in exclude_characters and (max_codepoint is None or ord(character) <= max_codepoint)
         )
-    return st.characters(codec=codec, max_codepoint=max_codepoint, exclude_characters=exclude_characters)
+    return st.characters(
+        codec=codec,
+        max_codepoint=max_codepoint,
+        exclude_characters=exclude_characters,
+        include_characters=include_characters,
+        # Hypothesis types categories as literals, and these are read from a pattern.
+        exclude_categories=exclude_categories or None,  # type: ignore[arg-type]
+    )
 
 
 @dataclass(frozen=True, slots=True)
