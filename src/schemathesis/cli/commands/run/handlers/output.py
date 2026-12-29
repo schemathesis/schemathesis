@@ -326,8 +326,11 @@ def _missing_auth_block(ctx: ExecutionContext) -> WarningBlock:
         )
         for status_code, labels in missing_auth.items()
     ]
+    # A warning needs responses, which come after the schema is loaded.
+    assert ctx.api_schema is not None
     groups[-1].tips = [
-        ctx.warnings.auth_flow_suggestion or "Ensure valid authentication credentials are set via `--auth` or `-H`"
+        ctx.warnings.auth_flow_suggestion
+        or f"Ensure valid authentication credentials are set via {ctx.api_schema.credential_options}"
     ]
     unauthenticated = ctx.status_code_for(StatusClass.UNAUTHENTICATED)
     forbidden = ctx.status_code_for(StatusClass.FORBIDDEN)

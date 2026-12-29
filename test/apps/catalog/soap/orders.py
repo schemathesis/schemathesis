@@ -204,18 +204,20 @@ def calculator(version: str = "1.1") -> SoapApp:
     return SoapApp(server=app)
 
 
-def orders_with_response(respond: Callable[[], tuple[str, int]]) -> SoapApp:
+def orders_with_response(respond: Callable[[], tuple[str, int]], version: str = "1.1") -> SoapApp:
     """Service that answers every call with the content of `Body` and the status from `respond`; text has no envelope."""
     app = Flask("orders")
 
     @app.route("/soap", methods=["GET", "POST"])
     def soap() -> Response:
         if request.method == "GET":
-            return Response(orders_wsdl(request.base_url), content_type="text/xml")
+            return Response(orders_wsdl(request.base_url, version=version), content_type="text/xml")
         content, status = respond()
         if content.startswith("<"):
-            content = f'<soap:Envelope xmlns:soap="{ENVELOPES["1.1"]}"><soap:Body>{content}</soap:Body></soap:Envelope>'
-        return Response(content, status=status, content_type="text/xml")
+            content = (
+                f'<soap:Envelope xmlns:soap="{ENVELOPES[version]}"><soap:Body>{content}</soap:Body></soap:Envelope>'
+            )
+        return Response(content, status=status, content_type=CONTENT_TYPES[version])
 
     return SoapApp(server=app)
 

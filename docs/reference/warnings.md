@@ -41,7 +41,7 @@ Authentication failed: 1 operation returned only 401/403 responses
 💡 Ensure valid authentication credentials are set via `--auth` or `-H`
 ```
 
-**Trigger**: At least 90% of requests returned HTTP 401 or 403.
+**Trigger**: At least 90% of requests returned HTTP 401 or 403, or a SOAP fault about a WS-Security login.
 
 In this situation, most likely the credentials are missing or invalid/insufficient. Re-check if you provided proper auth.
 

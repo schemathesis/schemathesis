@@ -255,6 +255,11 @@ class BaseSchema(Mapping):
         """Sign-up and login flow the schema declares, or `None` when there is none."""
         return None
 
+    @property
+    def credential_options(self) -> str:
+        """Where users set credentials, for messages."""
+        return "`--auth` or `-H`"
+
     @cached_property
     def reauth_retry_statuses(self) -> frozenset[int]:
         return compute_retry_on_statuses(self)

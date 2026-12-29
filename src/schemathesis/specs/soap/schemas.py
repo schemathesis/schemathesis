@@ -102,7 +102,7 @@ if TYPE_CHECKING:
 
 MEDIA_TYPES = {"1.1": "text/xml; charset=utf-8", "1.2": "application/soap+xml; charset=utf-8"}
 # Statuses that stand for what a fault says. HTTP bindings send most faults with status 500.
-REJECTION_STATUS = 400
+_FAULT_STATUSES = {FaultKind.REJECTION: 400, FaultKind.UNAUTHENTICATED: 401}
 SERVER_ERROR_STATUS = 500
 # Rejections that are not about the data in the request.
 ACCESS_STATUSES = (401, 403, 429)
@@ -280,6 +280,10 @@ class SoapSchema(BaseSchema):
     @override
     def operation_label_for_display(self, operation_label: str | None) -> str | None:
         return operation_label
+
+    @property
+    def credential_options(self) -> str:
+        return "`--auth`, `-H` or `[auth.ws_security]` in `schemathesis.toml`"
 
     @override
     def get_tags(self, operation: APIOperation) -> list[str] | None:
@@ -613,8 +617,8 @@ class SoapSchema(BaseSchema):
         kind = self._error_kind(response)
         if kind is FaultKind.SERVER_ERROR:
             return SERVER_ERROR_STATUS
-        if kind is FaultKind.REJECTION and response.status_code not in ACCESS_STATUSES:
-            return REJECTION_STATUS
+        if kind in _FAULT_STATUSES and response.status_code not in ACCESS_STATUSES:
+            return _FAULT_STATUSES[kind]
         return response.status_code
 
     @override

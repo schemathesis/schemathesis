@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from schemathesis.specs.soap.envelope import ENVELOPE_NAMESPACES
+from schemathesis.specs.soap.security import WSSE_NAMESPACE
 from schemathesis.specs.soap.wsdl import local_name
 
 if TYPE_CHECKING:
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 
 # Codes some servers write in place of the standard ones, with their namespace.
 DISPATCHER_NAMESPACE = "http://schemas.microsoft.com/net/2005/12/windowscommunicationfoundation/dispatcher"
+# Some toolkits hide the standard code of a refused login behind this one.
+_HIDDEN_LOGIN_ERROR = ("http://ws.apache.org/wss4j", "SecurityError")
 # Reason some toolkits give, with the code for server errors, when they cannot read a value in the request.
 _UNREADABLE_VALUE = "SOAP-ERROR: Encoding: Violation of encoding rules"
 # MySQL and MariaDB: the character set of the database does not have the text, which is the same defect in every column.
@@ -39,6 +42,8 @@ _MAX_CAUSE_LENGTH = 1000
 class FaultKind(enum.Enum):
     # The service refused the request.
     REJECTION = enum.auto()
+    # The service refused the login or its absence.
+    UNAUTHENTICATED = enum.auto()
     # The service failed while processing the request.
     SERVER_ERROR = enum.auto()
     # The code does not say who is responsible.
@@ -68,8 +73,8 @@ _CODES = {
 
 @dataclass(slots=True)
 class Fault:
-    # Namespace of the first code.
-    namespace: str
+    # Namespace of the code, then of its subcodes. SOAP 1.1 has one for all of them.
+    namespaces: list[str]
     # Local name of the code, then of its subcodes.
     codes: list[str]
     reason: str
@@ -78,9 +83,12 @@ class Fault:
 
     @property
     def kind(self) -> FaultKind:
+        # Toolkits blame either side for it in the first code.
+        if WSSE_NAMESPACE in self.namespaces or (self.namespaces[-1], self.codes[-1]) == _HIDDEN_LOGIN_ERROR:
+            return FaultKind.UNAUTHENTICATED
         if self.reason == _UNREADABLE_VALUE:
             return FaultKind.REJECTION
-        return _CODES.get(self.namespace, {}).get(self.codes[0], FaultKind.UNKNOWN)
+        return _CODES.get(self.namespaces[0], {}).get(self.codes[0], FaultKind.UNKNOWN)
 
     @property
     def code(self) -> str:
