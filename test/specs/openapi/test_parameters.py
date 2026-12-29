@@ -359,6 +359,7 @@ def test_nullable_body_behind_a_reference(ctx):
         {
             "parameters": [{"$ref": "#/parameters/Foo"}],
         },
+        version="2.0",
         parameters={
             "Foo": {
                 "name": "payload",

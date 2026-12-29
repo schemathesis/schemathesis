@@ -24,6 +24,7 @@
 - Runtime error on YAML values with an explicit `!!timestamp` tag.
 - Internal error during automatic sign-up caused by `nullable` or `$ref` credentials schemas.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
+- Traceback ending the run on API keys or Open API 3 parameters with `in: body`.
 - Traceback ending the whole run on malformed URLs in `servers`, like `http://[::1/`.
 - Runs ending without a summary when a custom format fails during automatic sign-up.
 - Runs ending with an internal error on malformed parameters, `consumes`, `operationId` or `null` operations.
