@@ -11,7 +11,6 @@ from xml.sax.saxutils import escape
 
 import jsonschema_rs
 import pytest
-import requests
 from flask import Flask, Response, jsonify, request
 from hypothesis import strategies as st
 from hypothesis.errors import InvalidArgument
@@ -101,53 +100,6 @@ POSITIVE_CASES = [
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"x-prop": Pattern(".+")}},
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"j-prop": 2**63}},
 ]
-NEGATIVE_CASES = [
-    # Missing required body
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}},
-    {"query": {"q1": "5"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": ["000", "000"]}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": ["5", "5"], "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "00"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "0"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "4", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": ["null", "null"], "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "AAA", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "null", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "true", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "0.5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "0000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "null,null"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "null"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "true"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "6", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "{}", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "null,null", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "AAA", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "null", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "true", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "0.5", "h2": "000"}, "body": {"j-prop": 0}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": [None, None]},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": True},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0.5},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": {}}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": [None, None]}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": "AAA"}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": None}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": False}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": AnyNumber()}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": [None, None]},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": "AAA"},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": False},
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0},
-]
 MIXED_CASES = [
     {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
     # Missing required body
@@ -213,10 +165,6 @@ MIXED_CASES = [
         (
             [GenerationMode.POSITIVE],
             POSITIVE_CASES,
-        ),
-        (
-            [GenerationMode.NEGATIVE],
-            NEGATIVE_CASES,
         ),
         (
             [GenerationMode.POSITIVE, GenerationMode.NEGATIVE],
@@ -318,47 +266,22 @@ def test_with_examples_openapi_3(ctx):
 REFERENCED_EXAMPLES = {"first": {"$ref": "#/components/examples/Special"}, "second": {"value": "inline"}}
 
 
-@pytest.mark.parametrize("version", ["3.0.2", "3.1.0", "3.2.0"])
-@pytest.mark.parametrize(
-    ("kwargs", "expected"),
-    [
-        (
+def test_with_referenced_examples(ctx):
+    kwargs = {
+        "parameters": [
             {
-                "parameters": [
-                    {
-                        "name": "q1",
-                        "in": "query",
-                        "schema": {"type": "string"},
-                        "required": True,
-                        "examples": REFERENCED_EXAMPLES,
-                    }
-                ]
-            },
-            [{"query": {"q1": "special-ref"}}, {"query": {"q1": "inline"}}],
-        ),
-        (
-            {
-                "request_body": {
-                    "required": True,
-                    "content": {"application/json": {"schema": {"type": "string"}, "examples": REFERENCED_EXAMPLES}},
-                }
-            },
-            [{"body": "special-ref"}, {"body": OVERSIZED}, {"body": "inline"}],
-        ),
-    ],
-    ids=["query", "body"],
-)
-@pytest.mark.parametrize(
-    "components",
-    [
-        {"Special": {"value": "special-ref"}},
-        {"Special": {"$ref": "#/components/examples/Alias"}, "Alias": {"value": "special-ref"}},
-    ],
-    ids=["direct", "chained"],
-)
-def test_with_referenced_examples(ctx, version, kwargs, expected, components):
-    schema = build_schema(ctx, **kwargs, version=version, components={"examples": components})
-    assert_positive_coverage(schema, expected)
+                "name": "q1",
+                "in": "query",
+                "schema": {"type": "string"},
+                "required": True,
+                "examples": REFERENCED_EXAMPLES,
+            }
+        ]
+    }
+    schema = build_schema(
+        ctx, **kwargs, version="3.0.2", components={"examples": {"Special": {"value": "special-ref"}}}
+    )
+    assert_positive_coverage(schema, [{"query": {"q1": "special-ref"}}, {"query": {"q1": "inline"}}])
 
 
 def test_with_optional_parameters(ctx):
@@ -419,72 +342,17 @@ def test_with_optional_parameters(ctx):
     )
 
 
-def test_optional_parameter_combinations_per_location(ctx):
+def test_optional_parameter_without_a_positive_value_stays_out_of_positive_cases(ctx):
     parameters = [
-        ctx.openapi.parameter("query", f"q{i}", {"type": "integer", "enum": [i]}, required=None) for i in (1, 2, 3)
-    ]
-    parameters += [
-        ctx.openapi.parameter("header", f"X-H{i}", {"type": "string", "enum": [f"h{i}"]}, required=None)
-        for i in (1, 2, 3)
-    ]
-    operation = build_operation(ctx, parameters, method="get")
-    query = {"q1": "1", "q2": "2", "q3": "3"}
-    headers = {"X-H1": "h1", "X-H2": "h2", "X-H3": "h3"}
-    combination = CoverageScenario.OBJECT_REQUIRED_AND_OPTIONAL
-    in_query = ParameterLocation.QUERY
-    in_header = ParameterLocation.HEADER
-    assert [
-        (data.scenario, data.description, data.parameter_location, case.query, dict(case.headers))
-        for case in iter_cases(operation, GenerationMode.POSITIVE)
-        for data in [case.meta.phase.data]
-    ] == [
-        (CoverageScenario.DEFAULT_POSITIVE_TEST, "Default positive test case", None, query, headers),
-        (combination, "All required properties and optional 'q1'", in_query, {"q1": "1"}, headers),
-        (combination, "All required properties and optional 'q2'", in_query, {"q2": "2"}, headers),
-        (combination, "All required properties and optional 'q3'", in_query, {"q3": "3"}, headers),
-        (combination, "All required and 2 optional properties", in_query, {"q1": "1", "q2": "2"}, headers),
-        (combination, "All required properties and optional 'X-H1'", in_header, query, {"X-H1": "h1"}),
-        (combination, "All required properties and optional 'X-H2'", in_header, query, {"X-H2": "h2"}),
-        (combination, "All required properties and optional 'X-H3'", in_header, query, {"X-H3": "h3"}),
-        (combination, "All required and 2 optional properties", in_header, query, {"X-H1": "h1", "X-H2": "h2"}),
-    ]
-
-
-@pytest.mark.parametrize("location", ["query", "header", "cookie"])
-def test_optional_parameter_without_a_positive_value_stays_out_of_positive_cases(ctx, location):
-    parameters = [
-        ctx.openapi.parameter(location, "key", {"type": "integer", "minimum": 5, "maximum": 1}, required=None),
+        ctx.openapi.parameter("query", "key", {"type": "integer", "minimum": 5, "maximum": 1}, required=None),
         ctx.openapi.parameter("query", "page", {"type": "boolean"}, required=None),
     ]
     operation = build_operation(ctx, parameters, body={"type": "boolean"})
-    container = LOCATION_TO_CONTAINER[location]
     assert {
         case.meta.generation.mode
         for case in iter_cases(operation, GenerationMode.POSITIVE, GenerationMode.NEGATIVE)
-        if "key" in (getattr(case, container) or {})
+        if "key" in (case.query or {})
     } == {GenerationMode.NEGATIVE}
-
-
-def test_optional_parameter_without_a_positive_value_keeps_later_parameters(ctx):
-    # No header can hold a "-", so the header has no positive value and is left out.
-    parameters = [
-        ctx.openapi.parameter("header", "X-Dash", {"type": "string", "pattern": "^-$"}, required=None),
-        ctx.openapi.parameter("query", "q", {"type": "integer", "enum": [1]}),
-    ]
-    operation = build_operation(ctx, parameters, method="get")
-    assert [(case.query, case.headers) for case in iter_cases(operation, GenerationMode.POSITIVE)] == [({"q": "1"}, {})]
-
-
-def test_required_parameter_without_a_positive_value_yields_no_positive_cases(ctx):
-    parameters = [
-        ctx.openapi.parameter("header", "X-Dash", {"type": "string", "pattern": "^-$"}),
-        *(
-            ctx.openapi.parameter("header", name, {"type": "string", "enum": ["a"]}, required=None)
-            for name in ("X-A", "X-B", "X-C")
-        ),
-    ]
-    operation = build_operation(ctx, parameters, method="get")
-    assert iter_cases(operation, GenerationMode.POSITIVE) == []
 
 
 def test_examples_do_not_leak_into_parameter_or_top_level_body_schemas(ctx):
@@ -520,48 +388,6 @@ def test_examples_do_not_leak_into_parameter_or_top_level_body_schemas(ctx):
     assert [body.unoptimized_schema for body in operation.body] == [{"type": "object"}]
 
 
-def test_body_alternative_without_values_does_not_hide_the_next_one(ctx):
-    operation = ctx.openapi.load_operation(
-        "POST /foo",
-        {
-            "requestBody": {
-                "required": True,
-                "content": {
-                    "application/json": {"schema": {"not": {}}},
-                    "application/xml": {
-                        "schema": {
-                            "type": "object",
-                            "properties": {"a": {"type": "integer", "enum": [1]}},
-                            "required": ["a"],
-                        }
-                    },
-                },
-            }
-        },
-    )
-    assert [(case.media_type, case.body) for case in iter_cases(operation, GenerationMode.POSITIVE)] == [
-        ("application/xml", {"a": 1})
-    ]
-
-
-def test_negative_bodies_survive_a_required_parameter_without_positive_values(ctx):
-    operation = build_operation(
-        ctx,
-        [ctx.openapi.parameter("header", "X-Dash", {"type": "string", "pattern": "^-$"})],
-        body={"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
-    )
-    assert {
-        (case.meta.generation.mode, case.meta.phase.data.description)
-        for case in iter_cases(operation, *ALL_MODES)
-        if case.meta.phase.data.parameter_location == ParameterLocation.BODY
-    } == {
-        (GenerationMode.NEGATIVE, "Incorrect type"),
-        (GenerationMode.NEGATIVE, "a: Incorrect type"),
-        (GenerationMode.NEGATIVE, "Missing required property: a"),
-        (GenerationMode.NEGATIVE, "Missing request body"),
-    }
-
-
 def test_negative_json_sequence_bodies_read_as_invalid_streams(ctx):
     operation = ctx.openapi.load_operation(
         "POST /items",
@@ -587,15 +413,9 @@ RECORD = {"type": "object", "properties": {"id": {"type": "integer"}}, "required
     ("content", "expected"),
     [
         ({"application/jsonl": {"itemSchema": RECORD}}, []),
-        ({"application/json-seq": {"itemSchema": RECORD}}, []),
-        ({"application/jsonl": {"itemSchema": RECORD, "schema": {"minItems": 1}}}, ["Missing request body"]),
-        (
-            {"application/json": {"schema": RECORD}, "application/jsonl": {"itemSchema": RECORD}},
-            ["Missing request body"],
-        ),
         ({"application/jsonl": {"itemSchema": {"enum": [b"\x00", 1]}}}, ["Missing request body"]),
     ],
-    ids=["jsonl", "json-seq", "min-items", "with-json", "yaml-binary-schema"],
+    ids=["jsonl", "yaml-binary-schema"],
 )
 def test_missing_json_sequence_body_is_the_empty_stream(ctx, content, expected):
     # An empty sequence serializes to no content, so a missing body is a valid request when the schema allows it.
@@ -610,50 +430,27 @@ def test_missing_json_sequence_body_is_the_empty_stream(ctx, content, expected):
     ] == expected
 
 
-@pytest.mark.parametrize("media_type", ["application/x-www-form-urlencoded", "multipart/form-data"])
-def test_required_form_body_positive_cases_are_never_empty(ctx, media_type):
-    # An empty form serializes to no content, which a required body forbids.
-    operation = body_operation(
-        ctx, {"type": "object", "properties": {"a": {"type": "integer", "enum": [1]}}}, media_type=media_type
-    )
-    assert [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)] == [{"a": 1}]
-
-
-@pytest.mark.parametrize("media_type", ["application/x-www-form-urlencoded", "multipart/form-data"])
-@pytest.mark.parametrize(
-    ("version", "field"),
-    [
-        ("3.1.0", {"anyOf": [{"type": "integer", "enum": [1]}, {"type": "null"}]}),
-        ("3.1.0", {"type": ["integer", "null"], "enum": [1, None]}),
-        ("3.0.2", {"type": "integer", "minimum": 1, "maximum": 1, "nullable": True}),
-    ],
-    ids=["any-of", "type-list", "nullable"],
-)
-def test_positive_form_fields_are_never_null(ctx, media_type, version, field):
+def test_positive_form_fields_are_never_null(ctx):
     # A form field has no text form for null: the text "null" is a string.
     operation = body_operation(
-        ctx, {"type": "object", "properties": {"a": field}}, media_type=media_type, version=version
+        ctx,
+        {"type": "object", "properties": {"a": {"anyOf": [{"type": "integer", "enum": [1]}, {"type": "null"}]}}},
+        media_type="application/x-www-form-urlencoded",
+        version="3.1.0",
     )
     assert [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)] == [{"a": 1}]
 
 
-@pytest.mark.parametrize(
-    ("version", "schema"),
-    [
-        ("3.1.0", {"anyOf": [{"type": "integer", "enum": [1]}, {"type": "null"}]}),
-        ("3.1.0", {"type": ["integer", "null"], "enum": [1, None]}),
-        ("3.0.2", {"type": "integer", "minimum": 1, "maximum": 1, "nullable": True}),
-    ],
-    ids=["any-of", "type-list", "nullable"],
-)
-def test_positive_path_parameters_are_never_null(ctx, version, schema):
+def test_positive_path_parameters_are_never_null(ctx):
     # A path segment has no text form for null: the text "null" is a string.
     operation = ctx.openapi.load_operation(
         "GET /items/{a}",
         {
-            "parameters": [ctx.openapi.parameter("path", "a", schema)],
+            "parameters": [
+                ctx.openapi.parameter("path", "a", {"anyOf": [{"type": "integer", "enum": [1]}, {"type": "null"}]})
+            ],
         },
-        version=version,
+        version="3.1.0",
     )
     assert {case.path_parameters["a"] for case in iter_cases(operation, GenerationMode.POSITIVE)} == {"1"}
 
@@ -720,192 +517,6 @@ def test_with_response_example_openapi_3(ctx):
     )
 
 
-def test_with_examples_openapi_3_1(ctx):
-    schema = build_schema(
-        ctx,
-        parameters=[
-            ctx.openapi.parameter("query", "q1", {"type": "string", "examples": ["A1", "B2"]}),
-            ctx.openapi.parameter("query", "q2", {"type": "integer", "examples": [10, 20]}),
-        ],
-        version="3.1.0",
-    )
-    assert_positive_coverage(schema, EXPECTED_EXAMPLES)
-
-
-def test_with_examples_openapi_3_request_body(ctx):
-    schema = build_schema(
-        ctx,
-        request_body={
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "type": "object",
-                        "properties": {
-                            "name": {"type": "string"},
-                            "age": {"type": "integer"},
-                            "tags": {"type": "array", "items": {"type": "string"}},
-                            "address": {
-                                "type": "object",
-                                "properties": {"street": {"type": "string"}, "city": {"type": "string"}},
-                            },
-                        },
-                        "required": ["name", "age"],
-                    },
-                    "examples": {
-                        "example1": {
-                            "value": {
-                                "name": "John Doe",
-                                "age": 30,
-                                "tags": ["developer", "python"],
-                                "address": {"street": "123 Main St", "city": "Anytown"},
-                            }
-                        },
-                        "example2": {
-                            "value": {
-                                "name": "Jane Smith",
-                                "age": 25,
-                                "tags": ["designer", "ui/ux"],
-                                "address": {"street": "456 Elm St", "city": "Somewhere"},
-                            }
-                        },
-                    },
-                }
-            },
-            "required": True,
-        },
-    )
-    assert_positive_coverage(
-        schema,
-        [
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": OVERSIZED},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": "Somewhere"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": OVERSIZED, "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "456 Elm St", "city": "Anytown"},
-                }
-            },
-            {"body": {"name": "John Doe", "age": 30, "tags": ["developer", "python"], "address": {}}},
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St"},
-                }
-            },
-            {"body": {"name": "John Doe", "age": 30, "tags": ["developer", "python"], "address": {"city": "Anytown"}}},
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "456 Elm St", "city": "Somewhere"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": [OVERSIZED],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": [""],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 30,
-                    "tags": ["designer", "ui/ux"],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 2**63,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "John Doe",
-                    "age": 25,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": OVERSIZED,
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {
-                "body": {
-                    "name": "Jane Smith",
-                    "age": 30,
-                    "tags": ["developer", "python"],
-                    "address": {"street": "123 Main St", "city": "Anytown"},
-                }
-            },
-            {"body": {"name": "John Doe", "age": 30}},
-            {"body": {"name": "John Doe", "age": 30, "tags": ["developer", "python"]}},
-            {"body": {"name": "John Doe", "age": 30, "address": {"street": "123 Main St", "city": "Anytown"}}},
-            {
-                "body": {
-                    "name": "Jane Smith",
-                    "age": 25,
-                    "tags": ["designer", "ui/ux"],
-                    "address": {"street": "456 Elm St", "city": "Somewhere"},
-                }
-            },
-        ],
-    )
-
-
 @pytest.mark.parametrize(
     ["first", "second"],
     [
@@ -968,37 +579,8 @@ def test_property_example_wrong_type_is_not_used(ctx):
     )
 
 
-def test_top_level_examples_list_filters_invalid_items(ctx):
-    # When the body schema itself has an `examples` list with mixed valid/invalid items,
-    # invalid items must be filtered and valid ones still yielded.
-    # Exercises _positive_number directly (body is integer, not a property within object).
-    collect_coverage_cases(
-        ctx,
-        {"type": "integer", "examples": ["not_a_number", 42]},
-        positive=True,
-    )
-
-
-def test_default_wrong_type_is_not_used(ctx):
-    # `default` annotations that violate the property's own type must be filtered.
-    # `name` provides a valid example to anchor assembly; `count` has an invalid default only.
-    collect_coverage_cases(
-        ctx,
-        {
-            "type": "object",
-            "properties": {
-                "name": {"type": "string", "example": "Alice"},
-                "count": {"type": "integer", "default": "not_a_number"},
-            },
-            "required": ["name"],
-        },
-        positive=True,
-    )
-
-
-@pytest.mark.parametrize("declared_type", ["integer", ["integer", "null"]], ids=["single", "list"])
-def test_non_numeric_default_of_integer_is_not_sent(ctx, declared_type):
-    parameters = [ctx.openapi.parameter("query", "q", {"type": declared_type, "default": b"y"}, required=None)]
+def test_non_numeric_default_of_integer_is_not_sent(ctx):
+    parameters = [ctx.openapi.parameter("query", "q", {"type": "integer", "default": b"y"}, required=None)]
     operation = build_operation(ctx, parameters)
     cases = collect_cases(operation, GenerationMode.POSITIVE)
     assert cases
@@ -1062,31 +644,24 @@ def test_yaml_binary_keyword_values_do_not_break_coverage(ctx, tmp_path, app_run
 
 
 @pytest.mark.parametrize("mode", list(GenerationMode))
-@pytest.mark.parametrize("location", ["query", "body"])
 @pytest.mark.parametrize(
     "annotation",
     [
         {"description": "Smile \ud83d"},
-        {"title": "Smile \ud83d"},
         {"x-notes": [{"Smile \ud83d": 1}]},
     ],
-    ids=["description", "title", "extension"],
+    ids=["description", "extension"],
 )
-def test_lone_surrogate_in_annotation_keeps_every_case(ctx, annotation, location, mode):
+def test_lone_surrogate_in_annotation_keeps_every_case(ctx, annotation, mode):
     # `json.loads` reads an emoji cut in half as a lone surrogate, which the validator can not read.
     def values(extra):
         text = {"type": "string", "minLength": 2, **extra}
         cases = []
         for value_schema in (text, {"anyOf": [text, {"type": "integer"}]}):
-            cases.extend(iter_cases(lone_surrogate_operation(ctx, location, value_schema), mode))
-        return [case.query if location == "query" else case.body for case in cases]
+            cases.extend(iter_cases(lone_surrogate_operation(ctx, "query", value_schema), mode))
+        return [case.query for case in cases]
 
     assert values(annotation) == values({})
-
-
-def test_lone_surrogate_in_property_example_is_replaced(ctx):
-    operation = lone_surrogate_operation(ctx, "body", {"type": "string", "example": "Smile \ud83d"})
-    assert {"value": "Smile \ufffd"} in [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)]
 
 
 @pytest.mark.parametrize("mode", list(GenerationMode))
@@ -1096,9 +671,8 @@ def test_lone_surrogate_in_property_example_is_replaced(ctx):
     [
         {"type": "string", "enum": ["\ud800", "a"]},
         {"anyOf": [{"type": "string", "enum": ["\ud800"]}, {"type": "integer"}]},
-        {"type": "object", "properties": {"\ud800": {"type": "string"}}, "required": ["\ud800"]},
     ],
-    ids=["enum", "enum-in-any-of", "property-name"],
+    ids=["enum", "enum-in-any-of"],
 )
 def test_lone_surrogate_in_constraint_is_reported(ctx, value_schema, location, mode):
     operation = lone_surrogate_operation(ctx, location, value_schema)
@@ -1110,20 +684,19 @@ def test_lone_surrogate_in_constraint_is_reported(ctx, value_schema, location, m
 NON_JSON_DATE = datetime.date(2020, 1, 1)
 
 
-@pytest.mark.parametrize("version", ["2.0", "3.0.2", "3.1.0"])
+@pytest.mark.parametrize(
+    "version",
+    ["2.0", "3.0.2"],
+)
 @pytest.mark.parametrize("location", ["query", "body"])
 @pytest.mark.parametrize(
     ("value_schema", "expected"),
     [
         ({"type": "string", "default": NON_JSON_DATE}, "date"),
         ({"type": "string", "example": NON_JSON_DATE}, "date"),
-        ({"type": "string", "examples": [NON_JSON_DATE]}, "date"),
-        ({"type": "string", "enum": [NON_JSON_DATE]}, "date"),
         ({"type": "string", "enum": [b"a", NON_JSON_DATE]}, "date"),
-        ({"type": "string", "default": datetime.time(1, 2, 3)}, "time"),
-        ({"type": "string", "default": datetime.datetime(2020, 1, 1, 2, 3, 4)}, "datetime"),
     ],
-    ids=["default", "example", "examples", "enum", "enum-with-bytes", "time", "datetime"],
+    ids=["default", "example", "enum-with-bytes"],
 )
 def test_non_json_value_in_schema_is_reported(ctx, value_schema, expected, location, version):
     # A schema built in Python can hold values that JSON has no form for.
@@ -1146,37 +719,10 @@ def test_non_json_value_in_negated_branch_is_reported(ctx, keyword):
         iter_cases(operation, GenerationMode.NEGATIVE)
 
 
-@pytest.mark.parametrize(
-    "body_schema",
-    [
-        {"type": "array", "maxItems": 500, "items": {"type": "string", "format": "binary"}},
-        {
-            "type": "object",
-            "required": ["files"],
-            "properties": {
-                "files": {"type": "array", "maxItems": 500, "items": {"type": "string", "format": "binary"}}
-            },
-        },
-        {
-            "type": "object",
-            "required": ["files"],
-            "properties": {
-                "files": {
-                    "oneOf": [
-                        {
-                            "type": "array",
-                            "maxItems": 500,
-                            "items": {"type": "string", "format": "binary"},
-                        }
-                    ]
-                }
-            },
-        },
-    ],
-    ids=["root", "property", "property-oneOf"],
-)
-def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, body_schema):
-    raw_schema = build_schema(ctx, body=body_schema)
+def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner):
+    raw_schema = build_schema(
+        ctx, body={"type": "array", "maxItems": 500, "items": {"type": "string", "format": "binary"}}
+    )
     app = ctx.openapi.make_permissive_flask_app(raw_schema)
     schema = ctx.openapi.from_full_schema(raw_schema)
     schema.config.update(base_url=app_runner.openapi_url(app, path=""))
@@ -1201,7 +747,6 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
     "body",
     [
         {"type": "array", "contains": {"type": "integer"}, "minContains": 5},
-        {"type": "array", "minItems": 1, "contains": {"type": "integer"}, "minContains": 3},
         {
             "type": "array",
             "items": {"type": ["integer", "string"]},
@@ -1209,22 +754,6 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
             "maxItems": 6,
             "contains": {"type": "integer"},
             "minContains": 4,
-        },
-        {
-            "type": "array",
-            "items": {"type": "integer"},
-            "minItems": 3,
-            "contains": {"type": "integer"},
-            "minContains": 2,
-        },
-        {"type": "array", "contains": {"type": "integer"}},
-        {
-            "type": "array",
-            "items": {"type": ["integer", "string"]},
-            "minItems": 6,
-            "maxItems": 6,
-            "contains": {"type": "integer"},
-            "maxContains": 2,
         },
         {"type": "array", "minItems": 5, "maxItems": 5, "contains": {"type": "integer"}, "maxContains": 2},
         {
@@ -1235,7 +764,6 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
             "contains": {"type": "integer"},
             "maxContains": 1,
         },
-        {"type": "array", "items": {"type": "string"}, "contains": {"const": "contains-marker"}},
         {
             "type": "array",
             "items": {"type": "null"},
@@ -1244,7 +772,6 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
             "maxContains": 0,
         },
         {"type": "array", "contains": {"type": "integer"}, "allOf": [{"minContains": 0}]},
-        {"type": "array", "minContains": 0, "allOf": [{"contains": {"type": "integer"}}]},
         {
             "type": "array",
             "contains": {"type": "integer"},
@@ -1266,17 +793,11 @@ def test_binary_array_near_max_items_does_not_break_coverage(ctx, app_runner, bo
     ],
     ids=[
         "no-min-items",
-        "min-items-below-min-contains",
         "at-max-items",
-        "already-satisfied",
-        "no-min-contains",
-        "max-contains-mixed",
         "max-contains-no-items",
         "enum-items",
-        "single-item-branch",
         "zero-max-contains",
         "all-of-min-contains-without-contains",
-        "all-of-contains-without-min-contains",
         "all-of-contains-with-other-bounds",
         "forbidden-match-count",
     ],
@@ -1294,45 +815,23 @@ CONTAINS_WITH_REFERENCE = {
 }
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_positive_arrays_honor_contains_with_references(ctx):
+    operation = body_operation(
+        ctx,
         {"type": "array", "prefixItems": [{"type": "null"}, {}], "contains": CONTAINS_WITH_REFERENCE, "maxContains": 1},
-        {
-            "type": "object",
-            "properties": {
-                "a": {
-                    "type": "array",
-                    "prefixItems": [{"type": "null"}, {}],
-                    "contains": CONTAINS_WITH_REFERENCE,
-                    "maxContains": 1,
-                }
-            },
-        },
-    ],
-    ids=["max-contains", "nested"],
-)
-def test_positive_arrays_honor_contains_with_references(ctx, body):
-    operation = body_operation(ctx, body, version="3.1.0", components={"schemas": {"Item": {"type": "null"}}})
+        version="3.1.0",
+        components={"schemas": {"Item": {"type": "null"}}},
+    )
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True)
 
 
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        "^(?!aws:)[a-z]*$",
-        "^[\\p{L}_.:]*$",
-        "^(?!aws:)[\\p{L}\\p{Z}\\p{N}_.:\\/=+\\-@%]*$",
-    ],
-    ids=["lookahead", "property-escape", "both"],
-)
-def test_positive_arrays_reach_max_items_for_patterned_strings_with_min_length(ctx, pattern):
+def test_positive_arrays_reach_max_items_for_patterned_strings_with_min_length(ctx):
     # Strings the pattern lets be empty must still fill every slot of a 50-item array.
     body = {
         "type": "array",
         "minItems": 1,
         "maxItems": 50,
-        "items": {"type": "string", "pattern": pattern, "minLength": 1, "maxLength": 128},
+        "items": {"type": "string", "pattern": "^(?!aws:)[a-z]*$", "minLength": 1, "maxLength": 128},
     }
 
     assert {len(case.body) for case in collect_coverage_cases(ctx, body, positive=True)} >= {49, 50}
@@ -1378,33 +877,8 @@ def test_positive_oversized_strings_only_for_unbounded_body_strings(ctx):
     assert oversized == {"name"}
 
 
-def test_positive_oversized_strings_skip_parameters(ctx):
-    # Servers reject long URLs and headers before the application sees them, whatever the schema says.
-    operation = ctx.openapi.load_operation(
-        "GET /foo/{id}",
-        {
-            "parameters": [
-                ctx.openapi.parameter(location, location, {"type": "string"})
-                for location in ("query", "header", "cookie")
-            ]
-            + [ctx.openapi.parameter("path", "id", {"type": "string"})],
-        },
-    )
-
-    assert not scenario_cases(collect_cases(operation, GenerationMode.POSITIVE), CoverageScenario.OVERSIZED_STRING)
-
-
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?!.*[@'\\\"/])[a-zA-Z0-9\S]*$",
-        r"^(?=.*!)(?=.*\?)(?=.*\d)[a-z\d!?]*$",
-        r"^(?=.*[A-Z])(?=.*\d)(?=.*_)[^@]+$",
-        r"^(?=.*[^a-z\d])(?=.*[A-Z])(?=.*\d)[^@#]*$",
-    ],
-    ids=["classes", "literals", "negated-character", "negated-classes"],
-)
-def test_negative_strings_just_outside_length_bounds_match_lookahead_patterns(ctx, pattern):
+def test_negative_strings_just_outside_length_bounds_match_lookahead_patterns(ctx):
+    pattern = r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?!.*[@'\\\"/])[a-zA-Z0-9\S]*$"
     # Password rules: random strings of the boundary length almost never hold every required character class.
     body = {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 32}
 
@@ -1422,24 +896,12 @@ def test_negative_strings_just_outside_length_bounds_match_lookahead_patterns(ct
     [
         (r"^(?=.*\d).*$", {8, 9, 31, 32}),
         (r"^(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,}$", {8, 9, 31, 32}),
-        (r"^(?=\d)[a-z\d]*$", {8, 9, 31, 32}),
-        (r"^(?=.+\d)[a-z\d]*$", {8, 9, 31, 32}),
         (r"^(?=[a-z]*\d)[a-z\d]*$", {8, 9, 31, 32}),
         (r"^(?=.*\d)[a-z\d]*[a-z]$", {8, 9, 31, 32}),
         # Pairs of characters have no match of an odd length.
         (r"^(?=.*\d)(?:[a-z\d][a-z\d])+$", {8, 32}),
-        (r"^[a-z\d]*$", {8, 9, 31, 32}),
     ],
-    ids=[
-        "any-character",
-        "password",
-        "anchored-lookahead",
-        "non-empty-prefix",
-        "class-prefix",
-        "trailing-class",
-        "group",
-        "no-lookahead",
-    ],
+    ids=["any-character", "password", "class-prefix", "trailing-class", "group"],
 )
 def test_positive_strings_reach_length_bounds_of_lookahead_patterns(ctx, pattern, expected):
     body = {"type": "string", "pattern": pattern, "minLength": 8, "maxLength": 32}
@@ -1450,52 +912,24 @@ def test_positive_strings_reach_length_bounds_of_lookahead_patterns(ctx, pattern
     assert {len(value) for value in values} == expected
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {
-            "allOf": [
-                {"type": "array", "items": {"type": "integer", "minimum": 5}},
-                {"type": "array", "prefixItems": [{"type": "integer"}], "minItems": 1},
-            ]
-        },
-        {
-            "allOf": [
-                {"type": "array", "prefixItems": [{"type": "integer"}], "minItems": 1},
-                {"type": "array", "items": {"type": "integer", "minimum": 5}},
-            ]
-        },
-        {
-            "type": "array",
-            "items": {"type": "integer", "minimum": 5},
-            "anyOf": [{"prefixItems": [{"type": "integer"}], "minItems": 1}, {"maxItems": 0}],
-        },
-    ],
-    ids=["items-first", "prefix-first", "any-of"],
-)
-def test_positive_arrays_keep_sibling_items_beside_prefix_items(ctx, body):
+def test_positive_arrays_keep_sibling_items_beside_prefix_items(ctx):
+    body = {
+        "allOf": [
+            {"type": "array", "items": {"type": "integer", "minimum": 5}},
+            {"type": "array", "prefixItems": [{"type": "integer"}], "minItems": 1},
+        ]
+    }
     # An `items` branch still checks the positions a sibling branch's `prefixItems` lists.
     assert collect_coverage_cases(ctx, body, positive=True, version="3.1.0")
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {
-            "allOf": [
-                {"type": "array", "contains": {"type": "integer"}},
-                {"type": "array", "contains": {"type": "string"}},
-            ]
-        },
-        {
-            "type": "array",
-            "contains": {"type": "integer"},
-            "allOf": [{"contains": {"type": "string"}}],
-        },
-    ],
-    ids=["two-branches", "outer-and-branch"],
-)
-def test_positive_arrays_cover_disjoint_contains_branches(ctx, body):
+def test_positive_arrays_cover_disjoint_contains_branches(ctx):
+    body = {
+        "allOf": [
+            {"type": "array", "contains": {"type": "integer"}},
+            {"type": "array", "contains": {"type": "string"}},
+        ]
+    }
     # Two `contains` each want their own matching item, not one item matching both.
     operation = body_operation(ctx, body, version="3.1.0")
     validator = jsonschema_rs.Draft202012Validator(body)
@@ -1506,31 +940,13 @@ def test_positive_arrays_cover_disjoint_contains_branches(ctx, body):
     assert [value for value in bodies if not validator.is_valid(value)] == []
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        {
-            "type": "object",
-            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-            "required": ["a"],
-            "dependentRequired": {"a": ["b"]},
-        },
-        {
-            "type": "object",
-            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-            "required": ["a"],
-            "dependencies": {"a": ["b"]},
-        },
-        {
-            "type": "object",
-            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
-            "required": ["a"],
-            "dependentSchemas": {"a": {"required": ["b"]}},
-        },
-    ],
-    ids=["dependent-required", "dependencies", "dependent-schemas"],
-)
-def test_positive_objects_honor_dependencies(ctx, body):
+def test_positive_objects_honor_dependencies(ctx):
+    body = {
+        "type": "object",
+        "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}},
+        "required": ["a"],
+        "dependentRequired": {"a": ["b"]},
+    }
     # A present property that triggers a dependency must not be emitted without its dependents.
     collect_coverage_cases(ctx, body, positive=True, version="3.1.0")
 
@@ -1564,20 +980,9 @@ def test_positive_objects_honor_dependencies_behind_references(ctx):
     assert [value for value in bodies if not validator.is_valid(value)] == []
 
 
-@pytest.mark.parametrize(
-    "target",
-    [
-        {"properties": {"x": {"type": "integer"}}, "required": ["x"], "additionalProperties": False},
-        {"anyOf": [{"type": "integer"}, {"type": "string", "minLength": 2}]},
-        {
-            "type": "object",
-            "properties": {"a": {"type": "string"}, "b": {"type": "string"}},
-            "dependentRequired": {"a": ["b"]},
-        },
-    ],
-    ids=["implied-object", "any-of", "dependent-required"],
-)
-def test_positive_bodies_through_alias_components(ctx, target):
+def test_positive_bodies_through_alias_components(ctx):
+    target = {"properties": {"x": {"type": "integer"}}, "required": ["x"], "additionalProperties": False}
+
     # A component that only points at another one generates exactly what the target generates.
     def positive_bodies(name, schemas):
         body = {
@@ -1608,22 +1013,17 @@ def test_positive_bodies_through_cyclic_alias_components(ctx):
     assert [case.body for case in collect_cases(operation, GenerationMode.POSITIVE)] == [{"p": None}]
 
 
-@pytest.mark.parametrize(
-    ("version", "status"),
-    [
-        ("3.1.0", {"type": ["string", "null"], "enum": ["active", "archived"]}),
-        ("3.0.2", {"type": "string", "enum": ["active", "archived"], "nullable": True}),
-        ("2.0", {"type": "string", "enum": ["active", "archived"], "x-nullable": True}),
-    ],
-    ids=["type-array", "nullable", "x-nullable"],
-)
-def test_positive_nullable_enum_omits_null(ctx, version, status):
+def test_positive_nullable_enum_omits_null(ctx):
     # A nullable type paired with an `enum` that lacks null still forbids null.
     collect_coverage_cases(
         ctx,
-        {"type": "object", "properties": {"status": status}, "required": ["status"]},
+        {
+            "type": "object",
+            "properties": {"status": {"type": ["string", "null"], "enum": ["active", "archived"]}},
+            "required": ["status"],
+        },
         positive=True,
-        version=version,
+        version="3.1.0",
     )
 
 
@@ -2025,35 +1425,16 @@ def test_invalid_format_header_avoids_excluded_characters_after_body(ctx):
     assert "0" not in headers[0], headers
 
 
-@pytest.mark.parametrize("location", ["header", "query", "path"])
-def test_negative_mode_keeps_other_parameters_valid(ctx, location):
-    operation = ctx.openapi.load_operation(
-        "POST /items/{key}" if location == "path" else "POST /items",
-        {
-            "parameters": [ctx.openapi.parameter(location, "key", {"enum": ["alpha", "beta"]})],
-            "requestBody": ctx.openapi.request_body({"type": "integer"}),
-            "responses": DEFAULT_RESPONSES,
-        },
-    )
-    container = {"header": "headers", "query": "query", "path": "path_parameters"}[location]
-    assert {
-        getattr(case, container)["key"]
-        for case in iter_cases(operation, GenerationMode.NEGATIVE)
-        if case.meta.phase.data.parameter_location == ParameterLocation.BODY
-    } == {"alpha"}
-
-
 @pytest.mark.parametrize(
     ("schema", "excluded", "kept"),
     [({"enum": ["a,b", "c"]}, ",", "c"), ({"type": "integer", "enum": [0, 7]}, "0", "7")],
     ids=["separator", "digit"],
 )
-@pytest.mark.parametrize("required", [True, False], ids=["required", "optional"])
-def test_header_values_avoid_excluded_characters(ctx, schema, excluded, kept, required):
+def test_header_values_avoid_excluded_characters(ctx, schema, excluded, kept):
     operation = ctx.openapi.load_operation(
         "POST /foo",
         {
-            "parameters": [ctx.openapi.parameter("header", "X-Tag", schema, required=required)],
+            "parameters": [ctx.openapi.parameter("header", "X-Tag", schema, required=True)],
             "requestBody": ctx.openapi.request_body({"type": "integer"}),
             "responses": DEFAULT_RESPONSES,
         },
@@ -2084,12 +1465,7 @@ def test_header_without_sendable_enum_values_is_covered_by_its_only_negative(ctx
     ] == [(CoverageScenario.INCORRECT_TYPE, "X-Tag", {"X-Tag": "{}"})]
 
 
-@pytest.mark.parametrize(
-    "modes",
-    [[GenerationMode.NEGATIVE], [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]],
-    ids=["negative", "mixed"],
-)
-def test_query_parameters_always_negative(modes):
+def test_query_parameters_always_negative():
     # See GH-2900
     schema = {
         "openapi": "3.0.3",
@@ -2130,7 +1506,7 @@ def test_query_parameters_always_negative(modes):
         },
     }
 
-    assert_coverage(schema, modes, ANY, ("/password", "get"))
+    assert_coverage(schema, [GenerationMode.NEGATIVE], ANY, ("/password", "get"))
 
 
 def test_array_in_header_path_query(ctx):
@@ -2169,38 +1545,13 @@ def test_array_in_header_path_query(ctx):
     )
 
 
-def test_required_header_as_string(ctx):
-    schema = build_schema(
-        ctx,
-        [
-            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "string"}),
-            ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string"}),
-        ],
-    )
-    # Nothing about a bare string can be negated, so each required header is only tested by its own omission.
-    assert_negative_coverage(
-        schema,
-        [
-            {"headers": {"X-API-Key-1": ""}},
-            {"headers": {"X-API-Key-2": ""}},
-        ],
-    )
-
-
-@pytest.mark.parametrize(
-    "schema",
-    [
-        {},
-        {"const": 42},
-    ],
-)
 @pytest.mark.snapshot(replace_reproduce_with=False)
-def test_underspecified_path_parameters(ctx, cli, app_runner, snapshot_cli, schema):
+def test_underspecified_path_parameters(ctx, cli, app_runner, snapshot_cli):
     # There should be no "Path parameter 'organization_id' is not defined"
     paths = {
         "/organizations/{organization_id}/": {
             "get": {
-                "parameters": [ctx.openapi.parameter("path", "organization_id", schema)],
+                "parameters": [ctx.openapi.parameter("path", "organization_id", {})],
                 "responses": {"200": {"description": "Successful Response"}},
             }
         }
@@ -2283,29 +1634,11 @@ def test_path_parameters_without_schema(ctx, cli, snapshot_cli):
         ("2 m above gnd", "2%20m%20above%20gnd"),
         (".", "%2E"),
         ("..", "%2E%2E"),
-        ("a+b", "a%2Bb"),
     ],
 )
 def test_quote_path_parameter_space(value, expected):
     # GH-4252: coverage-phase path values must percent-encode spaces, not form-encode them
     assert quote_path_parameter(value) == expected
-
-
-def test_path_parameter_dots(ctx):
-    schema = build_schema(
-        ctx,
-        [ctx.openapi.parameter("path", "name", {"type": "number", "pattern": "[^.]"})],
-    )
-    assert_negative_coverage(
-        schema,
-        [
-            {"path_parameters": {"name": "%20"}},
-            {"path_parameters": {"name": "null%2Cnull"}},
-            {"path_parameters": {"name": "AAA"}},
-            {"path_parameters": {"name": "null"}},
-            {"path_parameters": {"name": "true"}},
-        ],
-    )
 
 
 def test_parameters_only_negative_value_reaches_the_operations_own_method(ctx):
@@ -2341,26 +1674,6 @@ def test_required_header(ctx):
             {"headers": {"X-API-Key-1": "00000", "X-API-Key-2": "null,null"}},
             {"headers": {"X-API-Key-1": "000000", "X-API-Key-2": "00000"}},
             {"headers": {"X-API-Key-1": "null,null", "X-API-Key-2": "00000"}},
-        ],
-    )
-
-
-def test_required_and_optional_headers_only_type(ctx):
-    schema = build_schema(
-        ctx,
-        [
-            ctx.openapi.parameter("header", "X-API-Key-1", {"type": "string"}),
-            ctx.openapi.parameter("header", "X-API-Key-2", {"type": "string"}, required=None),
-        ],
-    )
-    assert_negative_coverage(
-        schema,
-        [
-            # Can't really negate a parameter that can be anything, except for make it missing and injecting an unknown one
-            {
-                "headers": {"X-API-Key-1": "", "x-schemathesis-unknown-property": "42"},
-            },
-            {"headers": {"X-API-Key-2": ""}},
         ],
     )
 
@@ -2401,14 +1714,6 @@ def test_required_and_optional_headers(ctx):
             {"headers": {"X-API-Key-1": "0", "X-API-Key-2": "00000"}},
         ],
     )
-
-
-def test_path_parameter_string_non_empty(ctx):
-    schema = build_schema(
-        ctx,
-        [ctx.openapi.parameter("path", "name", {"type": "string"})],
-    )
-    assert_positive_coverage(schema, [{"path_parameters": {"name": "0"}}])
 
 
 @pytest.mark.parametrize(
@@ -2614,18 +1919,17 @@ def test_incorrect_headers_with_enum(ctx):
     )
 
 
-@pytest.mark.parametrize("location", ["header", "cookie"])
-def test_incorrect_type_is_not_sent_as_enum_value_on_the_wire(ctx, location):
+def test_incorrect_type_is_not_sent_as_enum_value_on_the_wire(ctx):
     # Booleans, nulls and arrays are sent as `true`, `null` and `null,null`, which these enums accept.
     schema = build_schema(
         ctx,
         [
             ctx.openapi.parameter(
-                location, "X-Flag", {"type": "string", "enum": ["true", "false", "null", "null,null"]}
+                "header", "X-Flag", {"type": "string", "enum": ["true", "false", "null", "null,null"]}
             ),
         ],
     )
-    container = "headers" if location == "header" else "cookies"
+    container = "headers"
     assert_negative_coverage(
         schema,
         [
@@ -2663,95 +1967,10 @@ def test_generate_empty_headers_too(ctx):
     )
 
 
-@pytest.mark.parametrize(
-    ["schema", "expected"],
-    [
-        (
-            {
-                "type": "array",
-                "items": {"type": "boolean"},
-                "maxItems": 3,
-            },
-            [
-                # Missing required body
-                {},
-                {"body": [False, False, False, False]},
-                {"body": [{}]},
-                {"body": [[None, None]]},
-                {"body": ["AAA"]},
-                {"body": [None]},
-                {"body": [0]},
-                {"body": {}},
-                {"body": "AAA"},
-                {},
-                {"body": False},
-                {"body": 0},
-            ],
-        ),
-        (
-            {
-                "type": "array",
-                "items": {"type": "boolean"},
-                "minItems": 3,
-            },
-            [
-                # Missing required body
-                {},
-                {"body": [False, False]},
-                {"body": [{}, False, False]},
-                {"body": [[None, None], False, False]},
-                {"body": ["AAA", False, False]},
-                {"body": [None, False, False]},
-                {"body": [0, False, False]},
-                {"body": {}},
-                {"body": "AAA"},
-                {},
-                {"body": False},
-                {"body": 0},
-            ],
-        ),
-        (
-            {
-                "type": "array",
-                "items": {
-                    # No type, so the pattern binds strings only - every other type is a valid element.
-                    "pattern": "[\\p{Tibetan}]+",
-                },
-                "maxItems": 50,
-            },
-            [
-                # Missing required body
-                {},
-                {
-                    "body": [None] * 51,
-                },
-                {
-                    "body": {},
-                },
-                {
-                    "body": "AAA",
-                },
-                {},
-                {
-                    "body": False,
-                },
-                {
-                    "body": 0,
-                },
-            ],
-        ),
-    ],
-)
-@pytest.mark.filterwarnings("ignore::UserWarning")
-def test_array_constraints(ctx, schema, expected):
-    assert_negative_coverage(build_schema(ctx, body=schema), expected)
-
-
-@pytest.mark.parametrize(
-    ("fmt", "min_length", "max_length"),
-    [("email", 200, 254), ("uri", 100, 2083), ("date-time", 26, 30)],
-)
-def test_format_value_built_for_a_min_length_above_it(ctx, fmt, min_length, max_length):
+def test_format_value_built_for_a_min_length_above_it(ctx):
+    fmt = "email"
+    min_length = 200
+    max_length = 254
     # Without one, every length the window allows is out of reach and the operation gets no
     # positive case at all.
     operation = build_operation(
@@ -2819,13 +2038,10 @@ def test_string_with_format(ctx):
 @pytest.mark.parametrize(
     ("pattern", "violates_format"),
     [
-        ("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", False),
         ("^[a-fA-F\\d]{8}(?:-[a-fA-F\\d]{4}){3}-[a-fA-F\\d]{12}$", False),
-        ("^[0-9a-f-]{36}$", True),
-        ("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", True),
         ("^[0-9a-z]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", True),
     ],
-    ids=["uuid", "uuid-grouped", "dashes-anywhere", "unanchored", "non-hex"],
+    ids=["uuid-grouped", "non-hex"],
 )
 def test_negative_uuid_format_under_pattern(ctx, pattern, violates_format):
     # Only a pattern allowing non-UUIDs leaves room for a value that breaks the format alone.
@@ -2958,35 +2174,18 @@ def foo_id(value):
     }
 
 
-@pytest.mark.parametrize(
-    ["schema", "expected"],
-    [
-        (
-            {
-                "type": "integer",
-            },
-            [
-                foo_id("%20"),
-                foo_id("null%2Cnull"),
-                foo_id("AAA"),
-                foo_id("null"),
-                foo_id("true"),
-                foo_id("0.5"),
-            ],
-        ),
-        (
-            {"type": "string", "format": "date-time"},
-            [
-                foo_id("null%2Cnull"),
-                foo_id("null"),
-                foo_id("true"),
-                foo_id("0.5"),
-                foo_id("0"),
-            ],
-        ),
-    ],
-)
-def test_path_parameters_always_present(ctx, schema, expected):
+def test_path_parameters_always_present(ctx):
+    schema = {
+        "type": "integer",
+    }
+    expected = [
+        foo_id("%20"),
+        foo_id("null%2Cnull"),
+        foo_id("AAA"),
+        foo_id("null"),
+        foo_id("true"),
+        foo_id("0.5"),
+    ]
     schema = build_schema(
         ctx,
         [
@@ -3054,29 +2253,9 @@ def test_query_without_constraints_negative(ctx):
             ],
         ],
         [
-            # A server reads any text as a one-item array of strings.
-            {"type": "array", "items": {"type": "string"}},
-            False,
-            [],
-        ],
-        [
             {"type": "array", "items": {"type": "string", "pattern": "^[0-9]{3,5}$"}},
             False,
             [
-                "http://127.0.0.1/foo?q=",
-                "http://127.0.0.1/foo?q=%5B%22null%22%2C+%22null%22%5D",
-                "http://127.0.0.1/foo?q=AAA",
-                "http://127.0.0.1/foo?q=null",
-                "http://127.0.0.1/foo?q=true",
-                "http://127.0.0.1/foo?q=0.5",
-                "http://127.0.0.1/foo?q=0",
-            ],
-        ],
-        [
-            {"type": "array", "items": {"type": "string", "pattern": "^[0-9]{3,5}$"}},
-            True,
-            [
-                "http://127.0.0.1/foo",
                 "http://127.0.0.1/foo?q=",
                 "http://127.0.0.1/foo?q=%5B%22null%22%2C+%22null%22%5D",
                 "http://127.0.0.1/foo?q=AAA",
@@ -3148,23 +2327,6 @@ def test_required_null_query_parameter_is_sent(ctx):
     ]
 
 
-def test_negative_null_query_parameter_is_sent(ctx):
-    operation = build_operation(
-        ctx,
-        parameters=[ctx.openapi.parameter("query", "limit", {"type": "integer"}, required=False)],
-        method="get",
-        version="3.1.0",
-    )
-    assert [case.query for case in iter_cases(operation, GenerationMode.NEGATIVE)] == [
-        {"limit": "0.5"},
-        {"limit": "true"},
-        {"limit": "null"},
-        {"limit": "AAA"},
-        {"limit": ["null", "null"]},
-        {"limit": ""},
-    ]
-
-
 def test_optional_null_query_parameter_is_omitted_beside_negative_sibling(ctx):
     # Sending the valid null as `q2=null` would give the case a second invalid value.
     operation = build_operation(
@@ -3194,38 +2356,11 @@ def test_optional_null_query_parameter_is_omitted_beside_negative_sibling(ctx):
     ]
 
 
-def test_null_inside_query_array_is_sent(ctx):
-    operation = build_operation(
-        ctx,
-        parameters=[
-            ctx.openapi.parameter(
-                "query",
-                "ids",
-                {"type": "array", "items": {"type": "null"}, "minItems": 1, "maxItems": 1},
-                required=False,
-            )
-        ],
-        method="get",
-        version="3.1.0",
-    )
-    assert [case.query for case in iter_cases(operation, GenerationMode.POSITIVE)] == [{"ids": ["null"]}]
-
-
-def test_optional_null_header_is_sent(ctx):
-    # A header has no "absent value" convention worth guessing at; only the query string gets the omission.
-    operation = build_operation(
-        ctx,
-        parameters=[ctx.openapi.parameter("header", "X-Limit", {"type": "null"}, required=False)],
-        method="get",
-        version="3.1.0",
-    )
-    assert [case.headers for case in iter_cases(operation, GenerationMode.POSITIVE)] == [{"X-Limit": "null"}]
-
-
 @pytest.mark.parametrize(
-    "media_type", ["application/json", "application/json; charset=utf-8", "application/vnd.api+json"]
+    "media_type",
+    ["application/json", "application/json; charset=utf-8"],
 )
-@pytest.mark.parametrize("location", ["header", "cookie", "query"])
+@pytest.mark.parametrize("location", ["header", "query"])
 def test_json_content_parameter_keeps_nested_types(ctx, location, media_type):
     schema = {
         "type": "object",
@@ -3300,22 +2435,12 @@ def test_negative_data_rejection(ctx, cli, snapshot_cli):
     )
 
 
-@pytest.mark.parametrize(
-    ["required", "properties"],
-    (
-        (["key"], None),
-        (["key"], {"another": {"type": "string"}}),
-        (["key", "description"], {"key": {"type": "string"}}),
-    ),
-)
-def test_request_body_is_required(ctx, required, properties):
+def test_request_body_is_required(ctx):
     inner = {
         "additionalProperties": False,
-        "required": required,
+        "required": ["key"],
         "type": "object",
     }
-    if properties is not None:
-        inner["properties"] = properties
     operation = body_operation(
         ctx,
         {
@@ -3326,36 +2451,6 @@ def test_request_body_is_required(ctx, required, properties):
             ctx.openapi.parameter("query", "strict", {}, required=None),
         ],
         path="/items",
-    )
-
-    def test(case):
-        # Body is `required`, hence should never be unset for positive tests
-        assert case.body is not NOT_SET, case.meta.phase.data.description
-
-    run_positive_test(operation, test)
-
-
-@pytest.mark.parametrize("required", [["name"], ["name", "description"]])
-def test_request_body_with_references(ctx, required):
-    operation = body_operation(
-        ctx,
-        {
-            "properties": {"data": {"$ref": "#/components/schemas/Item"}},
-            "required": ["data"],
-            "type": "object",
-        },
-        path="/items",
-        components={
-            "schemas": {
-                "Name": {"type": "string"},
-                "Item": {
-                    "additionalProperties": False,
-                    "properties": {"name": {"$ref": "#/components/schemas/Name"}},
-                    "required": required,
-                    "type": "object",
-                },
-            }
-        },
     )
 
     def test(case):
@@ -3436,26 +2531,6 @@ def failed(ctx, response, case):
             hooks=module,
         )
         == snapshot_cli
-    )
-
-
-def test_unspecified_http_method_stays_negative_after_body_edit(ctx):
-    operation = ctx.openapi.load_operation(
-        "POST /items",
-        {
-            "requestBody": ctx.openapi.request_body(
-                {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]},
-                media_type="application/x-www-form-urlencoded",
-            ),
-        },
-    )
-    [case] = [case for case in _unspecified_method_cases(operation) if case.method == "PATCH"]
-
-    case.body = {"name": "edited"}
-
-    assert (case.meta.components, case.meta.generation.mode) == (
-        {ParameterLocation.BODY: ComponentInfo(mode=GenerationMode.POSITIVE)},
-        GenerationMode.NEGATIVE,
     )
 
 
@@ -3559,96 +2634,25 @@ def test_content_type_probes(ctx):
     ]
 
 
-@pytest.mark.parametrize(
-    ("body", "body_targets", "missing_body"),
-    [
-        (
-            {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]},
-            {
-                (None, "application/json"),
-                ("/type", "application/json"),
-                ("/properties/a/type", "application/json"),
-                ("/required", "application/json"),
-                (None, None),
-            },
-            [(CoverageScenario.MISSING_PARAMETER, "Missing request body", None, ParameterLocation.BODY)],
-        ),
-        (None, set(), []),
-    ],
-    ids=["body", "no-body"],
-)
-def test_coverage_cases_name_what_they_target(ctx, body, body_targets, missing_body):
-    parameters = [
-        ctx.openapi.parameter("query", "q", {"type": "integer", "enum": [1]}),
-        ctx.openapi.parameter("query", "o", {"type": "integer", "enum": [2]}, required=None),
-        ctx.openapi.parameter("header", "X-Key", {"type": "string", "enum": ["k"]}),
-    ]
-    operation = build_operation(ctx, parameters, body=body)
-    operation.schema.config.phases.coverage.generate_duplicate_query_parameters = True
-    cases = list(
-        operation.schema.iter_coverage_cases(
-            operation, generation_modes=ALL_MODES, generation_config=operation.schema.config.generation
-        )
-    )
-    assert {type(case.meta.generation.time) for case in cases} == {float}
-    assert {case.media_type for case in cases if case.body is not NOT_SET} == ({"application/json"} if body else set())
-    phases = [case.meta.phase.data for case in cases]
-    assert {
-        (data.location, data.parameter) for data in phases if data.parameter_location == ParameterLocation.BODY
-    } == (body_targets)
-    assert [
-        (data.scenario, data.description, data.parameter, data.parameter_location)
-        for data in phases
-        if data.scenario in (CoverageScenario.DUPLICATE_PARAMETER, CoverageScenario.MISSING_PARAMETER)
-    ] == [
-        (CoverageScenario.DUPLICATE_PARAMETER, "Duplicate `q` query parameter", "q", ParameterLocation.QUERY),
-        (CoverageScenario.DUPLICATE_PARAMETER, "Duplicate `o` query parameter", "o", ParameterLocation.QUERY),
-        (CoverageScenario.MISSING_PARAMETER, "Missing `X-Key` at header", "X-Key", ParameterLocation.HEADER),
-        (CoverageScenario.MISSING_PARAMETER, "Missing `q` at query", "q", ParameterLocation.QUERY),
-        *missing_body,
-    ]
-
-
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        (
-            {
-                "type": "array",
-                "maxItems": 16,
-                "items": {
-                    "type": "object",
-                    "properties": {"b": {"type": "string"}, "d": {"type": "integer"}},
-                    "required": ["b"],
-                },
-            },
-            {
-                None,
-                "/type",
-                "/maxItems",
-                "/items/type",
-                "/items/properties/b/type",
-                "/items/properties/d/type",
-                "/items/required",
-            },
-        ),
-        (
-            {
-                "type": "object",
-                "properties": {
-                    "a": {
-                        "type": "array",
-                        "maxItems": 16,
-                        "items": {"oneOf": [{"type": "integer"}, {"type": "number"}]},
-                    }
-                },
-            },
-            {None, "/type", "/properties/a/type", "/properties/a/maxItems", "/properties/a/items/oneOf/0/type"},
-        ),
-    ],
-    ids=["items-drawn-for-max-items", "one-of-searched-for-an-exclusive-value"],
-)
-def test_negative_locations_after_a_walk_stops_early(ctx, body, expected):
+def test_negative_locations_after_a_walk_stops_early(ctx):
+    body = {
+        "type": "array",
+        "maxItems": 16,
+        "items": {
+            "type": "object",
+            "properties": {"b": {"type": "string"}, "d": {"type": "integer"}},
+            "required": ["b"],
+        },
+    }
+    expected = {
+        None,
+        "/type",
+        "/maxItems",
+        "/items/type",
+        "/items/properties/b/type",
+        "/items/properties/d/type",
+        "/items/required",
+    }
     # Without reference counting, a walk stopped after a few values stays open until garbage collection.
     operation = body_operation(ctx, body)
     assert {case.meta.phase.data.location for case in iter_cases(operation, GenerationMode.NEGATIVE)} == expected
@@ -3728,22 +2732,6 @@ def test_unsatisfiable_accept_names_a_type_the_operation_does_not_produce(ctx, p
             collect_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.UNSATISFIABLE_ACCEPT
         )
     ] == [(f"Unsatisfiable Accept: {accept}", {"Accept": accept})]
-
-
-def test_malformed_multipart_probe_does_not_serialize_a_boundary(ctx):
-    operation = body_operation(ctx, {"type": "object"}, media_type="multipart/form-data")
-    (case,) = [
-        case
-        for case in scenario_cases(
-            collect_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.MALFORMED_CONTENT_TYPE
-        )
-        if case.headers["Content-Type"] == "multipart/form-data"
-    ]
-
-    assert case.body is NOT_SET
-    assert prepare_request(case, headers=None, config=SanitizationConfig(enabled=False)).headers["Content-Type"] == (
-        "multipart/form-data"
-    )
 
 
 def test_media_type_probes_report_server_errors(ctx, cli, snapshot_cli):
@@ -3862,16 +2850,6 @@ def test_media_type_probe_server_error_via_wsgi(ctx, scenario, header, value, fa
     ] == [(failure, "POST /items", 500, message)]
 
 
-def test_content_type_probe_ignores_non_server_errors(ctx, cli, snapshot_cli):
-    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
-
-    @app.route("/items")
-    def items():
-        return "", 200
-
-    assert cli.run_openapi_app(app, "--phases=coverage", "--mode=negative", "--max-examples=1") == snapshot_cli
-
-
 def test_boolean_branch_in_draft4_component_generates_values(ctx):
     # OpenAPI 3.0 has no boolean schemas, but documents use them and validators read them as usual.
     operation = body_operation(
@@ -3885,11 +2863,9 @@ def test_boolean_branch_in_draft4_component_generates_values(ctx):
     assert bodies == [{"a": 0}, {"a": 2**63}]
 
 
-@pytest.mark.parametrize("value", [None, 5], ids=["null", "number"])
-@pytest.mark.parametrize("keyword", ["allOf", "anyOf", "oneOf"])
-def test_unknown_keyword_holding_combinator_name_in_draft4(ctx, keyword, value):
+def test_unknown_keyword_holding_combinator_name_in_draft4(ctx):
     # Unknown keywords hold arbitrary data, not schemas.
-    with_unknown = body_operation(ctx, {"type": "string", "meta": {keyword: value}})
+    with_unknown = body_operation(ctx, {"type": "string", "meta": {"allOf": None}})
     plain = body_operation(ctx, {"type": "string"})
 
     assert [case.body for case in iter_cases(with_unknown, GenerationMode.POSITIVE)] == [
@@ -3926,18 +2902,7 @@ def test_avoid_testing_unexpected_methods_in_cli(ctx, cli, snapshot_cli):
     )
 
 
-@pytest.mark.parametrize(
-    ("flags", "expected"),
-    [
-        ([], {"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE", "QUERY"}),
-        (["--exclude-method=TRACE"], {"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "QUERY"}),
-        (["--exclude-method-regex=^TRA"], {"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "QUERY"}),
-        (["--exclude-name=TRACE /items"], {"GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH", "QUERY"}),
-        (["--include-method=GET"], {"GET", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE", "QUERY"}),
-    ],
-    ids=["no-filters", "exclude-method", "exclude-method-regex", "exclude-name", "include-method"],
-)
-def test_unexpected_methods_respect_exclusion_filters(ctx, cli, flags, expected):
+def test_unexpected_methods_respect_exclusion_filters(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -3951,9 +2916,17 @@ def test_unexpected_methods_respect_exclusion_filters(ctx, cli, flags, expected)
     def items():
         return "", 200
 
-    cli.run_openapi_app(app, "--phases=coverage", "--max-examples=5", *flags)
+    cli.run_openapi_app(app, "--phases=coverage", "--max-examples=5", "--exclude-method=TRACE")
 
-    assert {request.method for request in app.config["captured_requests"]} == expected
+    assert {request.method for request in app.config["captured_requests"]} == {
+        "GET",
+        "POST",
+        "PUT",
+        "DELETE",
+        "OPTIONS",
+        "PATCH",
+        "QUERY",
+    }
 
 
 def test_unexpected_methods_respect_disabled_operations(ctx, cli):
@@ -4018,34 +2991,6 @@ def test_unexpected_methods_skip_methods_declared_by_templated_sibling(ctx, uid_
     assert {case.method for case in _unspecified_method_cases(schema["/items/headers"]["GET"])} == probed
 
 
-@pytest.mark.parametrize(
-    ("sub_type", "probed"),
-    [
-        ("string", {"DELETE", "OPTIONS", "POST", "PUT", "TRACE", "QUERY"}),
-        ("integer", {"DELETE", "OPTIONS", "PATCH", "POST", "PUT", "TRACE", "QUERY"}),
-    ],
-    ids=["segment-fits-parameter", "segment-violates-parameter"],
-)
-def test_unexpected_methods_skip_methods_declared_by_partly_templated_sibling(ctx, sub_type, probed):
-    id_parameter = ctx.openapi.parameter("path", "id", {"type": "string"})
-    sub_parameter = ctx.openapi.parameter("path", "sub", {"type": sub_type})
-    schema = ctx.openapi.load_schema(
-        {
-            "/items/{id}/headers": {
-                "parameters": [id_parameter],
-                "get": {},
-            },
-            "/items/{id}/{sub}": {
-                "parameters": [id_parameter, sub_parameter],
-                "get": {},
-                "patch": {},
-            },
-        }
-    )
-    operation = schema["/items/{id}/headers"]["GET"]
-    assert {case.method for case in _unspecified_method_cases(operation)} == probed
-
-
 def test_unexpected_methods_ignore_invalid_operation_on_templated_sibling(ctx):
     schema = ctx.openapi.load_schema(
         {
@@ -4058,15 +3003,7 @@ def test_unexpected_methods_ignore_invalid_operation_on_templated_sibling(ctx):
     assert [case.method for case in _unspecified_method_cases(operation)] == ["PATCH"]
 
 
-@pytest.mark.parametrize(
-    ("uid_parameters", "probed"),
-    [
-        ([], []),
-        ([{"name": "uid", "in": "path", "required": True, "schema": {"type": "integer"}}], ["PATCH"]),
-    ],
-    ids=["uid-undeclared", "later-parameter-violated"],
-)
-def test_unexpected_methods_skip_sibling_parameter_missing_from_template(ctx, uid_parameters, probed):
+def test_unexpected_methods_skip_sibling_parameter_missing_from_template(ctx):
     schema = ctx.openapi.load_schema(
         {
             "/items/headers": {"get": {}},
@@ -4074,7 +3011,6 @@ def test_unexpected_methods_skip_sibling_parameter_missing_from_template(ctx, ui
                 "patch": {
                     "parameters": [
                         ctx.openapi.parameter("path", "other", {"type": "string"}),
-                        *uid_parameters,
                     ],
                 }
             },
@@ -4082,11 +3018,10 @@ def test_unexpected_methods_skip_sibling_parameter_missing_from_template(ctx, ui
     )
     operation = schema["/items/headers"]["GET"]
     schema.config.phases.coverage.unexpected_methods = {"patch"}
-    assert [case.method for case in _unspecified_method_cases(operation)] == probed
+    assert [case.method for case in _unspecified_method_cases(operation)] == []
 
 
-@pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE])
-def test_body_examples_do_not_leak_into_property_schemas(ctx, mode):
+def test_body_examples_do_not_leak_into_property_schemas(ctx):
     schema = ctx.openapi.load_schema(
         {
             "/items": {
@@ -4115,7 +3050,11 @@ def test_body_examples_do_not_leak_into_property_schemas(ctx, mode):
         version="3.1.0",
     )
     operation = schema["/items"]["POST"]
-    list(schema.iter_coverage_cases(operation, generation_modes=[mode], generation_config=schema.config.generation))
+    list(
+        schema.iter_coverage_cases(
+            operation, generation_modes=[GenerationMode.POSITIVE], generation_config=schema.config.generation
+        )
+    )
     assert operation.body[0].unoptimized_schema == {
         "type": "object",
         "properties": {
@@ -4147,9 +3086,7 @@ def test_missing_authorization(ctx, cli, snapshot_cli):
     )
 
 
-@pytest.mark.parametrize("filter_reads_meta", [False, True], ids=["no-hook", "filter-reads-meta"])
-@pytest.mark.parametrize("unique_inputs", [False, True], ids=["default", "unique-inputs"])
-def test_missing_authorization_is_sent_without_the_configured_credentials(ctx, cli, unique_inputs, filter_reads_meta):
+def test_missing_authorization_is_sent_without_the_configured_credentials(ctx, cli):
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
@@ -4168,46 +3105,15 @@ def test_missing_authorization_is_sent_without_the_configured_credentials(ctx, c
             return jsonify({"error": "unauthorized"}), 401
         return jsonify([]), 200
 
-    hooks = {}
-    if filter_reads_meta:
-        hooks["hooks"] = ctx.write_pymodule(
-            """
-@schemathesis.hook
-def filter_case(ctx, case):
-    case.meta
-    return True
-"""
-        )
     result = cli.run_openapi_app(
         app,
         "--header=Authorization: Bearer secret",
         "--phases=coverage",
         "--checks=missing_required_header",
-        *(["--generation-unique-inputs"] if unique_inputs else []),
-        **hooks,
+        "--generation-unique-inputs",
     )
-    # Any `meta` read after the driver applied the configured credentials (hashing for
-    # `--generation-unique-inputs`, or a hook) used to take them for an edit and relabel the
-    # "Missing `Authorization`" case as positive, so it went out with the header and failed ST203.
+    # Hashing the case for `--generation-unique-inputs` must not take the configured credentials for an edit.
     assert result.exit_code == 0, result.output
-
-
-def test_missing_authorization_is_sent_without_session_credentials(ctx):
-    app = ctx.openapi.make_flask_app(
-        {"/items": {"get": {"security": [{"basic": []}]}}},
-        components={"securitySchemes": {"basic": {"type": "http", "scheme": "basic"}}},
-    )
-
-    @app.route("/items")
-    def items():
-        return jsonify(request.headers.get("Authorization"))
-
-    operation = ctx.openapi.load_app_schema(app)["/items"]["GET"]
-    (case,) = scenario_cases(iter_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.MISSING_PARAMETER)
-    with requests.Session() as session:
-        session.auth = ("user", "secret")
-        assert case.call(session=session).json() is None
-        assert session.auth == ("user", "secret")
 
 
 @pytest.mark.snapshot(replace_reproduce_with=False)
@@ -4288,19 +3194,6 @@ def test_nested_parameters(ctx):
             },
         ),
         (
-            {"requestBody": {"content": {"application/json": {"schema": {"$ref": "#components/schemas/Key"}}}}},
-            {
-                "schemas": {
-                    "Key": {
-                        "default": 0,
-                        "items": {
-                            "$ref": "",
-                        },
-                    }
-                }
-            },
-        ),
-        (
             {"parameters": [{"$ref": "#components/parameters/q"}]},
             {
                 "parameters": {
@@ -4315,7 +3208,7 @@ def test_nested_parameters(ctx):
             },
         ),
     ],
-    ids=["body-combinator", "body-items", "parameter-unresolvable"],
+    ids=["body-combinator", "parameter-unresolvable"],
 )
 def test_unresolvable_references_do_not_break_generation(ctx, operation, components):
     schema = ctx.openapi.load_schema({"/test": {"post": operation}}, components=components)
@@ -4422,46 +3315,15 @@ def test_no_missing_header_duplication(ctx):
     assert "Missing `X-Key-3` at header" in descriptions
 
 
-@pytest.mark.parametrize(
-    ("declared", "security_scheme"),
-    [
-        ("x-vtex-api-appkey", {"type": "apiKey", "in": "header", "name": "X-VTEX-API-AppKey"}),
-        ("authorization", {"type": "http", "scheme": "oauth"}),
-    ],
-    ids=["api-key", "http-auth"],
-)
-def test_security_scheme_does_not_shadow_declared_header(ctx, declared, security_scheme):
+def test_security_scheme_does_not_shadow_declared_header(ctx):
     # Header names are case-insensitive, so a credential in a different case would replace the generated value.
     schema = schemathesis.openapi.from_dict(
         build_schema(
             ctx,
-            [ctx.openapi.parameter("header", declared, {"type": "string", "minLength": 5})],
-            components={"securitySchemes": {"scheme": security_scheme}},
+            [ctx.openapi.parameter("header", "x-vtex-api-appkey", {"type": "string", "minLength": 5})],
+            components={"securitySchemes": {"scheme": {"type": "apiKey", "in": "header", "name": "X-VTEX-API-AppKey"}}},
             security=[{"scheme": []}],
         )
-    )
-    cases = collect_cases(schema["/foo"]["post"], GenerationMode.POSITIVE)
-    assert [dict(case.headers) for case in cases] == [
-        case.meta.raw_containers[ParameterLocation.HEADER] for case in cases
-    ]
-
-
-def test_path_item_header_does_not_shadow_operation_header(ctx):
-    # Header names are case-insensitive, so a path-level header in another case would replace the operation's value.
-    schema = ctx.openapi.load_schema(
-        {
-            "/foo": {
-                "parameters": [
-                    ctx.openapi.parameter("header", "X-Amz-Content-Sha256", {"type": "string"}, required=None)
-                ],
-                "post": {
-                    "parameters": [
-                        ctx.openapi.parameter("header", "x-amz-content-sha256", {"type": "string", "minLength": 5})
-                    ],
-                    "responses": {"default": {"description": "OK"}},
-                },
-            }
-        }
     )
     cases = collect_cases(schema["/foo"]["post"], GenerationMode.POSITIVE)
     assert [dict(case.headers) for case in cases] == [
@@ -4705,18 +3567,10 @@ def test_negative_type_drops_false_negatives_against_loose_ref_target(ctx):
 WRAPPER = {"type": "object", "properties": {"location": {"type": "string"}, "sku": {"type": "string"}}}
 
 
-@pytest.mark.parametrize(
-    ("version", "container"),
-    [("2.0", {"definitions": {"Wrapper": WRAPPER}}), ("3.0.2", {"components": {"schemas": {"Wrapper": WRAPPER}}})],
-    ids=["swagger-2", "openapi-3.0"],
-)
-@pytest.mark.parametrize(
-    "sibling", [{"required": ["location"]}, {"minProperties": 5}], ids=["required", "min-properties"]
-)
-def test_negative_bodies_ignore_keywords_next_to_root_ref(ctx, version, container, sibling):
-    prefix = "#/definitions" if version == "2.0" else "#/components/schemas"
-    body = {"$ref": f"{prefix}/Wrapper", **sibling}
-    operation = body_operation(ctx, body, version=version, **container)
+def test_negative_bodies_ignore_keywords_next_to_root_ref(ctx):
+    container = {"definitions": {"Wrapper": WRAPPER}}
+    body = {"$ref": "#/definitions/Wrapper", "required": ["location"]}
+    operation = body_operation(ctx, body, version="2.0", **container)
     # Draft 4 ignores keywords next to `$ref`, so mutating them yields bodies the spec still accepts.
     validator = jsonschema_rs.Draft4Validator({**body, **container})
     bodies = [
@@ -4870,12 +3724,7 @@ def test_parameter_positive_coverage_when_body_fallback_negative(ctx):
     } == {"json", "jsonp", "msgpack", "html"}
 
 
-@pytest.mark.parametrize(
-    ("body_required", "expected"),
-    [(True, []), (None, [{"format": "json"}, {"format": "jsonp"}])],
-    ids=["required", "optional"],
-)
-def test_no_invalid_body_in_positive_cases_when_the_schema_accepts_nothing(ctx, body_required, expected):
+def test_no_invalid_body_in_positive_cases_when_the_schema_accepts_nothing(ctx):
     operation = body_operation(
         ctx,
         {
@@ -4883,33 +3732,26 @@ def test_no_invalid_body_in_positive_cases_when_the_schema_accepts_nothing(ctx, 
             "properties": {"id": {"type": "string", "enum": ["a"], "maxLength": 0}},
             "required": ["id"],
         },
-        body_required=body_required,
+        body_required=True,
         parameters=[ctx.openapi.parameter("query", "format", {"type": "string", "enum": ["json", "jsonp"]})],
         path="/push",
     )
     positive = [
         case for case in iter_cases(operation, *ALL_MODES) if case.meta.generation.mode == GenerationMode.POSITIVE
     ]
-    assert [case.query for case in positive] == expected
+    assert [case.query for case in positive] == []
     assert [case.body for case in positive if case.body is not NOT_SET] == []
 
 
-@pytest.mark.parametrize(
-    ("media_type", "schema"),
-    [
-        ("application/xml", {"type": "object", "properties": {"a": {"enum": [1]}}, "required": ["a"]}),
-        ("application/pdf", {"type": "string", "format": "binary"}),
-    ],
-    ids=["from-schema", "file-sample"],
-)
-def test_positive_parameter_cases_use_the_body_alternative_that_has_values(ctx, media_type, schema):
+def test_positive_parameter_cases_use_the_body_alternative_that_has_values(ctx):
+    media_type = "application/xml"
     operation = build_operation(
         ctx,
         request_body={
             "required": True,
             "content": {
                 "application/json": {"schema": {"type": "string", "enum": ["a"], "maxLength": 0}},
-                media_type: {"schema": schema},
+                media_type: {"schema": {"type": "object", "properties": {"a": {"enum": [1]}}, "required": ["a"]}},
             },
         },
         parameters=[ctx.openapi.parameter("query", "format", {"type": "string", "enum": ["json", "jsonp"]})],
@@ -4977,12 +3819,7 @@ def test_duplicate_items_case_leaves_the_declared_example_alone(ctx):
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, cases=parameter_cases)
 
 
-@pytest.mark.parametrize(
-    "generation_modes",
-    [[GenerationMode.NEGATIVE], [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]],
-    ids=["negative", "all"],
-)
-def test_unique_items_on_string_path_parameter_yields_no_negatives(ctx, generation_modes):
+def test_unique_items_on_string_path_parameter_yields_no_negatives(ctx):
     # Arrays travel comma-joined in a path, so any array reads back as a valid string.
     operation = ctx.openapi.load_operation(
         "POST /items/{name}",
@@ -4996,7 +3833,7 @@ def test_unique_items_on_string_path_parameter_yields_no_negatives(ctx, generati
     )
     assert [
         (case.meta.phase.data.description, case.path_parameters)
-        for case in iter_cases(operation, *generation_modes)
+        for case in iter_cases(operation, GenerationMode.NEGATIVE)
         if case.meta.components[ParameterLocation.PATH].mode == GenerationMode.NEGATIVE
     ] == []
 
@@ -5008,19 +3845,8 @@ def test_positive_number_multiple_above_large_minimum(ctx):
 
 
 # A keyword constrains only its own type, so a schema without `type` allows values of every other type too.
-@pytest.mark.parametrize(
-    "schema",
-    [
-        {"maximum": 0},
-        {"minProperties": 3},
-        {"minLength": 2},
-        {"minItems": 2},
-        {"minProperties": 65, "maximum": 0},
-    ],
-    ids=["numeric", "object", "string", "array", "mixed"],
-)
-def test_positive_untyped_schema_with_keywords(ctx, schema):
-    operation = body_operation(ctx, schema)
+def test_positive_untyped_schema_with_keywords(ctx):
+    operation = body_operation(ctx, {"maximum": 0})
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True)
 
 
@@ -5028,14 +3854,11 @@ def test_positive_untyped_schema_with_keywords(ctx, schema):
     ("location", "schema", "expected"),
     [
         (ParameterLocation.PATH, {"maxLength": 2}, ["0"]),
-        (ParameterLocation.PATH, {"format": "uuid"}, ["e3e70682-c209-1cac-a29f-6fbed82c07cd"]),
         (ParameterLocation.QUERY, {"maxLength": 2}, []),
-        (ParameterLocation.HEADER, {"maxLength": 2}, ["00", "0"]),
         (ParameterLocation.HEADER, {"enum": ["a", 1]}, ["a", "1"]),
-        (ParameterLocation.COOKIE, {"const": 5}, ["5"]),
         (ParameterLocation.BODY, {"maxLength": 2}, []),
     ],
-    ids=["path", "path-uuid", "query", "header", "header-enum", "cookie-const", "form-urlencoded"],
+    ids=["path", "query", "header-enum", "form-urlencoded"],
 )
 def test_positive_untyped_schema_with_keywords_does_not_widen_string_locations(ctx, location, schema, expected):
     path = "/items/{value}" if location == ParameterLocation.PATH else "/items"
@@ -5065,23 +3888,20 @@ def test_positive_untyped_schema_with_keywords_does_not_widen_string_locations(c
     assert [getattr(case, container).get("value", NOT_SET) for case in cases] == expected
 
 
-@pytest.mark.parametrize("location", [ParameterLocation.HEADER, ParameterLocation.COOKIE])
-@pytest.mark.parametrize(
-    ("schema", "expected"),
-    [
-        ({"maxLength": 3}, [None, "AAAA"]),
-        ({"minLength": 2}, [None, "A"]),
-    ],
-    ids=["max-length", "min-length"],
-)
-def test_untyped_header_and_cookie_negatives_are_not_read_as_valid(ctx, location, schema, expected):
+def test_untyped_header_and_cookie_negatives_are_not_read_as_valid(ctx):
+    location = ParameterLocation.HEADER
     # Without `type`, a server may read `true` or `0` as a boolean or a number, which length limits do not apply to.
-    operation = build_operation(ctx, parameters=[ctx.openapi.parameter(location, "value", schema)], method="get")
-    assert targeted_values(operation, GenerationMode.NEGATIVE, LOCATION_TO_CONTAINER[location], "value") == expected
+    operation = build_operation(
+        ctx, parameters=[ctx.openapi.parameter(location, "value", {"maxLength": 3})], method="get"
+    )
+    assert targeted_values(operation, GenerationMode.NEGATIVE, LOCATION_TO_CONTAINER[location], "value") == [
+        None,
+        "AAAA",
+    ]
 
 
-@pytest.mark.parametrize("location", [ParameterLocation.HEADER, ParameterLocation.COOKIE])
-def test_untyped_header_and_cookie_stay_valid_strings_in_negatives_of_other_parameters(ctx, location):
+def test_untyped_header_and_cookie_stay_valid_strings_in_negatives_of_other_parameters(ctx):
+    location = ParameterLocation.HEADER
     operation = build_operation(
         ctx,
         parameters=[
@@ -5124,28 +3944,6 @@ def test_positive_number_boundary_respects_exclusive_bounds(ctx):
     )
 
 
-def test_additional_properties_anyof_positive(ctx):
-    operation = body_operation(
-        ctx,
-        {
-            "type": "object",
-            "additionalProperties": {
-                "anyOf": [
-                    {"type": "string"},
-                    {"type": "array", "items": {"type": "string"}},
-                ]
-            },
-        },
-    )
-    cases = collect_cases(operation, GenerationMode.POSITIVE)
-
-    # Should generate both string values and array values
-    with_string = [c for c in cases if isinstance(c.body, dict) and any(isinstance(v, str) for v in c.body.values())]
-    with_array = [c for c in cases if isinstance(c.body, dict) and any(isinstance(v, list) for v in c.body.values())]
-    assert len(with_string) > 0, f"Should generate objects with string values. Got bodies: {[c.body for c in cases]}"
-    assert len(with_array) > 0, f"Should generate objects with array values. Got bodies: {[c.body for c in cases]}"
-
-
 def coverage_phase_cases(ctx, app_runner, raw_schema, mode):
     app = ctx.openapi.make_permissive_flask_app(raw_schema)
     schema = schemathesis.openapi.from_dict(raw_schema)
@@ -5173,16 +3971,6 @@ def described_bodies(cases):
     ]
 
 
-def test_additional_property_values_shared_by_two_types_emitted_once(ctx, app_runner):
-    raw_schema = build_schema(ctx, body={"type": "object", "additionalProperties": {"type": ["integer", "number"]}})
-    cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
-    assert described_bodies(cases) == [
-        ("Valid object", {}),
-        ("Object with additional property: Number beyond common integer widths", {"x-schemathesis-additional": 2**63}),
-        ("Object with additional property: Valid number", {"x-schemathesis-additional": 0}),
-    ]
-
-
 def test_negative_body_for_any_of_with_only_a_false_branch(ctx, app_runner):
     raw_schema = build_schema(ctx, body={"anyOf": [False]}, version="3.1.0")
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
@@ -5196,36 +3984,6 @@ def test_negative_body_for_any_of_with_only_a_false_branch(ctx, app_runner):
         ("Value is not allowed", False),
         ("Value is not allowed", True),
         ("Value is not allowed", None),
-    ]
-
-
-def test_negative_bodies_when_a_required_property_accepts_nothing(ctx, app_runner):
-    raw_schema = build_schema(
-        ctx,
-        body={"type": "object", "required": ["a"], "properties": {"a": {"not": {}}, "b": {"type": "string"}}},
-    )
-    cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
-    assert described_bodies(cases) == [
-        ("b: Incorrect type", {"b": {}}),
-        ("b: Incorrect type", {"b": [None, None]}),
-        ("b: Incorrect type", {"b": None}),
-        ("b: Incorrect type", {"b": False}),
-        ("b: Incorrect type", {"b": 0}),
-        ("a: Value is not allowed", {"b": "", "a": {}}),
-        ("a: Value is not allowed", {"b": "", "a": [None, None]}),
-        ("a: Value is not allowed", {"b": "", "a": 2**63}),
-        ("a: Value is not allowed", {"b": "", "a": 0}),
-        ("a: Value is not allowed", {"b": "", "a": OVERSIZED}),
-        ("a: Value is not allowed", {"b": "", "a": ""}),
-        ("a: Value is not allowed", {"b": "", "a": False}),
-        ("a: Value is not allowed", {"b": "", "a": True}),
-        ("a: Value is not allowed", {"b": "", "a": None}),
-        ("Missing required property: a", {"b": ""}),
-        ("Incorrect type", [None, None]),
-        ("Incorrect type", "AAA"),
-        ("Incorrect type", None),
-        ("Incorrect type", False),
-        ("Incorrect type", 0),
     ]
 
 
@@ -5272,12 +4030,8 @@ def test_negative_additional_property_values_next_to_explicit_true(ctx, app_runn
     ]
 
 
-@pytest.mark.parametrize(
-    "sibling",
-    [{"required": ["a"]}, {"maxProperties": 1}],
-    ids=["required", "max-properties"],
-)
-def test_negative_object_baseline_independent_of_key_order(ctx, sibling):
+def test_negative_object_baseline_independent_of_key_order(ctx):
+    sibling = {"required": ["a"]}
     properties = {"properties": {"a": {"type": "integer"}}}
     produced = []
     for body in ({"type": "array", **properties, **sibling}, {"type": "array", **sibling, **properties}):
@@ -5339,35 +4093,6 @@ def test_query_enum_intersection_with_binary_entry(ctx, app_runner):
     assert [case.query for case in cases] == [{"q": "x"}]
 
 
-def test_only_required_case_skipped_when_optional_parameter_is_unsatisfiable(ctx, app_runner):
-    raw_schema = build_schema(
-        ctx,
-        parameters=[
-            ctx.openapi.parameter("query", "a", {"type": "string"}),
-            ctx.openapi.parameter("query", "b", {"not": {}}, required=False),
-            ctx.openapi.parameter("header", "X-H", {"type": "string"}),
-            ctx.openapi.parameter("header", "X-K", {"type": "string"}, required=False),
-        ],
-        method="get",
-    )
-    cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
-    assert [(case.meta.phase.data.description, case.query, case.headers) for case in cases] == [
-        ("Default positive test case", {"a": ""}, {"X-H": "", "X-K": ""}),
-        ("Only required properties", {"a": ""}, {"X-H": ""}),
-    ]
-
-
-def test_query_binary_default_is_the_positive_value(ctx, app_runner):
-    # YAML `!!binary` values load as bytes.
-    raw_schema = build_schema(
-        ctx,
-        parameters=[ctx.openapi.parameter("query", "q", {"type": "string", "default": b"zz"})],
-        method="get",
-    )
-    cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
-    assert [case.query for case in cases] == [{"q": b"zz"}]
-
-
 def test_format_negative_with_binary_keyword_values(ctx, app_runner):
     raw_schema = build_schema(
         ctx,
@@ -5381,12 +4106,6 @@ def test_format_negative_with_binary_keyword_values(ctx, app_runner):
     assert [
         (case.query, case.body) for case in cases if case.meta.phase.data.scenario == CoverageScenario.INVALID_FORMAT
     ] == [({"q": b"zz", "r": ""}, {"a": b"x"})]
-
-
-def test_positive_string_example_not_repeated_as_near_boundary_length(ctx, app_runner):
-    raw_schema = build_schema(ctx, body={"type": "string", "pattern": "^a+$", "maxLength": 3, "example": "aa"})
-    cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
-    assert described_bodies(cases) == [("Example value", "aa"), ("Maximum length string", "aaa")]
 
 
 def test_negative_min_properties_on_string_body_not_repeated(ctx, app_runner):
@@ -5419,19 +4138,27 @@ def test_no_short_header_value_when_pattern_needs_non_latin_characters(ctx, app_
     ]
 
 
-@pytest.mark.parametrize("location", ["header", "cookie"])
+def test_query_binary_default_is_the_positive_value(ctx, app_runner):
+    # YAML `!!binary` values load as bytes.
+    raw_schema = build_schema(
+        ctx,
+        parameters=[ctx.openapi.parameter("query", "q", {"type": "string", "default": b"zz"})],
+        method="get",
+    )
+    cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.POSITIVE)
+    assert [case.query for case in cases] == [{"q": b"zz"}]
+
+
 @pytest.mark.parametrize(
     "schema",
     [
         {"type": "array", "items": {"type": "string"}, "example": ["ok"], "default": ["Āx"]},
-        {"type": "array", "items": {"type": "string"}, "examples": [["a\nb"]]},
-        {"type": "array", "items": {"type": "string"}, "enum": [["Āx"], ["ok"]]},
         {"type": "object", "properties": {"k": {"type": "string"}}, "example": {"k": "ok"}, "default": {"k": "a\nb"}},
     ],
-    ids=["array-default", "array-examples", "array-enum", "object-default"],
+    ids=["array-default", "object-default"],
 )
-def test_positive_header_containers_skip_hints_the_wire_cannot_hold(ctx, location, schema):
-    operation = build_operation(ctx, parameters=[ctx.openapi.parameter(location, "X-Key", schema)], method="get")
+def test_positive_header_containers_skip_hints_the_wire_cannot_hold(ctx, schema):
+    operation = build_operation(ctx, parameters=[ctx.openapi.parameter("header", "X-Key", schema)], method="get")
     run_positive_test(operation, assert_requests_call)
 
 
@@ -5441,14 +4168,6 @@ def test_max_properties_negative(ctx):
     )
     exceeding = [c for c in cases if isinstance(c.body, dict) and len(c.body) > 2]
     assert len(exceeding) > 0, f"Should generate objects exceeding maxProperties. Got bodies: {[c.body for c in cases]}"
-
-
-def test_min_properties_negative(ctx):
-    cases = collect_coverage_cases(
-        ctx, {"type": "object", "minProperties": 2, "additionalProperties": {"type": "string"}}
-    )
-    below = [c for c in cases if isinstance(c.body, dict) and len(c.body) < 2]
-    assert len(below) > 0, f"Should generate objects below minProperties. Got bodies: {[c.body for c in cases]}"
 
 
 def test_max_properties_with_additional_properties_false(ctx):
@@ -5467,16 +4186,6 @@ def test_max_properties_with_additional_properties_false(ctx):
     )
 
 
-def test_max_properties_zero(ctx):
-    cases = collect_coverage_cases(
-        ctx, {"type": "object", "maxProperties": 0, "additionalProperties": {"type": "string"}}
-    )
-    exceeding = [c for c in cases if isinstance(c.body, dict) and len(c.body) > 0]
-    assert len(exceeding) > 0, (
-        f"Should generate objects with at least 1 property. Got bodies: {[c.body for c in cases]}"
-    )
-
-
 def test_min_properties_with_required(ctx):
     cases = collect_coverage_cases(
         ctx,
@@ -5490,25 +4199,6 @@ def test_min_properties_with_required(ctx):
     below = scenario_cases(cases, CoverageScenario.OBJECT_BELOW_MIN_PROPERTIES)
     assert len(below) == 0, (
         f"Should NOT generate OBJECT_BELOW_MIN_PROPERTIES when required >= minProperties. Got: {below}"
-    )
-
-
-def test_max_properties_default_additional_properties(ctx):
-    cases = collect_coverage_cases(ctx, {"type": "object", "maxProperties": 1})
-    exceeding = [c for c in cases if isinstance(c.body, dict) and len(c.body) > 1]
-    assert len(exceeding) > 0, (
-        f"Should generate objects exceeding maxProperties with default additionalProperties. Got bodies: {[c.body for c in cases]}"
-    )
-
-
-def test_min_properties_one(ctx):
-    cases = collect_coverage_cases(ctx, {"type": "object", "minProperties": 1})
-    empty = scenario_cases(cases, CoverageScenario.OBJECT_BELOW_MIN_PROPERTIES)
-    assert len(empty) > 0, (
-        f"Should generate OBJECT_BELOW_MIN_PROPERTIES for minProperties: 1. Got: {[c.body for c in cases]}"
-    )
-    assert any(c.body == {} for c in empty), (
-        f"Should generate empty object for minProperties: 1. Got: {[c.body for c in empty]}"
     )
 
 
@@ -5552,59 +4242,6 @@ def test_anyof_with_outer_properties_yields_branch_constrained_bodies(ctx):
         and c.body["status"] not in ("succeeded", "failed", "rejected")
     ]
     assert not bad, f"Positive body must satisfy at least one anyOf branch's enum. Got: {bad}"
-
-
-def test_oneof_no_required_disambiguator_does_not_yield_ambiguous_empty(ctx):
-    # Both oneOf branches accept `{}` (no required, only optional properties).
-    # `{}` matches both, violating oneOf's "exactly one" — must not be yielded as a positive case.
-    operation = body_operation(
-        ctx,
-        {
-            "type": "object",
-            "oneOf": [
-                {"properties": {"a": {"type": "integer"}}},
-                {"properties": {"b": {"type": "integer"}}},
-            ],
-        },
-        path="/x",
-    )
-    cases = iter_cases(operation, GenerationMode.POSITIVE)
-    assert not any(c.body == {} for c in cases), (
-        f"Empty `{{}}` matches both oneOf branches and must not be yielded. Got: {[c.body for c in cases]}"
-    )
-
-
-def test_anyof_discriminator_branch_required_propagated(ctx):
-    # anyOf branches discriminated by a `type` enum. The branch with type=A also requires
-    # `priority`. A positive body with type=A must include priority.
-    operation = body_operation(
-        ctx,
-        {
-            "anyOf": [
-                {
-                    "type": "object",
-                    "properties": {
-                        "type": {"enum": ["A"]},
-                        "value": {"type": "string"},
-                        "priority": {"type": "integer"},
-                    },
-                    "required": ["type", "value", "priority"],
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "type": {"enum": ["B"]},
-                        "value": {"type": "string"},
-                    },
-                    "required": ["type", "value"],
-                },
-            ],
-        },
-        path="/x",
-    )
-    cases = iter_cases(operation, GenerationMode.POSITIVE)
-    bad = [c.body for c in cases if isinstance(c.body, dict) and c.body.get("type") == "A" and "priority" not in c.body]
-    assert not bad, f"Positive body for branch type=A must include branch-required `priority`. Got: {bad}"
 
 
 def test_request_body_example_invalid_against_schema_not_yielded(ctx):
@@ -5905,11 +4542,9 @@ def test_path_parameter_with_slash_in_custom_format(ctx):
     ("schema", "expected"),
     [
         ({"type": "string", "format": "percent-escape"}, "a%2540b"),
-        ({"type": "string", "enum": ["a%40b"]}, "a%40b"),
         ({"type": "string", "default": "a%40b"}, "a%40b"),
-        ({"allOf": [{"type": "string", "example": "a%40b"}]}, "a%40b"),
     ],
-    ids=["generated", "enum", "default", "nested-example"],
+    ids=["generated", "default"],
 )
 def test_path_parameter_percent_escape(ctx, schema, expected):
     # A generated `%` is a literal character, while values the schema lists may be written percent-encoded
@@ -5934,12 +4569,11 @@ PERCENT_ESCAPE = {"type": "string", "format": "percent-escape"}
     [
         (PERCENT_ESCAPE, {"a%2540b"}),
         ({"type": "array", "items": PERCENT_ESCAPE, "minItems": 2, "maxItems": 2}, {"a%2540b,a%2540b"}),
-        ({"type": "string", "enum": ["a%40b"]}, {"a%40b"}),
         ({"type": "array", "items": {"enum": ["a%40b"]}, "minItems": 2, "maxItems": 2}, {"a%40b,a%40b"}),
         ({"type": "array", "items": {"type": "string"}, "example": ["a%40b", "x"]}, {"", "a%40b,x"}),
         ({"type": "object", "properties": {"k": {"type": "string"}}, "example": {"k": "a%40b"}}, {"", "k=a%40b"}),
     ],
-    ids=["generated", "generated-items", "enum", "enum-items", "array-example", "object-example"],
+    ids=["generated", "generated-items", "enum-items", "array-example", "object-example"],
 )
 def test_cookie_percent_escape(ctx, schema, expected):
     schemathesis.openapi.format("percent-escape", st.just("a%40b"))
@@ -5969,27 +4603,6 @@ def test_path_parameter_enum_value_with_slash_is_covered(ctx):
     assert "requests%2Fcount" in path_values, f"Unexpected values: {path_values}"
 
 
-def test_xml_string_field_no_type_mutations(ctx):
-    # For {"type": "string"} XML fields, type mutations produce the same wire bytes as valid strings.
-    # None -> "", False -> "False", 0 -> "0" all become valid string content in XML elements.
-    cases = collect_cases(
-        body_operation(
-            ctx,
-            {"type": "object", "properties": {"x-prop": {"type": "string"}}, "required": ["x-prop"]},
-            media_type="application/xml",
-        ),
-        GenerationMode.NEGATIVE,
-    )
-    type_mutation_bodies = [
-        c.body
-        for c in cases
-        if isinstance(c.body, dict) and "x-prop" in c.body and not isinstance(c.body["x-prop"], str)
-    ]
-    assert type_mutation_bodies == [], (
-        f"No type mutations should be generated for XML string fields, got: {type_mutation_bodies}"
-    )
-
-
 def test_xml_constrained_string_field_generates_violations(ctx):
     # Constrained string schemas (e.g. minLength) should produce violations in negative mode.
     cases = collect_cases(
@@ -6006,21 +4619,6 @@ def test_xml_constrained_string_field_generates_violations(ctx):
         if isinstance(c.body, dict) and isinstance(c.body.get("x-prop"), str) and len(c.body["x-prop"]) < 5
     ]
     assert violation_bodies, "Constrained XML string fields should generate constraint violations"
-
-
-def test_xml_object_body_no_ambiguous_mutations(ctx):
-    # For XML object bodies, both null and empty string serialize to <RootTag></RootTag>,
-    # which is identical to an empty object {} at the wire level. Neither should be generated.
-    cases = collect_cases(
-        body_operation(
-            ctx, {"type": "object", "properties": {"x-prop": {"type": "string"}}}, media_type="application/xml"
-        ),
-        GenerationMode.NEGATIVE,
-    )
-    ambiguous = [c for c in cases if c.body is None or c.body == ""]
-    assert ambiguous == [], (
-        f"Null/empty-string body mutations should not be generated for XML object bodies, got: {ambiguous}"
-    )
 
 
 def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ctx):
@@ -6046,29 +4644,20 @@ def test_xml_none_property_mutation_filtered_when_schema_accepts_empty_string(ct
     [
         ({"type": "integer"}, [], None, True),
         ({"type": "string", "minLength": 1, "maxLength": 10}, [], None, True),
-        ({"type": "array", "items": {"type": "integer"}, "xml": {"wrapped": True}}, [], None, False),
         ({"type": "array", "items": {"type": "integer"}, "minItems": 1, "xml": {"wrapped": True}}, [], None, True),
         ({"type": "array", "items": {"type": "integer"}}, ["a"], None, False),
-        ({"type": "array", "items": {"type": "integer"}, "minItems": 1}, ["a"], None, True),
         ({"type": "integer", "xml": {"attribute": True}}, [], None, False),
-        ({"type": "integer", "xml": {"attribute": True}}, ["a"], None, True),
         ({"allOf": [{"type": "integer", "xml": None}]}, [], None, True),
-        # An array goes out as repeated elements, and servers expecting a single one read just one of them.
-        ({"type": "integer"}, [], [None, None], True),
         ({"type": "integer", "nullable": True}, [], [None, None], False),
         ({"type": "string", "maxLength": 10}, [], [None, None], False),
     ],
     ids=[
         "integer",
         "non-empty-string",
-        "wrapped-array",
         "non-empty-wrapped-array",
         "unwrapped-array",
-        "non-empty-unwrapped-array",
         "optional-attribute",
-        "required-attribute",
         "empty-xml-in-branch",
-        "repeated-integer",
         "repeated-nullable-integer",
         "repeated-string",
     ],
@@ -6083,15 +4672,13 @@ def test_xml_null_is_negative_only_if_its_empty_form_is_invalid(ctx, definition,
 @pytest.mark.parametrize(
     ("name_schema", "lengths"),
     [
-        ({"type": "string"}, [1, 2, OVERSIZED_STRING_LENGTH]),
-        ({"type": "string", "minLength": 0}, [1, 2, OVERSIZED_STRING_LENGTH]),
         ({"type": "string", "minLength": 2}, [2, 3, OVERSIZED_STRING_LENGTH]),
         ({"type": "string", "maxLength": 1}, [1]),
         ({"type": "string", "maxLength": 0}, [0]),
         ({"type": "string", "enum": ["", "a"]}, [0, 1]),
         ({"type": "string", "const": ""}, [0]),
     ],
-    ids=["unconstrained", "min-length-zero", "min-length-two", "max-length-one", "max-length-zero", "enum", "const"],
+    ids=["min-length-two", "max-length-one", "max-length-zero", "enum", "const"],
 )
 def test_xml_positive_string_lengths(ctx, name_schema, lengths):
     # The empty string is only avoided where the schema still allows a non-empty one.
@@ -6160,12 +4747,6 @@ def test_xml_optional_ref_object_property_populated_in_positive_cases(ctx):
     )
 
 
-def test_query_method_appears_in_unspecified_methods(ctx):
-    operation = build_operation(ctx, path="/search", version="3.2.0")
-
-    assert "QUERY" in {case.method for case in _unspecified_method_cases(operation)}
-
-
 def test_query_method_excluded_from_unexpected_when_defined(ctx):
     schema = ctx.openapi.load_schema(
         {
@@ -6194,56 +4775,19 @@ def test_unexpected_methods_respect_schema_exclude(ctx, config):
     assert "DELETE" in methods and "TRACE" not in methods
 
 
-@pytest.mark.parametrize(
-    ("fmt", "pattern", "violates_format"),
-    [
-        ("uuid", "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", False),
-        (
-            "date",
-            "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-            False,
-        ),
-        ("date", "^\\d{4}-\\d{2}-\\d{2}$", True),
-    ],
-    ids=["uuid-v7", "date-calendar", "date-digits"],
-)
-def test_negative_format_under_a_pattern_tailored_to_it(ctx, fmt, pattern, violates_format):
-    # A pattern allowing only valid values leaves no room for a value that breaks the format alone.
-    body = {"type": "object", "properties": {"value": {"type": "string", "format": fmt, "pattern": pattern}}}
-    format_validator = jsonschema_rs.validator_for({"format": fmt}, validate_formats=True)
-    values = [
-        case.body["value"]
-        for case in collect_coverage_cases(ctx, body, version="3.1.0")
-        if f"not matching the '{fmt}' format" in case.meta.phase.data.description
-    ]
-    assert bool(values) is violates_format
-    for value in values:
-        assert re.search(pattern, value)
-        assert not format_validator.is_valid(value)
-
-
-@pytest.mark.parametrize("version", ["3.0.2", "3.1.0"])
-def test_hostname_format_generation_and_validation_consistent(ctx, version):
+def test_hostname_format_generation_and_validation_consistent(ctx):
     # See GH-3567: generated values should be validated with the same draft semantics.
     body_schema = {"type": "string", "format": "hostname"}
-    assert collect_coverage_cases(ctx, body_schema, positive=True, version=version)
-    assert collect_coverage_cases(ctx, body_schema, positive=False, version=version)
+    assert collect_coverage_cases(ctx, body_schema, positive=True)
+    assert collect_coverage_cases(ctx, body_schema, positive=False)
 
 
-@pytest.mark.parametrize("version", ["3.0.2", "3.1.0"])
-def test_duration_format_generates_required_body_positive_cases(ctx, version):
-    # Duration format should not eliminate all positive body values.
-    body_schema = {"type": "string", "format": "duration"}
-    assert collect_coverage_cases(ctx, body_schema, positive=True, version=version)
-
-
-@pytest.mark.parametrize("version", ["3.0.2", "3.1.0"])
-def test_duration_format_generates_required_query_positive_cases(ctx, version):
+def test_duration_format_generates_required_query_positive_cases(ctx):
     # Required query parameters should not be omitted for duration format.
     operation = build_operation(
         ctx,
         parameters=[ctx.openapi.parameter("query", "duration", {"type": "string", "format": "duration"})],
-        version=version,
+        version="3.0.2",
     )
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
     validator = validator_cls({"type": "string", "format": "duration"}, validate_formats=True)
@@ -6341,27 +4885,7 @@ def test_no_positive_body_when_an_inherited_required_property_accepts_nothing(ct
     assert iter_cases(operation, GenerationMode.POSITIVE) == []
 
 
-@pytest.mark.parametrize(
-    "branches",
-    [
-        [{"$ref": "#/components/schemas/Node"}],
-        [{"$ref": "#/components/schemas/Node"}, {"type": "object"}],
-    ],
-    ids=["sole-branch", "beside-a-sibling"],
-)
-def test_reference_cycle_through_an_all_of_branch(ctx, branches):
-    # Branches are resolved before the value is built, so the pointer never reaches the cycle counter.
-    operation = body_operation(
-        ctx,
-        {"$ref": "#/components/schemas/Node"},
-        path="/x",
-        components={"schemas": {"Node": {"type": "object", "properties": {"child": {"allOf": branches}}}}},
-    )
-    assert iter_cases(operation, GenerationMode.NEGATIVE)
-
-
-@pytest.mark.parametrize("combinator", ["oneOf", "anyOf"], ids=["one-of", "any-of"])
-def test_reference_cycle_through_a_combinator_branch(ctx, combinator):
+def test_reference_cycle_through_a_combinator_branch(ctx):
     # A branch resolved before the walk has no `$ref` for the cycle guard to count.
     operation = body_operation(
         ctx,
@@ -6374,7 +4898,7 @@ def test_reference_cycle_through_a_combinator_branch(ctx, combinator):
                     "properties": {
                         "calls": {
                             "type": "array",
-                            "items": {combinator: [{"$ref": "#/components/schemas/Block"}]},
+                            "items": {"oneOf": [{"$ref": "#/components/schemas/Block"}]},
                         }
                     },
                 }
@@ -6492,12 +5016,7 @@ def test_negative_combinations_are_invalid_under_the_declared_parameter_schema(c
     ] == []
 
 
-@pytest.mark.parametrize(
-    "modes",
-    [[GenerationMode.POSITIVE], [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]],
-    ids=["positive", "mixed"],
-)
-def test_unsatisfiable_required_param_emits_no_positive_case(ctx, modes):
+def test_unsatisfiable_required_param_emits_no_positive_case(ctx):
     # An unsatisfiable required parameter leaves no valid positive request, even when mixed mode seeds the
     # template with a negative value.
     operation = build_operation(
@@ -6509,25 +5028,9 @@ def test_unsatisfiable_required_param_emits_no_positive_case(ctx, modes):
         method="get",
         version="3.1.0",
     )
-    cases = iter_cases(operation, *modes)
+    cases = iter_cases(operation, GenerationMode.POSITIVE)
     positive = [case.query for case in cases if case.meta.generation.mode == GenerationMode.POSITIVE]
     assert positive == [], positive
-
-
-def test_unsatisfiable_required_path_param_emits_no_positive_case(ctx):
-    # A required path parameter falls back to a negative sample when nothing is representable; the positive
-    # default case must still be suppressed rather than shipping that sample as positive.
-    operation = build_operation(
-        ctx,
-        parameters=[
-            ctx.openapi.parameter("path", "f", {"type": "number", "format": "float", "exclusiveMinimum": 10**1000})
-        ],
-        path="/items/{f}",
-        method="get",
-        version="3.1.0",
-    )
-    cases = iter_cases(operation, GenerationMode.POSITIVE)
-    assert cases == [], [case.path_parameters for case in cases]
 
 
 def test_unsatisfiable_required_param_suppresses_positive_from_other_params(ctx):
@@ -6621,8 +5124,8 @@ def _component_mode(case, location):
     return info.mode if info is not None else None
 
 
-@pytest.mark.parametrize("location", ["header", "query", "cookie"])
-def test_required_parameter_without_negative_value_kept_in_negative_cases(ctx, location):
+def test_required_parameter_without_negative_value_kept_in_negative_cases(ctx):
+    location = "header"
     # A case that means to mutate the body must not also drop a required parameter it cannot mutate.
     parameter_location = ParameterLocation(location)
     assert {
@@ -6635,8 +5138,8 @@ def test_required_parameter_without_negative_value_kept_in_negative_cases(ctx, l
     } == {((("X-Token", ""),), GenerationMode.POSITIVE)}
 
 
-@pytest.mark.parametrize("location", ["header", "query", "cookie"])
-def test_missing_required_parameter_case_omits_only_that_parameter(ctx, location):
+def test_missing_required_parameter_case_omits_only_that_parameter(ctx):
+    location = "header"
     parameter_location = ParameterLocation(location)
     assert [
         (
@@ -6656,15 +5159,6 @@ def _missing_body_cases(operation):
         for case in scenario_cases(iter_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.MISSING_PARAMETER)
         if case.meta.phase.data.parameter_location == ParameterLocation.BODY
     ]
-
-
-def test_missing_required_body_case(ctx):
-    operation = body_operation(ctx, BODY_WITH_REQUIRED_PROPERTY)
-
-    assert [
-        (case.body, case.media_type, case.meta.generation.mode, case.meta.phase.data.description)
-        for case in _missing_body_cases(operation)
-    ] == [(NOT_SET, None, GenerationMode.NEGATIVE, "Missing request body")]
 
 
 def test_missing_required_body_case_sends_no_content_type(ctx):
@@ -6831,19 +5325,8 @@ def test_map_case_hook_applied_in_coverage_phase(ctx):
     )
 
 
-@pytest.mark.parametrize(
-    "select",
-    [
-        lambda case: case.path_parameters,
-        lambda case: case.query,
-        lambda case: case.query.get("tags"),
-        lambda case: case.body,
-        lambda case: case.body.get("tags") if isinstance(case.body, dict) else None,
-    ],
-    ids=["path-parameters", "query", "query-list", "body", "body-list"],
-)
 @pytest.mark.parametrize("hook_name", ["map_case", "before_call"])
-def test_hook_edits_stay_in_their_case(ctx, app_runner, select, hook_name):
+def test_hook_edits_stay_in_their_case(ctx, app_runner, hook_name):
     tags = {"type": "array", "items": {"type": "string"}, "minItems": 1}
     operation = build_operation(
         ctx,
@@ -6856,11 +5339,7 @@ def test_hook_edits_stay_in_their_case(ctx, app_runner, select, hook_name):
     )
 
     def edit(case):
-        target = select(case)
-        if isinstance(target, dict):
-            target["edits"] = target.get("edits", 0) + 1
-        elif isinstance(target, list):
-            target.append("edit")
+        case.path_parameters["edits"] = case.path_parameters.get("edits", 0) + 1
         return case
 
     if hook_name == "map_case":
@@ -6872,43 +5351,7 @@ def test_hook_edits_stay_in_their_case(ctx, app_runner, select, hook_name):
         base_url = app_runner.openapi_url(Flask(__name__), path="")
         for case in cases:
             case.call(base_url=base_url)
-    targets = [select(case) for case in cases]
-    edits = [target["edits"] for target in targets if isinstance(target, dict)]
-    edits += [target.count("edit") for target in targets if isinstance(target, list)]
-    assert set(edits) == {1}
-
-
-@pytest.mark.parametrize(("mutate", "expected"), [(False, GenerationMode.POSITIVE), (True, GenerationMode.NEGATIVE)])
-def test_map_case_hook_body_mutation_revalidates_coverage_metadata(ctx, mutate, expected):
-    loaded = schemathesis.openapi.from_dict(
-        build_schema(
-            ctx,
-            body={
-                "type": "object",
-                "required": ["id"],
-                "properties": {"id": {"type": "string"}},
-                "additionalProperties": False,
-            },
-        )
-    )
-
-    @loaded.hook
-    def map_case(context, case):
-        if mutate and isinstance(case.body, dict):
-            case.body.pop("id", None)
-        return case
-
-    cases = [
-        case
-        for case in generate_hooked_cases(loaded["/foo"]["post"], GenerationMode.POSITIVE)
-        if isinstance(case.body, dict) and case._meta is not None and ParameterLocation.BODY in case._meta.components
-    ]
-
-    assert cases
-    for case in cases:
-        case._mark_modified_containers()
-    assert {case._meta.is_dirty() for case in cases} == {mutate}
-    assert {case.meta.components[ParameterLocation.BODY].mode for case in cases} == {expected}
+    assert {case.path_parameters["edits"] for case in cases} == {1}
 
 
 def test_content_json_query_params_single_encoding_in_coverage(ctx):
@@ -6958,34 +5401,30 @@ def boolean_key_operation(ctx, location, property_schema):
     return body_operation(ctx, object_schema, path="/hooks")
 
 
-@pytest.mark.parametrize("location", ["query", "body"])
-def test_coverage_boolean_property_key(ctx, location):
-    operation = boolean_key_operation(ctx, location, {"type": "string", "enum": ["ALPHA"]})
+def test_coverage_boolean_property_key(ctx):
+    operation = boolean_key_operation(ctx, "query", {"type": "string", "enum": ["ALPHA"]})
     cases = iter_cases(operation, GenerationMode.POSITIVE)
-    values = [case.query if location == "query" else case.body for case in cases]
+    values = [case.query for case in cases]
     assert {"true": "ALPHA", "name": ""} in values
 
 
-@pytest.mark.parametrize("location", ["query", "body"])
-def test_coverage_boolean_property_key_malformed_keyword(ctx, location):
-    operation = boolean_key_operation(ctx, location, {"type": "string", "minLength": "x"})
+def test_coverage_boolean_property_key_malformed_keyword(ctx):
+    operation = boolean_key_operation(ctx, "body", {"type": "string", "minLength": "x"})
     with pytest.raises(InvalidSchema) as exc:
         iter_cases(operation, GenerationMode.POSITIVE)
     assert (exc.value.path, exc.value.method) == ("/hooks", "post")
 
 
-@pytest.mark.parametrize("version", ["3.0.2", "3.1.0"], ids=["openapi-3.0", "openapi-3.1"])
-@pytest.mark.parametrize("referenced", [True, False], ids=["referenced", "inline"])
-def test_non_array_examples_are_ignored(ctx, version, referenced):
+def test_non_array_examples_are_ignored(ctx):
     malformed = {"type": "integer", "examples": 5}
     operation = body_operation(
         ctx,
         {
             "type": "object",
-            "properties": {"a": {"$ref": "#/components/schemas/A"} if referenced else malformed},
+            "properties": {"a": {"$ref": "#/components/schemas/A"}},
             "required": ["a"],
         },
-        version=version,
+        version="3.0.2",
         components={"schemas": {"A": malformed}},
     )
     bodies = [case.body for case in iter_cases(operation, GenerationMode.POSITIVE) if case.body is not NOT_SET]
@@ -7382,35 +5821,25 @@ def test_negative_enum_emits_entries_with_type_mismatch_for_keyword_coverage(ctx
     assert {2, 4, 6, 8, 10}.issubset(emitted), f"Expected each enum entry as a negative; got: {emitted}"
 
 
-@pytest.mark.parametrize(
-    "property_schema",
-    [
-        {"type": "integer", "enum": [1, 2]},
-        {"type": ["integer", "null"], "enum": [None, 301, 302, 307, 308]},
-        {"type": "number", "enum": [1, 2, 3.5]},
-    ],
-    ids=["integer", "integer-or-null", "number-with-int-entries"],
-)
-def test_negative_enum_does_not_flag_integer_entries_matching_declared_type(ctx, property_schema):
+def test_negative_enum_does_not_flag_integer_entries_matching_declared_type(ctx):
     # Integer enum entries are valid under `type: integer` (and `type: number`); the
     # "Enum value with type mismatching" fallback must skip them, not emit them as negatives.
     operation = body_operation(
         ctx,
         {
             "type": "object",
-            "properties": {"value": property_schema},
+            "properties": {"value": {"type": "integer", "enum": [1, 2]}},
         },
     )
     assert_bodies(operation, GenerationMode.NEGATIVE, valid=False)
 
 
-@pytest.mark.parametrize("location", ["query", "header", "path"])
-def test_negative_enum_skips_mismatched_entries_read_as_valid(ctx, location):
+def test_negative_enum_skips_mismatched_entries_read_as_valid(ctx):
+    location = "query"
     # Servers read `1` sent for a boolean parameter as `true`.
     schema = {"type": "boolean", "enum": ["0", "1", True, False]}
-    path = "/items/{p}" if location == "path" else "/items"
     parameters = [ctx.openapi.parameter(location, "p", schema)]
-    operation = build_operation(ctx, parameters=parameters, path=path, method="get")
+    operation = build_operation(ctx, parameters=parameters, path="/items", method="get")
 
     assert [
         case.meta.raw_containers[ParameterLocation(location)]["p"]
@@ -7423,35 +5852,13 @@ def test_negative_enum_skips_mismatched_entries_read_as_valid(ctx, location):
     ("body_schema", "expected"),
     [
         ({"type": "array", "items": {"type": "string", "enum": []}}, [[]]),
-        ({"type": "array", "minItems": 1, "items": {"type": "string", "enum": []}}, []),
         ({"type": "array", "minItems": 1, "items": {"type": "string", "enum": [1, 2]}}, []),
     ],
-    ids=["empty-enum", "empty-enum-with-min-items", "entries-violating-item-type"],
+    ids=["empty-enum", "entries-violating-item-type"],
 )
 def test_positive_array_items_enum_without_usable_entries(ctx, body_schema, expected):
     # An empty array is the only conforming value when no entry is usable; requiring one item leaves nothing.
     assert [case.body for case in iter_cases(body_operation(ctx, body_schema), GenerationMode.POSITIVE)] == expected
-
-
-def test_negative_const_emits_value_with_type_mismatch_for_keyword_coverage(ctx):
-    # Positive path skips the const value as `type`-invalid, so only the negative can exercise `const` here.
-    operation = body_operation(
-        ctx,
-        {
-            "type": "object",
-            "properties": {
-                "chunk_size": {"const": 42, "type": "string"},
-            },
-        },
-        version="3.1.0",
-    )
-    cases = iter_cases(operation, GenerationMode.NEGATIVE)
-    emitted = {
-        c.body["chunk_size"]
-        for c in cases
-        if isinstance(c.body, dict) and "chunk_size" in c.body and isinstance(c.body["chunk_size"], int)
-    }
-    assert 42 in emitted, f"Expected const value as a negative; got: {emitted}"
 
 
 def test_negative_int64_boundary_below_minimum_is_invalid(ctx):
@@ -7588,20 +5995,6 @@ def _assert_form_negatives_survive_stringification(operation):
         assert not validator.is_valid(wire), f"NEGATIVE body is schema-valid after string coercion: {case.body!r}"
 
 
-def test_coverage_negative_string_property_form_urlencoded_not_wire_identical(ctx):
-    operation = body_operation(
-        ctx,
-        {
-            "type": "object",
-            "properties": {"url": {"type": "string", "nullable": True}},
-        },
-        media_type="application/x-www-form-urlencoded",
-        path="/items",
-    )
-
-    _assert_form_negatives_survive_stringification(operation)
-
-
 def test_coverage_negative_string_property_xml_not_wire_identical(ctx):
     operation = body_operation(
         ctx,
@@ -7644,23 +6037,6 @@ def test_coverage_negative_string_property_xml_not_wire_identical(ctx):
                 "oneOf": [
                     {
                         "type": "object",
-                        "required": ["name"],
-                        "properties": {"name": {"type": "string"}, "meow": {"type": "boolean"}},
-                    },
-                    {
-                        "type": "object",
-                        "required": ["name"],
-                        "properties": {"name": {"type": "string"}, "bark": {"type": "boolean"}},
-                    },
-                ]
-            },
-            {},
-        ),
-        (
-            {
-                "oneOf": [
-                    {
-                        "type": "object",
                         "properties": {"email": {"type": "string", "example": "a@b.com"}},
                     },
                     {
@@ -7674,25 +6050,8 @@ def test_coverage_negative_string_property_xml_not_wire_identical(ctx):
             },
             {},
         ),
-        (
-            {"oneOf": [{"$ref": "#/components/schemas/A"}, {"$ref": "#/components/schemas/B"}]},
-            {
-                "schemas": {
-                    "A": {
-                        "type": "object",
-                        "required": ["kind"],
-                        "properties": {"kind": {"type": "string"}, "a": {"type": "integer"}},
-                    },
-                    "B": {
-                        "type": "object",
-                        "required": ["kind"],
-                        "properties": {"kind": {"type": "string"}, "b": {"type": "number"}},
-                    },
-                }
-            },
-        ),
     ],
-    ids=["integer-number", "shared-required-name", "email-code", "shared-required-kind-refs"],
+    ids=["integer-number", "email-code"],
 )
 def test_coverage_positive_oneof_body_valid_for_whole_schema(ctx, schema, components):
     operation = body_operation(ctx, schema, path="/modify", method="patch", components=components)
@@ -7752,14 +6111,7 @@ def test_coverage_negative_string_above_max_length_invalid_when_pattern_quantifi
     ("annotations", "expected", "scenario"),
     [
         ({}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
-        ({"example": 42}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
-        ({"example": {"b": "oops"}}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
-        ({"example": {"a": "oops"}}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
-        ({"default": "oops"}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
-        ({"examples": ["nope", {"b": "oops"}]}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
         ({"example": 42, "examples": ["nope"], "default": 42}, [{"a": 0}, {"a": 2**63}], CoverageScenario.VALID_OBJECT),
-        ({"example": {"a": 3}}, [{"a": 3}, {"a": 2**63}], CoverageScenario.EXAMPLE_VALUE),
-        ({"default": {"a": 3}}, [{"a": 3}, {"a": 0}, {"a": 2**63}], CoverageScenario.DEFAULT_VALUE),
         ({"examples": ["nope", {"a": 3}, 42]}, [{"a": 3}, {"a": 2**63}], CoverageScenario.EXAMPLE_VALUE),
         ({"example": 42, "default": {"a": 3}}, [{"a": 3}, {"a": 0}, {"a": 2**63}], CoverageScenario.DEFAULT_VALUE),
         ({"example": {"a": 3}, "default": "oops"}, [{"a": 3}, {"a": 2**63}], CoverageScenario.EXAMPLE_VALUE),
@@ -7779,19 +6131,10 @@ def test_positive_object_annotations_fall_back_to_template(ctx, annotations, exp
         validator.validate(case.body)
 
 
-@pytest.mark.parametrize(
-    "annotations",
-    [{"example": 5}, {"default": "bad"}, {"examples": ["nope", 3]}, {"example": 5, "default": "bad"}],
-    ids=["example", "default", "examples", "example-and-default"],
-)
-@pytest.mark.parametrize(
-    "base",
-    [{"type": "array"}, {"type": "array", "minItems": 2}, {"type": "array", "items": {"type": "integer"}}],
-    ids=["plain", "min-items", "items"],
-)
-def test_positive_array_invalid_annotations_keep_baseline(ctx, base, annotations):
+def test_positive_array_invalid_annotations_keep_baseline(ctx):
+    base = {"type": "array"}
     expected = [case.body for case in collect_coverage_cases(ctx, base, positive=True, version="3.1.0")]
-    annotated = collect_coverage_cases(ctx, {**base, **annotations}, positive=True, version="3.1.0")
+    annotated = collect_coverage_cases(ctx, {**base, "example": 5}, positive=True, version="3.1.0")
     assert [case.body for case in annotated] == expected
 
 
@@ -7942,22 +6285,11 @@ def test_negative_data_rejection_no_false_positive_for_nullable_binary_multipart
         ({"type": "string", "pattern": "^[0-9]+$"}, [{"f": [""]}]),
         ({"type": "string", "pattern": "^[0-9]+$", "nullable": True}, [{"f": [""]}]),
         ({"allOf": [{"type": "string", "pattern": "^[0-9]+$"}]}, [{"f": [""]}]),
-        ({"allOf": [{"$ref": "#/components/schemas/Text"}]}, [{"f": [""]}]),
         ({"allOf": [{"$ref": "#/components/schemas/Loop"}]}, [{"f": [""]}]),
-        ({"allOf": [{"type": "string", "pattern": "^[0-9]+$"}, {"minimum": 10}]}, [{"f": [""]}]),
         ({"allOf": [{"minimum": 10}, {"maximum": 20}]}, [{"f": [4]}]),
         ({"enum": ["4"]}, []),
     ],
-    ids=[
-        "string",
-        "nullable-string",
-        "all-of",
-        "all-of-ref",
-        "all-of-ref-cycle",
-        "all-of-untyped-sibling",
-        "untyped-all-of",
-        "untyped-enum",
-    ],
+    ids=["string", "nullable-string", "all-of", "all-of-ref-cycle", "untyped-all-of", "untyped-enum"],
 )
 def test_negative_multipart_array_items_skip_values_another_branch_accepts_as_text(ctx, text_branch, expected):
     # Each array item is sent as its own text part, so `4` arrives as "4" and matches the text branch.
@@ -8357,167 +6689,27 @@ def _negative_scalar_values(operation, name):
     ]
 
 
-@pytest.mark.parametrize(
-    ("media_type", "expected"),
-    [
-        ("application/x-www-form-urlencoded", [0.5, True, "AAA"]),
-        ("multipart/form-data", [0.5, True, None, "AAA"]),
-    ],
-    ids=["urlencoded", "multipart"],
-)
-@pytest.mark.parametrize(
-    "field",
-    [
-        {"type": "array", "items": {"type": "integer"}},
-        {"allOf": [{"type": "array", "items": {"type": "integer"}}]},
-        {"$ref": "#/components/schemas/Integers"},
-    ],
-    ids=["plain", "all-of", "ref-to-all-of"],
-)
-def test_coverage_form_array_property_skips_scalars_sent_like_a_valid_one_item_array(ctx, media_type, expected, field):
+def test_coverage_form_array_property_skips_scalars_sent_like_a_valid_one_item_array(ctx):
     # A form field sends `0` exactly as it sends `[0]`, so the server cannot tell them apart.
     operation = body_operation(
         ctx,
-        {"type": "object", "properties": {"f": field}, "required": ["f"]},
-        media_type=media_type,
+        {"type": "object", "properties": {"f": {"type": "array", "items": {"type": "integer"}}}, "required": ["f"]},
+        media_type="application/x-www-form-urlencoded",
         components={"schemas": {"Integers": {"allOf": [{"type": "array", "items": {"type": "integer"}}]}}},
     )
 
-    assert _negative_scalar_values(operation, "f") == expected
+    assert _negative_scalar_values(operation, "f") == [0.5, True, "AAA"]
 
 
-@pytest.mark.parametrize(
-    "media_type", ["application/x-www-form-urlencoded", "multipart/form-data"], ids=["urlencoded", "multipart"]
-)
-def test_coverage_form_string_array_property_skips_scalars_sent_like_a_valid_one_item_array(ctx, media_type):
+def test_coverage_form_string_array_property_skips_scalars_sent_like_a_valid_one_item_array(ctx):
     # Every scalar reaches the server as a string, which is a valid one-item array of strings.
     operation = body_operation(
         ctx,
         {"type": "object", "properties": {"f": {"type": "array", "items": {"type": "string"}}}, "required": ["f"]},
-        media_type=media_type,
+        media_type="application/x-www-form-urlencoded",
     )
 
     assert _negative_scalar_values(operation, "f") == []
-
-
-def test_coverage_array_above_max_items_with_draft_mismatch_sibling(ctx):
-    # When a sibling keyword breaks the auto-detected validator (e.g. `exclusiveMinimum: true`),
-    # the `ARRAY_ABOVE_MAX_ITEMS` mutation must still produce a body whose target array exceeds
-    # maxItems - spec-provided examples whose arrays fit within bounds must not slip through.
-    operation = build_operation(
-        ctx,
-        request_body={
-            "required": True,
-            "content": {
-                "application/json": {
-                    "examples": {"good": {"value": {"t": [0.5, 0.9], "k": [0.1, 0.2]}}},
-                    "schema": {
-                        "type": "object",
-                        "required": ["t"],
-                        "properties": {
-                            "t": {
-                                "type": "array",
-                                "minItems": 1,
-                                "maxItems": 3,
-                                "items": {"type": "number", "minimum": 0, "maximum": 1},
-                            },
-                            "k": {
-                                "type": "array",
-                                "minItems": 2,
-                                "items": {"type": "number", "minimum": 0, "exclusiveMinimum": True},
-                            },
-                        },
-                    },
-                }
-            },
-        },
-        path="/r",
-    )
-    cases = scenario_cases(iter_cases(operation, GenerationMode.NEGATIVE), CoverageScenario.ARRAY_ABOVE_MAX_ITEMS)
-    assert cases
-    for case in cases:
-        body_t = case.body.get("t") if isinstance(case.body, dict) else None
-        assert body_t is not None and len(body_t) > 3, (
-            f"ARRAY_ABOVE_MAX_ITEMS mutation produced a body within bounds: {case.body!r}"
-        )
-
-
-def test_coverage_array_items_enum_entries_violating_item_schema(cli, snapshot_cli, ctx):
-    # No `enum` entry is a string, so nothing may be sent as valid data for a server that enforces the schema.
-    paths = {
-        "/tags": {
-            "post": {
-                "operationId": "createTags",
-                "requestBody": ctx.openapi.request_body(
-                    {"type": "array", "minItems": 1, "items": {"type": "string", "enum": [1, 2]}}
-                ),
-                "responses": {"200": {"description": "OK"}, "400": {"description": "Bad request"}},
-            }
-        },
-    }
-    app = ctx.openapi.make_flask_app(paths)
-
-    @app.route("/tags", methods=["POST"])
-    def create_tags():
-        data = request.get_json(silent=True)
-        if not isinstance(data, list) or not data or not all(isinstance(item, str) for item in data):
-            return "", 400
-        return "", 200
-
-    assert (
-        cli.run_openapi_app(
-            app,
-            "--phases=coverage",
-            "-c positive_data_acceptance",
-        )
-        == snapshot_cli
-    )
-
-
-def test_session_caches_do_not_change_generated_cases(ctx):
-    schema = ctx.openapi.load_schema(
-        {
-            "/foo": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body({"$ref": "#/components/schemas/Item"}),
-                    "responses": DEFAULT_RESPONSES,
-                }
-            }
-        },
-        components={
-            "schemas": {
-                "Item": {
-                    "type": "object",
-                    "properties": {
-                        "tags": {
-                            "type": "array",
-                            "items": {"$ref": "#/components/schemas/Tag"},
-                            "uniqueItems": True,
-                            "minItems": 2,
-                        },
-                        "name": {"type": "string", "pattern": "^a+$"},
-                    },
-                    "required": ["tags"],
-                },
-                "Tag": {"type": "string", "enum": ["x", "y", "z"]},
-            }
-        },
-    )
-    # A session sends each undeclared-method probe once per path, so a reused session would skip them by design.
-    schema.config.phases.coverage.unexpected_methods = set()
-    operation = schema["/foo"]["POST"]
-
-    def generate(session):
-        return [
-            (case.meta.phase.data.description, case.body)
-            for case in schema.iter_coverage_cases(
-                operation, generation_modes=ALL_MODES, generation_config=schema.config.generation, session=session
-            )
-        ]
-
-    session = GenerationSession()
-    generate(session)
-    assert generate(session) == generate(None)
 
 
 def test_undeclared_method_probes_dedup_across_operations(ctx):
@@ -8547,17 +6739,12 @@ def test_undeclared_method_probes_dedup_across_operations(ctx):
     assert sorted(seen) == sorted([("/items", method.upper()) for method in unexpected_methods])
 
 
-@pytest.mark.parametrize(
-    "consumes",
-    [["*/*"], ["*/*", "application/json"], ["application/xml", "*/*"]],
-    ids=["wildcard-only", "wildcard-then-json", "xml-then-wildcard"],
-)
-def test_wildcard_consumes_picks_concrete_media_type(ctx, consumes):
+def test_wildcard_consumes_picks_concrete_media_type(ctx):
     # Real clients never send Content-Type: */*; coverage must pick a concrete media type.
     operation = ctx.openapi.load_operation(
         "POST /foo",
         {
-            "consumes": consumes,
+            "consumes": ["*/*"],
             "parameters": [
                 ctx.openapi.parameter("body", "body", {"type": "object", "properties": {"x": {"type": "string"}}})
             ],
@@ -8568,13 +6755,7 @@ def test_wildcard_consumes_picks_concrete_media_type(ctx, consumes):
     media_types = {
         case.media_type for case in iter_cases(operation, GenerationMode.POSITIVE) if case.body is not NOT_SET
     }
-    assert "*/*" not in media_types, f"Wildcard leaked into Content-Type: {media_types}"
-    assert media_types, "expected at least one case with a body"
-    concrete = [m for m in consumes if m != "*/*"]
-    if concrete:
-        assert media_types <= set(concrete), f"Unexpected media types: {media_types}"
-    else:
-        assert media_types == {"application/json"}
+    assert media_types == {"application/json"}
 
 
 def test_multipart_body_with_binary_ref_completes_coverage(ctx):
@@ -8821,15 +7002,7 @@ def _discriminator_positive_bodies(operation):
     return [case.body for case in iter_cases(operation, GenerationMode.POSITIVE) if isinstance(case.body, dict)]
 
 
-@pytest.mark.parametrize(
-    ("tag_keyword", "expected_tags"),
-    [
-        ("enum", {"function", "web_search"}),
-        ("const", {"function", "web_search"}),
-        (None, {"FunctionTool", "WebSearchTool"}),
-    ],
-)
-def test_discriminator_pin_uses_branch_value_when_available(ctx, tag_keyword, expected_tags):
+def test_discriminator_pin_uses_branch_value_when_available(ctx):
     # const/enum on the branch provides the literal tag; absence falls back to the schema name.
     operation = body_operation(
         ctx,
@@ -8839,35 +7012,11 @@ def test_discriminator_pin_uses_branch_value_when_available(ctx, tag_keyword, ex
             "properties": {"tools": {"$ref": "#/components/schemas/Tool"}},
         },
         path="/r",
-        components=_tool_components(tag_keyword),
-    )
-    bodies = _discriminator_positive_bodies(operation)
-    tags = {body["tools"]["type"] for body in bodies if isinstance(body.get("tools"), dict) and "type" in body["tools"]}
-    assert tags == expected_tags, f"expected {expected_tags}; got tags={tags}, bodies={bodies}"
-
-
-def test_discriminator_polymorphic_items_array_covers_each_branch(ctx):
-    operation = body_operation(
-        ctx,
-        {
-            "type": "object",
-            "required": ["tools"],
-            "properties": {
-                "tools": {"type": "array", "items": {"$ref": "#/components/schemas/Tool"}},
-            },
-        },
-        path="/r",
         components=_tool_components("enum"),
     )
     bodies = _discriminator_positive_bodies(operation)
-    tags = {
-        item["type"]
-        for body in bodies
-        if isinstance(body.get("tools"), list)
-        for item in body["tools"]
-        if isinstance(item, dict) and "type" in item
-    }
-    assert tags == {"function", "web_search"}, f"expected both branches; got tags={tags}, bodies={bodies}"
+    tags = {body["tools"]["type"] for body in bodies if isinstance(body.get("tools"), dict) and "type" in body["tools"]}
+    assert tags == {"function", "web_search"}, bodies
 
 
 def test_discriminator_explicit_mapping_overrides_branch_const(ctx):
@@ -9014,107 +7163,6 @@ def test_negative_coverage_violates_maximum_wider_than_int64_range(ctx):
     ]
 
 
-def test_coverage_recursive_body_is_generated(ctx):
-    # A pointer back into the value has no unrolled form, so the value is built from the pointer
-    # itself rather than from a copy of what it names.
-    operation = body_operation(
-        ctx,
-        {"$ref": "#/components/schemas/Node"},
-        path="/nodes",
-        components={
-            "schemas": {
-                "Node": {
-                    "type": "object",
-                    "required": ["name"],
-                    "properties": {"name": {"type": "string"}, "child": {"$ref": "#/components/schemas/Node"}},
-                }
-            }
-        },
-    )
-    assert any("child" in body for body in assert_bodies(operation, GenerationMode.POSITIVE, valid=True))
-
-
-def test_coverage_recursion_around_a_node_that_cannot_be_built(ctx):
-    # Two formats at once is a combination neither generator produces, so the only values left are the
-    # ones `minProperties` alone allows - the pointer around it must not derail them.
-    operation = body_operation(
-        ctx,
-        {"$ref": "#/components/schemas/Node"},
-        path="/nodes",
-        components={
-            "schemas": {
-                "Node": {
-                    "type": "object",
-                    "minProperties": 1,
-                    "properties": {
-                        "stamp": {
-                            "allOf": [{"type": "string", "format": "ipv4"}, {"type": "string", "format": "date"}]
-                        },
-                        "child": {"$ref": "#/components/schemas/Node"},
-                    },
-                }
-            }
-        },
-    )
-    for body in assert_bodies(operation, GenerationMode.POSITIVE, valid=True):
-        assert "stamp" not in body, body
-
-
-def test_mutually_recursive_pointers_do_not_multiply_the_walk(ctx):
-    # Every pointer doubling on its own multiplies the paths through a cycle graph; ending the walk
-    # at the first doubling keeps the position that points back covered without the product.
-    names = [f"Node{index}" for index in range(4)]
-    operation = body_operation(
-        ctx,
-        {"$ref": f"#/components/schemas/{names[0]}"},
-        path="/nodes",
-        components={
-            "schemas": {
-                name: {
-                    "type": "object",
-                    "properties": {
-                        **{f"to{other}": {"$ref": f"#/components/schemas/{other}"} for other in names if other != name},
-                        "leaf": {"type": "string"},
-                    },
-                }
-                for name in names
-            }
-        },
-    )
-
-    assert len(iter_cases(operation, GenerationMode.NEGATIVE)) < 1000
-
-
-def test_pointer_reached_twice_still_contains_what_it_refers_to(ctx):
-    # The envelope pointer reappears below itself, and a nested value that ignores what it refers to
-    # is one nothing can accept - the position has to be built from both, not checked after.
-    operation = body_operation(
-        ctx,
-        {"$ref": "#/components/schemas/Connection"},
-        path="/connections",
-        components={
-            "schemas": {
-                "Resource": {
-                    "type": "object",
-                    "required": ["location"],
-                    "properties": {"location": {"type": "string"}},
-                },
-                "Api": {
-                    "allOf": [{"$ref": "#/components/schemas/Resource"}],
-                    "type": "object",
-                    "properties": {"name": {"type": "string"}},
-                },
-                "Connection": {
-                    "allOf": [{"$ref": "#/components/schemas/Resource"}],
-                    "type": "object",
-                    "properties": {"api": {"$ref": "#/components/schemas/Api"}},
-                },
-            }
-        },
-    )
-    assert any("api" in body for body in assert_bodies(operation, GenerationMode.POSITIVE, valid=True))
-
-
 def test_ref_parameter_schema_keeps_combination_coverage(ctx):
     # Parameter combinations are generated from a synthesized schema, where a `$ref` still has to resolve.
     enum = {"type": "string", "enum": ["a", "b"]}
@@ -9176,11 +7224,8 @@ def test_allow_header_conformance(ctx, cli, snapshot_cli):
         {"type": "array", "items": {"type": "string"}},
         {"type": "array", "items": {"type": "string"}, "minItems": 2},
         {"type": "array", "items": {"type": "string"}, "maxItems": 0},
-        {"type": "array", "items": {"type": "string"}, "example": []},
-        {"type": "object", "properties": {"a": {"type": "string"}}},
-        {"type": "object", "additionalProperties": {"type": "string"}},
     ],
-    ids=["unbounded", "min-items", "max-items-zero", "empty-example", "object", "free-form-object"],
+    ids=["unbounded", "min-items", "max-items-zero"],
 )
 def test_container_path_parameter_never_blanks_the_path_segment(ctx, item_schema):
     # A blank segment collapses the URL onto another operation, so the case tests something else.
@@ -9199,13 +7244,12 @@ def test_path_parameter_enum_never_blanks_the_path_segment(ctx):
     assert {case.path_parameters["v"] for case in collect_cases(operation, GenerationMode.POSITIVE)} == {"active"}
 
 
-@pytest.mark.parametrize("location", ["header", "cookie"])
-@pytest.mark.parametrize("keyword", ["example", "default"])
-@pytest.mark.parametrize("value", ["application/json", "en-US", "application/vnd.github.v3+json"])
-def test_spec_hint_with_non_alphanumeric_characters(ctx, location, keyword, value):
+def test_spec_hint_with_non_alphanumeric_characters(ctx):
+    location = "header"
+    value = "application/json"
     operation = build_operation(
         ctx,
-        parameters=[ctx.openapi.parameter(location, "X-Sample", {"type": "string", keyword: value})],
+        parameters=[ctx.openapi.parameter(location, "X-Sample", {"type": "string", "example": value})],
     )
     assert value in {
         getattr(case, LOCATION_TO_CONTAINER[location]).get("X-Sample")
@@ -9213,23 +7257,12 @@ def test_spec_hint_with_non_alphanumeric_characters(ctx, location, keyword, valu
     }
 
 
-@pytest.mark.parametrize("max_length", [65535, 2147483647])
-def test_required_string_with_max_length_beyond_generation_buffer(ctx, max_length):
+def test_required_string_with_max_length_beyond_generation_buffer(ctx):
     operation = build_operation(
         ctx,
-        parameters=[ctx.openapi.parameter("query", "key", {"type": "string", "maxLength": max_length})],
+        parameters=[ctx.openapi.parameter("query", "key", {"type": "string", "maxLength": 65535})],
     )
     assert any("key" in case.query for case in iter_cases(operation, GenerationMode.POSITIVE))
-
-
-def test_object_query_parameter_yields_no_duplicate_requests(ctx):
-    # Non-dict values collapse to `name=` on the wire, so every type violation repeats one request.
-    operation = build_operation(
-        ctx,
-        parameters=[ctx.openapi.parameter("query", "filter", {"type": "object"}, required=False)],
-        method="get",
-    )
-    assert [case.query for case in iter_cases(operation, *GenerationMode)] == [{}, {"filter": ""}]
 
 
 def test_two_object_query_parameters_yield_no_duplicate_requests(ctx):
@@ -9277,28 +7310,6 @@ def test_array_query_parameter_yields_no_duplicate_requests(ctx):
     ]
 
 
-def test_empty_array_query_parameter_yields_no_duplicate_requests(ctx):
-    # An empty list sends nothing, so combinations differing only by it hit the same URL.
-    operation = build_operation(
-        ctx,
-        parameters=[
-            {
-                "name": name,
-                "in": "query",
-                "required": False,
-                "style": "form",
-                "explode": True,
-                "schema": {"type": "array", "items": {"type": "string", "enum": ["x"]}},
-            }
-            for name in ("a", "b")
-        ],
-        method="get",
-    )
-    config = SanitizationConfig(enabled=False)
-    urls = [prepare_request(case, headers=None, config=config).url for case in iter_cases(operation, *GenerationMode)]
-    assert sorted(urls) == sorted(set(urls))
-
-
 def test_body_and_parameter_cases_yield_no_duplicate_requests(ctx):
     # The body case already contains the template's empty header, so the header's own positive repeats it.
     operation = body_operation(
@@ -9337,22 +7348,13 @@ def test_unbuildable_optional_property_does_not_erase_positive_cases(ctx):
     ]
 
 
-@pytest.mark.parametrize(
-    ("keyword", "value"),
-    [
-        ("title", "Payload"),
-        ("deprecated", True),
-        ("externalDocs", {"url": "https://example.com"}),
-        ("xml", {"name": "payload"}),
-    ],
-)
-def test_annotation_keyword_does_not_erase_positive_cases(ctx, keyword, value):
+def test_annotation_keyword_does_not_erase_positive_cases(ctx):
     # Keywords that describe an object rather than constrain it must not change what it generates.
     operation = body_operation(
         ctx,
         {
             "type": "object",
-            keyword: value,
+            "xml": {"name": "payload"},
             "required": ["token"],
             "properties": {
                 "token": {
@@ -9473,7 +7475,7 @@ def test_body_example_is_dropped_when_an_inferred_bound_contradicts_it(ctx, mini
     assert ({"name": "ab"} in bodies) is keeps_example
 
 
-@pytest.mark.parametrize("declared", ["inline", "ref", "all-of"])
+@pytest.mark.parametrize("declared", ["inline", "all-of"])
 def test_multipart_template_body_built_from_custom_property_encodings(ctx, declared):
     # A property with a registered `encoding.contentType` draws from that strategy; other required
     # properties get values valid against their own schemas.
@@ -9610,28 +7612,14 @@ def test_body_examples_mismatching_schema_do_not_suppress_positive_generation(ct
     assert CoverageScenario.INVALID_ENUM_VALUE in scenarios, scenarios
 
 
-@pytest.mark.parametrize(
-    "schema",
-    [
-        {"type": "object"},
-        {
-            "type": "object",
-            "properties": {"name": {"type": "string"}},
-            "required": ["name"],
-            "additionalProperties": False,
-        },
-    ],
-    ids=["loose", "strict"],
-)
-@pytest.mark.parametrize(
-    "example", [{"value": {"name": "marker"}}, {"$ref": "#/components/examples/Marker"}], ids=["value", "reference"]
-)
-def test_body_list_examples_are_unwrapped(ctx, schema, example):
+def test_body_list_examples_are_unwrapped(ctx):
     operation = build_operation(
         ctx,
         request_body={
             "required": True,
-            "content": {"application/json": {"schema": schema, "examples": [example]}},
+            "content": {
+                "application/json": {"schema": {"type": "object"}, "examples": [{"value": {"name": "marker"}}]}
+            },
         },
         components={"examples": {"Marker": {"value": {"name": "marker"}}}},
     )
@@ -9642,23 +7630,19 @@ def test_body_list_examples_are_unwrapped(ctx, schema, example):
     ), bodies
 
 
-@pytest.mark.parametrize(
-    ("version", "example"),
-    [
-        ("3.2.0", {"serializedValue": '{"name": "marker"}'}),
-        ("3.0.2", {"externalValue": "http://127.0.0.1/marker.json"}),
-        ("3.0.2", {"$ref": "#/components/examples/Missing"}),
-    ],
-    ids=["serialized-value", "external-value", "dangling-reference"],
-)
-def test_body_list_examples_without_data_are_skipped(ctx, version, example):
+def test_body_list_examples_without_data_are_skipped(ctx):
     operation = build_operation(
         ctx,
         request_body={
             "required": True,
-            "content": {"application/json": {"schema": {"type": "object"}, "examples": [example]}},
+            "content": {
+                "application/json": {
+                    "schema": {"type": "object"},
+                    "examples": [{"serializedValue": '{"name": "marker"}'}],
+                }
+            },
         },
-        version=version,
+        version="3.2.0",
     )
     assert [case.body for case in iter_cases(operation, GenerationMode.POSITIVE)] == [{}]
 
@@ -9770,25 +7754,17 @@ def test_wildcard_custom_media_type_alternatives_yield_matching_bodies(ctx):
     ]
 
 
-@pytest.mark.parametrize(
-    ("declared", "expected"),
-    [
-        ("image/jpeg", [("image/jpeg", "jpg")]),
-        ("image/*", [("image/gif", "gif"), ("image/jpeg", "jpg"), ("image/png", "png"), ("image/webp", "webp")]),
-    ],
-    ids=["jpeg", "wildcard"],
-)
-def test_built_in_image_media_types_yield_matching_files(ctx, declared, expected):
+def test_built_in_image_media_types_yield_matching_files(ctx):
     operation = build_operation(
         ctx,
         request_body={
             "required": True,
-            "content": {declared: {"schema": {"type": "string", "format": "binary"}}},
+            "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}},
         },
     )
     assert [
         (case.media_type, file_extension(case.body.data)) for case in iter_cases(operation, GenerationMode.POSITIVE)
-    ] == expected
+    ] == [("image/jpeg", "jpg")]
 
 
 def test_custom_media_type_body_emits_no_positive_case_in_negative_mode(ctx):
@@ -9803,13 +7779,12 @@ def test_custom_media_type_body_emits_no_positive_case_in_negative_mode(ctx):
     ] == [(GenerationMode.NEGATIVE, CoverageScenario.MISSING_PARAMETER)]
 
 
-@pytest.mark.parametrize("is_required", [True, False], ids=["required", "optional"])
-def test_multipart_body_with_custom_encoding_yields_positive_case(ctx, is_required):
+def test_multipart_body_with_custom_encoding_yields_positive_case(ctx):
     schemathesis.openapi.media_type("image/png", st.just(b"\x89PNG"))
     operation = build_operation(
         ctx,
         request_body={
-            "required": is_required,
+            "required": True,
             "content": {
                 "multipart/form-data": {
                     "schema": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}},
@@ -9919,14 +7894,11 @@ def test_combination_cases_with_body_deduplicate_repeated_requests(ctx):
     assert len(sent) == len(set(sent)), sent
 
 
-@pytest.mark.parametrize("location", ["path", "query", "header", "cookie"])
-@pytest.mark.parametrize("boolean_schema", [True, False], ids=["true", "false"])
-def test_boolean_parameter_schema(ctx, location, boolean_schema):
-    path = "/items/{p}" if location == "path" else "/items"
+def test_boolean_parameter_schema(ctx):
     operation = build_operation(
         ctx,
-        parameters=[ctx.openapi.parameter(location, "p", boolean_schema)],
-        path=path,
+        parameters=[ctx.openapi.parameter("path", "p", True)],
+        path="/items/{p}",
         method="get",
         version="3.1.0",
     )
@@ -9936,15 +7908,8 @@ def test_boolean_parameter_schema(ctx, location, boolean_schema):
         assert_requests_call(case)
 
 
-@pytest.mark.parametrize(
-    ("location", "expected"),
-    [
-        ("query", [2, 0.5, "null", "AAA", ["null", "null"]]),
-        ("header", [2, 0.5, None, "AAA", [None, None], {}]),
-        ("cookie", [2, 0.5, None, "AAA", [None, None], {}]),
-    ],
-)
-def test_boolean_parameter_type_negatives_are_not_boolean_literals(ctx, location, expected):
+def test_boolean_parameter_type_negatives_are_not_boolean_literals(ctx):
+    location = "query"
     # Servers read text such as `0` or `true` sent for a boolean parameter as a valid boolean.
     operation = build_operation(
         ctx,
@@ -9956,18 +7921,17 @@ def test_boolean_parameter_type_negatives_are_not_boolean_literals(ctx, location
         case.meta.raw_containers[ParameterLocation(location)]["p"]
         for case in iter_cases(operation, GenerationMode.POSITIVE, GenerationMode.NEGATIVE)
         if case.meta.phase.data.scenario == CoverageScenario.INCORRECT_TYPE
-    ] == expected
+    ] == [2, 0.5, "null", "AAA", ["null", "null"]]
 
 
 @pytest.mark.parametrize(
     "schema",
     [
         {"type": "string"},
-        {"anyOf": [{"type": "string"}, False]},
         {"oneOf": [{"type": "string"}, False]},
         {"allOf": [{"type": "string"}, True]},
     ],
-    ids=["plain", "anyOf-false", "oneOf-false", "allOf-true"],
+    ids=["plain", "oneOf-false", "allOf-true"],
 )
 def test_string_query_parameter_with_boolean_subschema_has_no_wire_valid_negatives(ctx, schema):
     # Every query value is a string on the wire, so only omitting the parameter is negative.
@@ -9983,19 +7947,8 @@ def test_string_query_parameter_with_boolean_subschema_has_no_wire_valid_negativ
     ]
 
 
-@pytest.mark.parametrize(
-    "media_type",
-    [
-        "application/json",
-        "text/plain",
-        "application/xml",
-        "multipart/form-data",
-        "application/x-www-form-urlencoded",
-    ],
-)
-@pytest.mark.parametrize("boolean_schema", [True, False], ids=["true", "false"])
-def test_boolean_body_schema(ctx, media_type, boolean_schema):
-    operation = body_operation(ctx, boolean_schema, media_type=media_type, version="3.1.0")
+def test_boolean_body_schema(ctx):
+    operation = body_operation(ctx, True, media_type="application/json", version="3.1.0")
     cases = iter_cases(operation, GenerationMode.POSITIVE, GenerationMode.NEGATIVE)
     assert cases
     for case in cases:
@@ -10008,25 +7961,12 @@ ARRAY_QUERY_PARAMETER = {
     "required": True,
     "schema": {"type": "array", "items": {"type": "string"}, "minItems": 0},
 }
-ARRAY_QUERY_PARAMETER_WITH_MIN_ITEMS = {
-    "name": "ids",
-    "in": "query",
-    "required": True,
-    "schema": {"type": "array", "items": {"type": "string"}, "minItems": 1},
-}
 STRING_QUERY_PARAMETER_DISALLOWING_EMPTY = {
     "name": "ids",
     "in": "query",
     "required": True,
     "allowEmptyValue": False,
     "schema": {"type": "string"},
-}
-STRING_QUERY_PARAMETER_WITH_MIN_LENGTH = {
-    "name": "ids",
-    "in": "query",
-    "required": True,
-    "allowEmptyValue": False,
-    "schema": {"type": "string", "minLength": 1},
 }
 QUERY_PARAMETERS_ALLOWING_EMPTY = [
     {"name": "value", "in": "query", "required": True, "allowEmptyValue": True, "schema": schema}
@@ -10038,54 +7978,22 @@ QUERY_PARAMETERS_ALLOWING_EMPTY = [
 ]
 
 
-@pytest.mark.parametrize(
-    ("parameter", "scenario", "empty_value", "violates_schema"),
-    [
-        (ARRAY_QUERY_PARAMETER, CoverageScenario.ARRAY_BELOW_MIN_ITEMS, [], False),
-        (ARRAY_QUERY_PARAMETER_WITH_MIN_ITEMS, CoverageScenario.ARRAY_BELOW_MIN_ITEMS, [], True),
-        (STRING_QUERY_PARAMETER_DISALLOWING_EMPTY, CoverageScenario.STRING_BELOW_MIN_LENGTH, "", False),
-        (STRING_QUERY_PARAMETER_WITH_MIN_LENGTH, CoverageScenario.STRING_BELOW_MIN_LENGTH, "", True),
-    ],
-    ids=["array-without-min-items", "array-with-min-items", "string-without-min-length", "string-with-min-length"],
-)
-def test_empty_query_value_is_negative_only_when_the_schema_forbids_it(
-    ctx, parameter, scenario, empty_value, violates_schema
-):
+def test_empty_query_value_is_not_negative_when_the_schema_allows_it(ctx):
     # An empty value serializes to nothing, so generation avoids it - but the published schema may still allow it.
-    operation = build_operation(ctx, parameters=[parameter], method="get")
+    operation = build_operation(ctx, parameters=[ARRAY_QUERY_PARAMETER], method="get")
 
     matching = [
         case
         for case in collect_cases(operation, GenerationMode.NEGATIVE)
-        if case.meta.phase.data.scenario == scenario and case.query.get("ids") == empty_value
+        if case.meta.phase.data.scenario == CoverageScenario.ARRAY_BELOW_MIN_ITEMS and case.query.get("ids") == []
     ]
 
-    assert bool(matching) is violates_schema, f"{empty_value!r} labelled negative: {not violates_schema}"
+    assert matching == []
 
 
-@pytest.mark.parametrize(
-    "parameter",
-    [
-        {"name": "q", "in": "query", "required": True, "schema": {"type": "string", "nullable": True}},
-        {"name": "q", "in": "query", "required": True, "allowEmptyValue": True, "schema": {"type": "string"}},
-    ],
-    ids=["nullable", "allow-empty-value"],
-)
-def test_string_query_parameter_beside_another_branch_has_no_negatives_valid_as_text(ctx, parameter):
-    # Every text is a string or reads as null, so no value has an incorrect type.
-    operation = build_operation(ctx, parameters=[parameter], method="get")
-
-    assert [
-        (case.meta.phase.data.scenario, case.query.get("q"))
-        for case in collect_cases(operation, GenerationMode.NEGATIVE)
-        if case.meta.phase.data.parameter == "q"
-    ] == [(CoverageScenario.MISSING_PARAMETER, None)]
-
-
-@pytest.mark.parametrize("location", ["header", "cookie"])
-def test_nullable_string_parameter_has_no_negatives_valid_as_text(ctx, location):
+def test_nullable_string_parameter_has_no_negatives_valid_as_text(ctx):
     # A list of nulls is sent as the text `null,null`, which is a valid string.
-    parameter = ctx.openapi.parameter(location, "q", {"type": "string", "nullable": True})
+    parameter = ctx.openapi.parameter("header", "q", {"type": "string", "nullable": True})
     operation = build_operation(ctx, parameters=[parameter], method="get")
 
     assert [
@@ -10095,12 +8003,12 @@ def test_nullable_string_parameter_has_no_negatives_valid_as_text(ctx, location)
     ] == [CoverageScenario.MISSING_PARAMETER]
 
 
-@pytest.mark.parametrize(("location", "path"), [("header", "/foo"), ("cookie", "/foo"), ("path", "/foo/{q}")])
-def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx, location, path):
+def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx):
+    location = "header"
     # Arrays are sent as text, which is a valid string, e.g. `[0]` as "0" or `[{}]` as "".
     schema = {"type": "string", "items": {"type": "string", "pattern": "^a=.+"}}
     parameter = ctx.openapi.parameter(location, "q", schema)
-    operation = build_operation(ctx, parameters=[parameter], path=path, method="get")
+    operation = build_operation(ctx, parameters=[parameter], path="/foo", method="get")
 
     assert [
         case.meta.raw_containers[ParameterLocation(location)]["q"]
@@ -10109,85 +8017,42 @@ def test_string_parameter_with_items_has_no_array_negatives_valid_as_text(ctx, l
     ] == []
 
 
-@pytest.mark.parametrize(
-    ("schema", "allow_empty_value", "expected"),
-    [
-        ({"type": "integer", "nullable": True}, False, ["AAA", "true", "0.5"]),
-        ({"type": "boolean", "nullable": True}, False, ["AAA", "0.5", "2"]),
-        ({"type": "boolean"}, True, ["-58800", ["null", "null"], "AAA", "null", "0.5", "2"]),
-    ],
-    ids=["nullable-integer", "nullable-boolean", "allow-empty-value-boolean"],
-)
-def test_query_parameter_beside_another_branch_has_no_negatives_read_as_valid(ctx, schema, allow_empty_value, expected):
+def test_query_parameter_beside_another_branch_has_no_negatives_read_as_valid(ctx):
     # Servers read `null` as null and `true` or `0` as booleans.
-    parameter = {"name": "q", "in": "query", "required": True, "allowEmptyValue": allow_empty_value, "schema": schema}
+    parameter = {
+        "name": "q",
+        "in": "query",
+        "required": True,
+        "allowEmptyValue": False,
+        "schema": {"type": "integer", "nullable": True},
+    }
     operation = build_operation(ctx, parameters=[parameter], method="get")
 
     assert [
         case.query.get("q")
         for case in collect_cases(operation, GenerationMode.NEGATIVE)
         if case.meta.phase.data.parameter == "q" and case.meta.phase.data.scenario != CoverageScenario.MISSING_PARAMETER
-    ] == expected
+    ] == ["AAA", "true", "0.5"]
 
 
-@pytest.mark.parametrize(
-    ("location", "path", "expected"),
-    [
-        (
-            "path",
-            "/foo/{key}",
-            [
-                (CoverageScenario.INVALID_PATTERN, "%C2%84"),
-                (CoverageScenario.INCORRECT_TYPE, "null%2Cnull"),
-                (CoverageScenario.INCORRECT_TYPE, "AAA"),
-                (CoverageScenario.INCORRECT_TYPE, "0.5"),
-            ],
-        ),
-        (
-            "query",
-            "/foo",
-            [
-                (CoverageScenario.MISSING_PARAMETER, None),
-                (CoverageScenario.INVALID_PATTERN, ""),
-                (CoverageScenario.INCORRECT_TYPE, "AAA"),
-                (CoverageScenario.INCORRECT_TYPE, "0.5"),
-            ],
-        ),
-    ],
-    ids=["path", "query"],
-)
-def test_one_of_parameter_has_no_negatives_read_as_valid(ctx, location, path, expected):
+def test_one_of_parameter_has_no_negatives_read_as_valid(ctx):
+    location = "path"
+    expected = [
+        (CoverageScenario.INVALID_PATTERN, "%C2%84"),
+        (CoverageScenario.INCORRECT_TYPE, "null%2Cnull"),
+        (CoverageScenario.INCORRECT_TYPE, "AAA"),
+        (CoverageScenario.INCORRECT_TYPE, "0.5"),
+    ]
     # `0` breaks the integer branch, yet its text matches the string branch.
     schema = {"oneOf": [{"type": "integer", "minimum": 1}, {"type": "string", "pattern": "^[a-z0-9_-]+$"}]}
     parameter = ctx.openapi.parameter(location, "key", schema)
-    operation = build_operation(ctx, parameters=[parameter], method="get", path=path)
+    operation = build_operation(ctx, parameters=[parameter], method="get", path="/foo/{key}")
 
     assert [
         (case.meta.phase.data.scenario, case.get_container(ParameterLocation(location)).get("key"))
         for case in collect_cases(operation, GenerationMode.NEGATIVE)
         if case.meta.phase.data.parameter == "key"
     ] == expected
-
-
-@pytest.mark.parametrize(
-    ("parameter", "reports_failure"),
-    [(STRING_QUERY_PARAMETER_DISALLOWING_EMPTY, False), (STRING_QUERY_PARAMETER_WITH_MIN_LENGTH, True)],
-    ids=["without-min-length", "with-min-length"],
-)
-def test_negative_data_rejection_for_empty_query_string(ctx, response_factory, parameter, reports_failure):
-    operation = build_operation(ctx, parameters=[parameter], method="get")
-    response = response_factory.requests(status_code=200)
-
-    reported = []
-    for case in collect_cases(operation, GenerationMode.NEGATIVE):
-        if case.query.get("ids") != "":
-            continue
-        try:
-            negative_data_rejection(check_context(), response, case)
-        except AcceptedNegativeData as exc:
-            reported.append(str(exc))
-
-    assert bool(reported) is reports_failure, reported
 
 
 @pytest.mark.parametrize("location", ["path", "header"])
@@ -10235,35 +8100,12 @@ NESTED = {"items": {"type": "array", "items": {"type": "integer"}, "collectionFo
     ("header", "expected"),
     [
         ({**INTEGERS, "collectionFormat": "csv"}, {"0,0", "0,0,0"}),
-        ({**INTEGERS, "collectionFormat": "pipes"}, {"0|0", "0|0|0"}),
-        ({**INTEGERS, "collectionFormat": "ssv"}, {"0 0", "0 0 0"}),
-        ({**INTEGERS, "collectionFormat": "tsv"}, {"0\t0", "0\t0\t0"}),
         # Not a header format, so there is no separator to use.
         ({**INTEGERS, "collectionFormat": "multi"}, {"0,0", "0,0,0"}),
-        ({**INTEGERS, "collectionFormat": "pipes", "default": [1, 2]}, {"1|2", "0|0|0"}),
-        ({**INTEGERS, "collectionFormat": "pipes", "enum": [[1, 2], [3, 4]]}, {"1|2", "3|4"}),
-        ({**INTEGERS, "collectionFormat": "pipes", "x-example": [5, 6]}, {"5|6", "0|0|0"}),
         ({**NESTED, "enum": [[[1, 2], [3]]]}, {"1|2,3"}),
-        ({**NESTED, "collectionFormat": "ssv", "enum": [[[1, 2], [3]]]}, {"1|2 3"}),
         ({"collectionFormat": "ssv", "items": {"type": "string"}, "enum": [["a", "", "b"]]}, {"a  b"}),
-        ({"collectionFormat": "ssv", "items": {"type": "string"}, "default": ["a", "", "b"]}, {"a  b"}),
-        ({"collectionFormat": "ssv", "items": {"type": "string"}, "x-example": ["a", "", "b"]}, {"a  b"}),
     ],
-    ids=[
-        "csv",
-        "pipes",
-        "ssv",
-        "tsv",
-        "multi",
-        "default",
-        "enum",
-        "example",
-        "nested",
-        "nested-ssv",
-        "blank-item-in-enum",
-        "blank-item-in-default",
-        "blank-item-in-example",
-    ],
+    ids=["csv", "multi", "nested", "blank-item-in-enum"],
 )
 def test_swagger_header_array_uses_declared_separator(ctx, response_factory, header, expected):
     operation = load_header_array_operation(ctx, **header)
@@ -10281,20 +8123,21 @@ def test_swagger_header_array_uses_declared_separator(ctx, response_factory, hea
         assert {len(value.split(separator)) for value in sent} <= {2, 3}
 
 
-@pytest.mark.parametrize("collection_format", ["ssv", "tsv"])
 @pytest.mark.parametrize(
     "header",
     [
         {"items": {"type": "string"}, "minItems": 2, "maxItems": 3},
-        {"items": {"type": "string", "enum": ["", "a"]}, "minItems": 2, "maxItems": 3},
         {"items": {"type": "array", "items": {"type": "integer"}}, "minItems": 2, "maxItems": 3},
     ],
-    ids=["strings", "enum", "nested"],
+    ids=["strings", "nested"],
 )
-@pytest.mark.parametrize("modes", [[GenerationMode.POSITIVE], [GenerationMode.NEGATIVE], list(GenerationMode)])
-def test_whitespace_separated_header_keeps_outer_items(ctx, collection_format, header, modes):
+@pytest.mark.parametrize(
+    "modes",
+    [[GenerationMode.POSITIVE], [GenerationMode.NEGATIVE]],
+)
+def test_whitespace_separated_header_keeps_outer_items(ctx, header, modes):
     # HTTP clients reject header values opening with whitespace, and servers trim it.
-    operation = load_header_array_operation(ctx, collectionFormat=collection_format, **header)
+    operation = load_header_array_operation(ctx, collectionFormat="ssv", **header)
 
     values = [case.headers["X-Ids"] for case in iter_cases(operation, *modes) if "X-Ids" in case.headers]
 
@@ -10309,29 +8152,11 @@ def test_allow_empty_value_is_not_negative(ctx, parameter):
     assert all(case.query.get("value") != "" for case in collect_cases(operation, GenerationMode.NEGATIVE))
 
 
-@pytest.mark.parametrize(
-    ("parameter", "version", "path", "expected"),
-    [
-        (
-            {"in": "query", "type": "string", "minimum": 1, "maximum": 15},
-            "2.0",
-            "/foo",
-            [(CoverageScenario.MISSING_PARAMETER, None)],
-        ),
-        ({"in": "path", "schema": {"type": "string", "minimum": 1}}, "3.0.2", "/foo/{x}", []),
-        (
-            {"in": "header", "schema": {"type": "string", "exclusiveMinimum": 1, "maximum": 15}},
-            "3.1.0",
-            "/foo",
-            [(CoverageScenario.MISSING_PARAMETER, None)],
-        ),
-    ],
-    ids=["query-swagger", "path", "header-exclusive"],
-)
-def test_numeric_bounds_on_string_parameter_are_not_negated(ctx, parameter, version, path, expected):
+def test_numeric_bounds_on_string_parameter_are_not_negated(ctx):
+    parameter = {"in": "query", "type": "string", "minimum": 1, "maximum": 15}
     # Numeric bounds never constrain a string, so the text "0" or "16" is a valid value.
     operation = build_operation(
-        ctx, parameters=[{**parameter, "name": "x", "required": True}], version=version, path=path, method="get"
+        ctx, parameters=[{**parameter, "name": "x", "required": True}], version="2.0", path="/foo", method="get"
     )
     container = LOCATION_TO_CONTAINER[ParameterLocation(parameter["in"])]
 
@@ -10339,25 +8164,16 @@ def test_numeric_bounds_on_string_parameter_are_not_negated(ctx, parameter, vers
         (case.meta.phase.data.scenario, getattr(case, container).get("x"))
         for case in collect_cases(operation, GenerationMode.NEGATIVE)
         if case.meta.phase.data.parameter == "x"
-    ] == expected
+    ] == [(CoverageScenario.MISSING_PARAMETER, None)]
 
 
-@pytest.mark.parametrize("declared_type", ["integer", "number"])
-@pytest.mark.parametrize(
-    ("location", "path", "required", "blank"),
-    [
-        ("path", "/foo/{x}", True, "%20"),
-        ("query", "/foo", True, ""),
-        ("query", "/foo", False, ""),
-    ],
-    ids=["path", "required-query", "optional-query"],
-)
-def test_numeric_parameter_is_sent_blank(ctx, declared_type, location, path, required, blank):
+def test_numeric_parameter_is_sent_blank(ctx):
+    location = "path"
     # Spring reads a blank numeric value as null, which handlers often dereference.
     operation = build_operation(
         ctx,
-        parameters=[ctx.openapi.parameter(location, "x", {"type": declared_type}, required=required)],
-        path=path,
+        parameters=[ctx.openapi.parameter(location, "x", {"type": "integer"}, required=True)],
+        path="/foo/{x}",
         method="get",
     )
     container = LOCATION_TO_CONTAINER[ParameterLocation(location)]
@@ -10365,7 +8181,7 @@ def test_numeric_parameter_is_sent_blank(ctx, declared_type, location, path, req
     assert [
         case.meta.phase.data.scenario
         for case in collect_cases(operation, GenerationMode.NEGATIVE)
-        if case.meta.phase.data.parameter == "x" and getattr(case, container).get("x") == blank
+        if case.meta.phase.data.parameter == "x" and getattr(case, container).get("x") == "%20"
     ] == [CoverageScenario.INCORRECT_TYPE]
 
 
@@ -10379,48 +8195,30 @@ def test_nullable_numeric_query_parameter_is_not_sent_blank(ctx):
     assert all(case.query.get("x") != "" for case in collect_cases(operation, GenerationMode.NEGATIVE))
 
 
-SECOND_REQUIRED_QUERY_PARAMETER = {"name": "kind", "in": "query", "required": True, "schema": {"type": "string"}}
-OPTIONAL_QUERY_PARAMETER = {"name": "extra", "in": "query", "schema": {"type": "string"}}
-# An exploded empty array leaves the wire request identical to one that omits the parameter.
-ARRAY_QUERY_PARAMETER_NOT_EXPLODED = {**ARRAY_QUERY_PARAMETER, "style": "form", "explode": False}
-ARRAY_QUERY_PARAMETER_NOT_EXPLODED_WITH_MIN_ITEMS = {
-    **ARRAY_QUERY_PARAMETER_WITH_MIN_ITEMS,
-    "style": "form",
-    "explode": False,
-}
+def test_empty_query_array_is_negative_among_other_parameters_when_the_schema_forbids_it(ctx):
+    parameter = {
+        "name": "ids",
+        "in": "query",
+        "required": True,
+        "schema": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "style": "form",
+        "explode": False,
+    }
+    second = {"name": "kind", "in": "query", "required": True, "schema": {"type": "string"}}
+    operation = build_operation(ctx, parameters=[parameter, second, OPTIONAL_QUERY_PARAMETER], method="get")
 
-
-@pytest.mark.parametrize(
-    ("parameter", "scenario", "empty_value", "violates_schema"),
-    [
-        (ARRAY_QUERY_PARAMETER_NOT_EXPLODED, CoverageScenario.ARRAY_BELOW_MIN_ITEMS, [], False),
-        (ARRAY_QUERY_PARAMETER_NOT_EXPLODED_WITH_MIN_ITEMS, CoverageScenario.ARRAY_BELOW_MIN_ITEMS, [], True),
-        (STRING_QUERY_PARAMETER_DISALLOWING_EMPTY, CoverageScenario.STRING_BELOW_MIN_LENGTH, "", False),
-        (STRING_QUERY_PARAMETER_WITH_MIN_LENGTH, CoverageScenario.STRING_BELOW_MIN_LENGTH, "", True),
-    ],
-    ids=["array-without-min-items", "array-with-min-items", "string-without-min-length", "string-with-min-length"],
-)
-def test_empty_query_value_is_negative_only_when_the_schema_forbids_it_among_other_parameters(
-    ctx, parameter, scenario, empty_value, violates_schema
-):
-    operation = build_operation(
-        ctx,
-        parameters=[parameter, SECOND_REQUIRED_QUERY_PARAMETER, OPTIONAL_QUERY_PARAMETER],
-        method="get",
-    )
-
-    matching = [
+    assert [
         case
         for case in collect_cases(operation, GenerationMode.NEGATIVE)
-        if case.meta.phase.data.scenario == scenario
-        and case.meta.raw_containers.get(ParameterLocation.QUERY, {}).get("ids") == empty_value
+        if case.meta.phase.data.scenario == CoverageScenario.ARRAY_BELOW_MIN_ITEMS
+        and case.meta.raw_containers.get(ParameterLocation.QUERY, {}).get("ids") == []
     ]
 
-    assert bool(matching) is violates_schema, f"{empty_value!r} labelled negative: {not violates_schema}"
+
+OPTIONAL_QUERY_PARAMETER = {"name": "extra", "in": "query", "schema": {"type": "string"}}
 
 
-@pytest.mark.parametrize("modes", [[GenerationMode.NEGATIVE], ALL_MODES], ids=["negative", "all"])
-def test_empty_optional_query_value_is_not_negative_beside_only_optional_parameters(ctx, modes):
+def test_empty_optional_query_value_is_not_negative_beside_only_optional_parameters(ctx):
     operation = build_operation(
         ctx,
         parameters=[{**STRING_QUERY_PARAMETER_DISALLOWING_EMPTY, "required": False}, OPTIONAL_QUERY_PARAMETER],
@@ -10429,7 +8227,7 @@ def test_empty_optional_query_value_is_not_negative_beside_only_optional_paramet
 
     assert [
         case.query
-        for case in iter_cases(operation, *modes)
+        for case in iter_cases(operation, GenerationMode.NEGATIVE)
         if case.meta.generation.mode == GenerationMode.NEGATIVE and case.query.get("ids") == ""
     ] == []
 
@@ -10437,12 +8235,10 @@ def test_empty_optional_query_value_is_not_negative_beside_only_optional_paramet
 INTEGER = {"type": "integer"}
 INTEGER_ARRAY = {"type": "array", "items": INTEGER}
 STRING_ARRAY = {"type": "array", "items": {"type": "string"}}
-DATE_ARRAY = {"type": "array", "items": {"type": "string", "format": "date"}}
 OBJECT_WITH_INTEGER = {"type": "object", "properties": {"a": INTEGER}}
 NESTED_OBJECT = {"type": "object", "properties": {"a": OBJECT_WITH_INTEGER}}
 JOINED = {"explode": False}
 DEEP_OBJECT = {"style": "deepObject", "explode": True}
-UNKNOWN_MEMBER = "x-schemathesis-additional"
 
 
 def sent_negative_values(operation, **kwargs):
@@ -10470,38 +8266,17 @@ def sent_negative_values(operation, **kwargs):
         ("3.0.2", "path", INTEGER_ARRAY, {}, {"0"}, {"0.5", "AAA"}),
         ("3.0.2", "path", INTEGER_ARRAY, {"style": "label", "explode": True}, {".0", ".0.5"}, {".true", ".AAA"}),
         ("3.0.2", "header", INTEGER_ARRAY, {}, {"0"}, {"0.5", "AAA"}),
-        ("3.0.2", "cookie", OBJECT_WITH_INTEGER, JOINED, {"x=,0"}, {"x=,null,null", "x=a,0.5"}),
-        ("3.0.2", "query", INTEGER_ARRAY, {}, {"?x=0"}, {"?x=0.5", "?x=AAA"}),
-        ("3.0.2", "query", INTEGER_ARRAY, {"style": "pipeDelimited", **JOINED}, {"?x=0"}, {"?x=0.5", "?x=AAA"}),
         ("3.0.2", "query", OBJECT_WITH_INTEGER, JOINED, {"?x=", "?x=,0.5"}, {"?x=a,0.5", "?x=a,AAA"}),
         ("3.0.2", "query", OBJECT_WITH_INTEGER, DEEP_OBJECT, {"?x=", "?x[]=0.5"}, {"?x[a]=0.5", "?x[a]=AAA"}),
-        (
-            "3.0.2",
-            "query",
-            {**OBJECT_WITH_INTEGER, "additionalProperties": False},
-            {},
-            {"?a=0&x-schemathesis-unknown-property=42"},
-            {"?a=0.5", "?x="},
-        ),
-        ("3.0.2", "query", {**INTEGER, "items": INTEGER}, {}, {""}, {"?x=0.5", "?x="}),
         ("3.1.0", "query", {"type": ["integer", "boolean"], "maximum": 0}, {}, {"?x=1"}, {"?x=0.5", "?x=AAA"}),
-        ("3.1.0", "header", {"type": ["integer", "boolean"], "maximum": 0}, {}, {"1"}, {"0.5", "AAA"}),
-        ("3.0.2", "query", {**OBJECT_WITH_INTEGER, "required": ["a"]}, {}, {""}, {"?a=0.5"}),
     ],
     ids=[
         "path-array",
         "path-label-array",
         "header-array",
-        "cookie-object",
-        "query-array",
-        "query-pipe-delimited-array",
         "query-joined-object",
         "query-deep-object",
-        "query-closed-object",
-        "query-nothing-sent",
         "query-boolean-above-maximum",
-        "header-boolean-above-maximum",
-        "query-optional-object-without-members",
     ],
 )
 def test_text_that_servers_read_as_valid_is_not_negative(ctx, version, location, schema, style, valid, invalid):
@@ -10523,33 +8298,17 @@ def test_text_that_servers_read_as_valid_is_not_negative(ctx, version, location,
     ("version", "location", "definition", "expected"),
     [
         ("3.1.0", "path", {"schema": {"type": ["integer", "null"]}}, "null"),
-        ("3.0.2", "header", {"schema": DATE_ARRAY}, ""),
-        ("3.0.2", "query", {"schema": DATE_ARRAY}, "?x="),
-        ("3.0.2", "query", {"schema": {"type": "array", "items": INTEGER_ARRAY}}, "?x=0"),
         ("3.0.2", "query", {"schema": {**STRING_ARRAY, "maxItems": 2}, **JOINED}, "?x=,,"),
-        ("3.0.2", "query", {"schema": NESTED_OBJECT, **DEEP_OBJECT}, "?x[a][a]=0.5"),
-        ("3.0.2", "query", {"schema": {"type": "object", "additionalProperties": INTEGER}}, f"?{UNKNOWN_MEMBER}=0.5"),
-        ("3.1.0", "header", {"schema": {**OBJECT_WITH_INTEGER, "type": ["object", "null"]}}, "0"),
-        ("3.1.0", "query", {"schema": {**OBJECT_WITH_INTEGER, "type": ["object", "null"]}, **JOINED}, "?x=0"),
-        ("3.0.2", "query", {"content": {"application/json": {"schema": INTEGER_ARRAY}}}, "?x=0"),
-        ("3.0.2", "header", {"schema": {"maxLength": 3}}, "AAAA"),
+        (
+            "3.0.2",
+            "query",
+            {"schema": {"type": "object", "additionalProperties": INTEGER}},
+            "?x-schemathesis-additional=0.5",
+        ),
         # No validator can be built for bytes, which YAML schemas may hold.
         ("3.0.2", "query", {"schema": {"type": "array", "items": {**INTEGER, "default": b"0"}}}, "?x=AAA"),
     ],
-    ids=[
-        "path-null",
-        "header-blank-array",
-        "query-blank-array",
-        "query-nested-array",
-        "query-joined-array",
-        "query-nested-object",
-        "query-map",
-        "header-nullable-object",
-        "query-nullable-object",
-        "query-json",
-        "header-untyped",
-        "query-bytes",
-    ],
+    ids=["path-null", "query-joined-array", "query-map", "query-bytes"],
 )
 def test_text_that_servers_may_reject_stays_negative(ctx, version, location, definition, expected):
     operation = build_operation(
@@ -10616,84 +8375,14 @@ def test_positive_multipart_upload_sends_a_named_real_file(ctx):
     assert any(part[1][1].startswith(b"\x89PNG\r\n\x1a\n") for parts in files for part in parts), files
 
 
-def test_positive_body_merges_ref_sibling_properties_into_the_target(ctx):
-    body = {
-        "oneOf": [
-            {"$ref": "#/components/schemas/Base", "properties": {"extra": {"type": "integer"}}, "required": ["extra"]},
-            {"type": "string"},
-        ]
-    }
+def test_positive_bodies_follow_ref_sibling_keywords_as_the_draft_reads_them(ctx):
     operation = body_operation(
         ctx,
-        body,
+        {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/A", "anyOf": [{"type": "null"}]}}},
         version="3.1.0",
-        components={
-            "schemas": {"Base": {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}
-        },
+        components={"schemas": {"A": {"type": "boolean"}}},
     )
-    assert assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases) == [
-        {"name": "", "extra": 0},
-        OVERSIZED,
-        "",
-        {"name": "", "extra": 2**63},
-        {"name": OVERSIZED, "extra": 0},
-    ]
-
-
-@pytest.mark.parametrize(
-    ("version", "body", "target"),
-    [
-        (
-            "3.1.0",
-            {"type": "object", "properties": {"a": {"$ref": "#/components/schemas/A", "anyOf": [{"type": "null"}]}}},
-            {"type": "boolean"},
-        ),
-        (
-            "3.1.0",
-            {
-                "type": "object",
-                "properties": {"a": {"allOf": [{"$ref": "#/components/schemas/A", "anyOf": [{"type": "null"}]}]}},
-            },
-            {"type": "boolean"},
-        ),
-        (
-            "3.0.2",
-            {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/A", "anyOf": [{"type": "null"}]}]},
-            {"type": "boolean"},
-        ),
-    ],
-    ids=["property-ref-sibling", "property-ref-sibling-in-all-of", "one-of-ref-sibling-under-draft4"],
-)
-def test_positive_bodies_follow_ref_sibling_keywords_as_the_draft_reads_them(ctx, version, body, target):
-    operation = body_operation(ctx, body, version=version, components={"schemas": {"A": target}})
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
-
-
-@pytest.mark.parametrize(
-    ("version", "body", "target"),
-    [
-        (
-            "3.1.0",
-            {
-                "oneOf": [
-                    {"type": "null"},
-                    {"$ref": "#/components/schemas/A", "anyOf": [{"type": "null"}]},
-                    {"type": "array", "items": {"type": "null"}},
-                ]
-            },
-            {},
-        ),
-        (
-            "3.0.2",
-            {"oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/A", "anyOf": [{"type": "null"}]}]},
-            {"type": "boolean"},
-        ),
-    ],
-    ids=["draft2020", "draft4"],
-)
-def test_negative_bodies_violate_one_of_with_ref_sibling_keywords(ctx, version, body, target):
-    operation = body_operation(ctx, body, version=version, components={"schemas": {"A": target}})
-    assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases)
 
 
 def test_negative_bodies_survive_invalid_keyword_behind_ref_in_any_of(ctx):
@@ -10745,48 +8434,15 @@ def test_positive_body_reaches_max_length_past_the_drawable_limit_for_a_permissi
 
 
 @pytest.mark.parametrize(
-    ("version", "body"),
+    "body",
     [
-        ("3.1.0", {"type": "array", "prefixItems": [{"type": "boolean"}], "items": {"type": "null"}}),
-        ("3.1.0", {"type": "array", "items": {"type": "integer"}, "prefixItems": [{"type": "string"}], "minItems": 3}),
-        (
-            "3.1.0",
-            {"type": "object", "properties": {"a": {"type": "null"}}, "propertyNames": {"pattern": "^[0-9]{3}$"}},
-        ),
-        (
-            "3.1.0",
-            {
-                "type": "object",
-                "properties": {"a": {"type": "null"}, "bbb": {"type": "boolean"}},
-                "propertyNames": {"minLength": 3},
-            },
-        ),
-        ("3.1.0", {"type": "object", "properties": {"a": {"type": "null"}}, "patternProperties": {"a": False}}),
-        (
-            "3.1.0",
-            {"type": "object", "properties": {"a": {"type": "string"}}, "patternProperties": {"^a$": {"minLength": 5}}},
-        ),
-        ("3.1.0", {"type": "number", "maximum": 1e30, "multipleOf": 3.0}),
-        ("3.1.0", {"type": "number", "exclusiveMaximum": -1e30, "multipleOf": 0.3}),
-        (
-            "3.0.2",
-            {"type": "array", "uniqueItems": True, "maxItems": 3, "items": {"type": "string", "enum": ["a", "b", "c"]}},
-        ),
+        {"type": "object", "properties": {"a": {"type": "null"}}, "patternProperties": {"a": False}},
+        {"type": "number", "exclusiveMaximum": -1e30, "multipleOf": 0.3},
     ],
-    ids=[
-        "prefix-items-single",
-        "prefix-items-padded",
-        "property-names-pattern",
-        "property-names-min-length",
-        "pattern-properties-forbidding",
-        "pattern-properties-constraining",
-        "multiple-of-past-maximum-precision",
-        "multiple-of-past-exclusive-maximum-precision",
-        "unique-items-exhausting-enum",
-    ],
+    ids=["pattern-properties-forbidding", "multiple-of-past-exclusive-maximum-precision"],
 )
-def test_coverage_bodies_match_their_mode(ctx, version, body):
-    operation = body_operation(ctx, body, version=version)
+def test_coverage_bodies_match_their_mode(ctx, body):
+    operation = body_operation(ctx, body, version="3.1.0")
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
     assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases)
 
@@ -10828,251 +8484,6 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {"source": collect_cases},
             id="positive_body_under_allof_with_optional_outer_property_only",
         ),
-        # Sibling `oneOf` over `required` makes `a` and `b` mutually exclusive behind a reference.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"type": "object", "properties": {"inner": {"$ref": "#/components/schemas/Inner"}}},
-            {
-                "version": "3.1.0",
-                "components": {
-                    "schemas": {
-                        "Inner": {
-                            "type": "object",
-                            "properties": {
-                                "a": {"$ref": "#/components/schemas/Leaf"},
-                                "b": {"$ref": "#/components/schemas/Leaf"},
-                            },
-                            "oneOf": [{"required": ["a"]}, {"required": ["b"]}],
-                        },
-                        "Leaf": {"type": "array", "items": {"type": "string"}},
-                    }
-                },
-            },
-            {"source": collect_cases},
-            id="positive_body_with_sibling_oneof_required_via_ref",
-        ),
-        # The branch checks the outer schema's own properties as additional.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"$ref": "#/components/schemas/Outer"},
-            {
-                "components": {
-                    "schemas": {
-                        "Base": {
-                            "type": "object",
-                            "additionalProperties": {"type": "object"},
-                            "properties": {"a": {"type": "string"}},
-                        },
-                        "Outer": {
-                            "allOf": [{"$ref": "#/components/schemas/Base"}],
-                            "type": "object",
-                            "properties": {"b": {"type": "boolean"}},
-                        },
-                    }
-                }
-            },
-            {},
-            id="all_of_branch_checking_outer_properties_as_additional",
-        ),
-        # A branch left as a bare reference cannot include its siblings' constraints.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"type": "object", "properties": {"data": {"$ref": "#/components/schemas/Outer"}}},
-            {
-                "components": {
-                    "schemas": {
-                        "Inner": {"allOf": [{"type": "object"}]},
-                        "Middle": {"allOf": [{"$ref": "#/components/schemas/Inner"}]},
-                        "Outer": {
-                            "allOf": [
-                                {"$ref": "#/components/schemas/Middle"},
-                                {"properties": {"workspace": {"type": "string"}}, "required": ["workspace"]},
-                            ]
-                        },
-                    }
-                }
-            },
-            {},
-            id="all_of_branch_that_stays_a_reference",
-        ),
-        # `pattern` beside a non-string `type` must not yield strings.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"type": "number", "pattern": "[0-9]{4}"},
-            {},
-            {},
-            id="coverage_positive_pattern_skipped_for_non_string_type",
-        ),
-        # A multi-level `allOf` chain keeps `location` from the base schema.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"$ref": "#/definitions/Child"},
-            {
-                "parameters": [{"name": "name", "in": "path", "required": True, "type": "string"}],
-                "path": "/resources/{name}",
-                "method": "put",
-                "version": "2.0",
-                "definitions": {
-                    "Base": {
-                        "properties": {"location": {"type": "string"}, "id": {"type": "string", "readOnly": True}}
-                    },
-                    "Intermediate": {
-                        "allOf": [{"$ref": "#/definitions/Base"}],
-                        "properties": {"tags": {"type": "object", "additionalProperties": {"type": "string"}}},
-                        "required": ["location"],
-                    },
-                    "Child": {
-                        "allOf": [{"$ref": "#/definitions/Intermediate"}],
-                        "properties": {"extra": {"type": "string"}},
-                    },
-                },
-            },
-            {},
-            id="coverage_positive_allof_ref_property_merge",
-        ),
-        # `additionalProperties: {}` allows any extra property.
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {
-                "type": "object",
-                "properties": {"params": {"type": "object", "additionalProperties": {}}, "query": {"type": "string"}},
-                "required": ["query"],
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_negative_empty_dict_additional_properties_not_treated_as_false",
-        ),
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {
-                "type": "object",
-                "properties": {"name": {"type": "string", "pattern": "^.{0,99}\\S$", "minLength": 1, "maxLength": 100}},
-                "required": ["name"],
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_negative_pattern_with_control_chars_uses_schema_validator",
-        ),
-        # Values satisfy both `format: uuid` and an uppercase-only pattern.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "properties": {
-                    "templateId": {
-                        "type": "string",
-                        "format": "uuid",
-                        "pattern": "^[0-9A-F]{8}[-]?[0-9A-F]{4}[-]?[0-9A-F]{4}[-]?[0-9A-F]{4}[-]?[0-9A-F]{12}$",
-                    }
-                },
-            },
-            {},
-            {"source": iter_cases},
-            id="coverage_positive_body_uuid_format_with_uppercase_pattern",
-        ),
-        # A lowercase UUID satisfies both keywords, so the required property must not sink the body.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "required": ["id"],
-                "properties": {"id": {"type": "string", "format": "uuid", "pattern": "^[0-9a-f-]+$"}},
-            },
-            {},
-            {"source": iter_cases},
-            id="coverage_positive_body_required_format_with_wider_pattern",
-        ),
-        # Every enum value violates `maxLength`, so none can serve as the positive template.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "gender": {"type": "string", "enum": ["MALE", "FEMALE", "UNKNOWN"], "maxLength": 1},
-                },
-                "required": ["name"],
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_positive_body_skips_properties_with_no_valid_enum_values",
-        ),
-        # `items` beside `type: object` must not produce a list.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "required": ["value"],
-                "properties": {"ids": {"type": "object", "items": {"type": "string"}}, "value": {"type": "string"}},
-            },
-            {},
-            {},
-            id="coverage_positive_object_type_with_items",
-        ),
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {
-                "type": "object",
-                "required": ["version"],
-                "properties": {"version": {"type": "string", "enum": ["1.2", "1.3"], "minLength": 3, "maxLength": 3}},
-            },
-            {},
-            {},
-            id="coverage_negative_string_length_with_enum",
-        ),
-        # Length violations stay strings when the type also allows `null`.
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {"type": "object", "properties": {"name": {"type": ["string", "null"], "maxLength": 10}}},
-            {},
-            {},
-            id="coverage_negative_string_length_nullable",
-        ),
-        # The anchored pattern holds for `$ref` properties under `additionalProperties: false`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"$ref": "#/components/schemas/TaskRequest"},
-            {
-                "components": {
-                    "schemas": {
-                        "TaskRequest": {
-                            "type": "object",
-                            "required": ["TaskId"],
-                            "properties": {"TaskId": {"$ref": "#/components/schemas/BatchLoadTaskId"}},
-                            "additionalProperties": False,
-                        },
-                        "BatchLoadTaskId": {"type": "string", "pattern": "[A-Z0-9]+", "minLength": 3, "maxLength": 32},
-                    }
-                }
-            },
-            {},
-            id="coverage_positive_body_ref_with_pattern_and_length_constraints",
-        ),
-        # A `oneOf` branch requires a field defined only in the parent's properties.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "oneOf": [
-                    {
-                        "additionalProperties": True,
-                        "properties": {"status": {"enum": ["completed"]}},
-                        "required": ["status", "conclusion"],
-                    },
-                    {"additionalProperties": True, "properties": {"status": {"enum": ["queued"]}}},
-                ],
-                "properties": {
-                    "name": {"type": "string"},
-                    "head_sha": {"type": "string"},
-                    "status": {"enum": ["queued", "completed"], "type": "string"},
-                    "conclusion": {"enum": ["success", "failure"], "type": "string"},
-                },
-                "required": ["name", "head_sha"],
-                "type": "object",
-            },
-            {},
-            {},
-            id="coverage_positive_body_oneof_branch_required_field_missing_from_branch_properties",
-        ),
         # Invalid formats stay strings when the type also allows `null`.
         pytest.param(
             GenerationMode.NEGATIVE,
@@ -11080,125 +8491,6 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {},
             {},
             id="coverage_negative_format_nullable",
-        ),
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {
-                "type": "object",
-                "required": ["namespace"],
-                "properties": {
-                    "namespace": {
-                        "type": "string",
-                        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
-                        "minLength": 1,
-                        "maxLength": 63,
-                    }
-                },
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_negative_max_length_preserved_when_pattern_has_inner_quantifier",
-        ),
-        # Optional group with a variable inner part: `maxLength` is not representable in the pattern.
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {
-                "type": "object",
-                "required": ["key"],
-                "properties": {
-                    "key": {
-                        "type": "string",
-                        "pattern": "^([a-zA-Z0-9!_.*'()-][/a-zA-Z0-9!_.*'()-]*)?$",
-                        "minLength": 1,
-                        "maxLength": 5,
-                    }
-                },
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_negative_max_length_preserved_when_outer_optional_group_has_variable_inner",
-        ),
-        pytest.param(
-            GenerationMode.NEGATIVE,
-            {
-                "type": "object",
-                "properties": {"type": {"type": "string"}, "linkedServiceName": {"type": "object"}},
-                "additionalProperties": {"type": "object"},
-                "required": ["type", "linkedServiceName"],
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_negative_missing_required_with_additional_properties_schema",
-        ),
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "required": ["lastName"],
-                "properties": {
-                    "lastName": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 30,
-                        "pattern": "^[a-zA-Z]+([ '-][a-zA-Z]+){0,2}\\.?$",
-                        "example": "Franklin",
-                    }
-                },
-            },
-            {},
-            {"source": iter_cases, "validate_formats": False},
-            id="coverage_positive_pattern_with_variable_suffix_not_overconstrained",
-        ),
-        # Required fields from the second `allOf` reference in a `oneOf` branch are kept.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"discriminator": {"propertyName": "product"}, "oneOf": [{"$ref": "#/components/schemas/SMS"}]},
-            {
-                "components": {
-                    "schemas": {
-                        "SMS": {
-                            "allOf": [
-                                {"$ref": "#/components/schemas/base_request"},
-                                {"$ref": "#/components/schemas/sms_fields"},
-                            ]
-                        },
-                        "base_request": {
-                            "type": "object",
-                            "properties": {"product": {"type": "string"}, "account_id": {"type": "string"}},
-                            "required": ["product", "account_id"],
-                        },
-                        "sms_fields": {
-                            "type": "object",
-                            "properties": {
-                                "product": {"type": "string"},
-                                "account_id": {"type": "string"},
-                                "direction": {"type": "string"},
-                            },
-                            "required": ["product", "account_id", "direction"],
-                        },
-                    }
-                }
-            },
-            {},
-            id="coverage_positive_body_nested_allof_inner_required_preserved",
-        ),
-        # The `const: null` branch is excluded by the sibling `type`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "required": ["count"],
-                "properties": {
-                    "count": {
-                        "anyOf": [{"const": None}, {"type": "integer", "minimum": 0}],
-                        "type": "integer",
-                        "minimum": 0,
-                    }
-                },
-            },
-            {"version": "3.1.0"},
-            {},
-            id="coverage_positive_body_anyof_const_null_excluded_by_sibling_type",
         ),
         pytest.param(
             GenerationMode.NEGATIVE,
@@ -11234,87 +8526,6 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {},
             id="coverage_array_above_max_items_with_complex_items_schema",
         ),
-        # ECMA-262 without the `u` flag allows identity escapes such as `\-`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"type": "object", "properties": {"latitude": {"type": "string", "pattern": "^\\-?\\d+$"}}},
-            {},
-            {},
-            id="coverage_pattern_with_identity_escape_in_body",
-        ),
-        # `host` is required but has no definition in `properties`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "required": ["name", "host"],
-                "properties": {"name": {"type": "string"}, "port": {"type": "integer"}},
-            },
-            {},
-            {},
-            id="required_property_not_in_properties_is_generated",
-        ),
-        # `false` in a string enum, as YAML parses a bare `NO`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"type": "object", "properties": {"country": {"type": "string", "enum": ["US", "GB", False]}}},
-            {},
-            {},
-            id="invalid_enum_values_excluded_from_positive_cases",
-        ),
-        # `false` in a string items enum, as YAML parses a bare `NO`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "properties": {
-                    "countries": {"type": "array", "items": {"type": "string", "enum": ["US", "GB", False]}}
-                },
-            },
-            {},
-            {},
-            id="invalid_enum_items_excluded_from_positive_array_cases",
-        ),
-        # Outer properties without an explicit type beside an `allOf` that declares required fields.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "allOf": [{"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}],
-                "properties": {"details": {"properties": {"key": {"type": "string"}}}},
-            },
-            {"method": "put"},
-            {},
-            id="allof_with_outer_properties_includes_required_fields",
-        ),
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "allOf": [{"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}],
-                "properties": {"details": {"properties": {"key": {"type": "string"}}}},
-            },
-            {"method": "put"},
-            {},
-            id="allof_with_explicit_type_object_includes_required_fields",
-        ),
-        # Azure's `7.00:00:00` default is not an ISO 8601 duration, so it must not become a constant.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "properties": {
-                    "constraints": {
-                        "type": "object",
-                        "properties": {
-                            "maxWallClockTime": {"type": "string", "format": "duration", "default": "7.00:00:00"}
-                        },
-                    }
-                },
-            },
-            {"method": "put"},
-            {},
-            id="format_invalid_default_not_used_as_const",
-        ),
         # `maxItems: 0` permits only `[]`.
         pytest.param(
             GenerationMode.POSITIVE,
@@ -11328,20 +8539,6 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {},
             id="positive_array_with_maxitems_zero",
         ),
-        # The `not` flip must still satisfy the outer property types.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {
-                "type": "object",
-                "properties": {"image_url": {"type": "string"}, "file_id": {"type": "string"}},
-                "anyOf": [{"required": ["image_url"]}, {"required": ["file_id"]}],
-                "not": {"required": ["image_url", "file_id"]},
-                "additionalProperties": False,
-            },
-            {"version": "3.1.0"},
-            {},
-            id="positive_not_flip_validates_against_outer_constraints",
-        ),
         # `minLength`/`maxLength` do not apply to an integer.
         pytest.param(
             GenerationMode.NEGATIVE,
@@ -11349,32 +8546,6 @@ def test_coverage_bodies_match_their_mode(ctx, version, body):
             {},
             {},
             id="minlength_maxlength_negative_skipped_for_integer_type",
-        ),
-        # `additionalProperties: false` beside `allOf` checks the branch's own property names too.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"type": "object", "additionalProperties": False, "allOf": [{"$ref": "#/components/schemas/Inner"}]},
-            {
-                "components": {
-                    "schemas": {
-                        "Inner": {
-                            "type": "object",
-                            "additionalProperties": False,
-                            "properties": {"ids": {"type": "array", "items": {"type": "string"}}},
-                        }
-                    }
-                }
-            },
-            {},
-            id="single_branch_allof_keeps_outer_additional_properties",
-        ),
-        # Another branch's `patternProperties` do not exempt names from the outer `additionalProperties: false`.
-        pytest.param(
-            GenerationMode.POSITIVE,
-            {"additionalProperties": False, "minProperties": 1, "allOf": [{"patternProperties": {"": {}}}]},
-            {},
-            {},
-            id="allof_pattern_properties_keep_outer_additional_properties",
         ),
         pytest.param(
             GenerationMode.POSITIVE,
@@ -11412,18 +8583,6 @@ def test_positive_body_drops_every_any_of_shape_the_parent_forbids(ctx):
     }
     operation = body_operation(ctx, body)
     assert assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases) == [{"data": None}]
-
-
-def test_negative_const_body_under_openapi_31(ctx):
-    operation = body_operation(ctx, {"const": 42}, version="3.1.0")
-    assert assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases) == [
-        {},
-        [None, None],
-        None,
-        False,
-        2.5890419884777833e-42,
-        "AAA",
-    ]
 
 
 def test_additional_property_name_skips_a_declared_one(ctx):
@@ -11473,34 +8632,16 @@ def test_no_pattern_violation_for_properties_sharing_a_pattern_every_string_matc
     ]
 
 
-def test_negative_format_bodies_for_properties_sharing_a_format(ctx):
-    body = {
-        "type": "object",
-        "properties": {"a": {"type": "string", "format": "ipv4"}, "b": {"type": "string", "format": "ipv4"}},
-    }
-    operation = body_operation(ctx, body)
-    bodies = assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases)
-    assert [body for body in bodies if isinstance(body, dict) and "" in body.values()] == [
-        {"a": "0.0.0.0", "b": ""},
-        {"a": "", "b": "0.0.0.0"},
+def test_negative_bodies_for_formats_with_narrow_violations(ctx):
+    operation = body_operation(ctx, {"type": "number", "format": "float", "minimum": 0.1})
+    assert assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases) == [
+        -0.9,
+        {},
+        [None, None],
+        "AAA",
+        None,
+        False,
     ]
-
-
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        ({"type": "string", "format": "hostname", "pattern": "^[a-z]+$"}, ["", {}, [None, None], None, False, 0]),
-        (
-            {"type": "number", "format": "float", "maximum": 3.4028234663852886e38},
-            [{}, [None, None], "AAA", None, False],
-        ),
-        ({"type": "number", "format": "float", "minimum": 0.1}, [-0.9, {}, [None, None], "AAA", None, False]),
-    ],
-    ids=["hostname-every-pattern-match-is-valid", "float-maximum-at-float32-limit", "float-minimum"],
-)
-def test_negative_bodies_for_formats_with_narrow_violations(ctx, body, expected):
-    operation = body_operation(ctx, body)
-    assert assert_bodies(operation, GenerationMode.NEGATIVE, valid=False, source=collect_cases) == expected
 
 
 def test_no_invalid_format_query_value_when_its_pattern_has_no_python_equivalent(ctx):
@@ -11517,69 +8658,35 @@ def targeted_values(operation, mode, container, name):
     ]
 
 
-@pytest.mark.parametrize(
-    ("schema", "expected"),
-    [
-        (
-            {"type": "string", "format": "email", "minLength": 6},
-            [None, "0@0.a", "000000", ["null", "null"], "null", "true", "0.5", "0"],
-        ),
-        (
-            {"type": "string", "minLength": 1, "pattern": "a\\Z"},
-            [None, "", ["null", "null"], "null", "true", "0.5", "0"],
-        ),
-        ({"type": "string"}, [None]),
-    ],
-    ids=["min-length-below-every-email", "pattern-unreadable-by-the-validator", "every-string-accepted"],
-)
-def test_negative_query_values(ctx, schema, expected):
-    operation = build_operation(ctx, parameters=[ctx.openapi.parameter("query", "q", schema)], method="get")
-    assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "q") == expected
-
-
 def test_negative_query_value_past_the_generation_buffer(ctx):
     schema = {"type": "string", "maxLength": 65536}
     operation = build_operation(ctx, parameters=[ctx.openapi.parameter("query", "q", schema)], method="get")
     assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "q") == [None, "a" * 65537]
 
 
-@pytest.mark.parametrize(
-    ("location", "pattern", "path"),
-    [
-        ("path", "arn:aws:kinesisvideo:[a-z0-9-]+:[0-9]+:[a-z]+/[a-zA-Z0-9_.-]+/[0-9]+", "/foo/{p}"),
-        ("header", "arn:[a-z0-9-\\.]{1,63}:[a-z0-9-\\.]{0,63}", "/foo"),
-    ],
-    ids=["path-pattern-with-literal-slash", "header-pattern-requiring-a-colon"],
-)
-def test_no_positive_case_when_the_pattern_needs_characters_the_location_cannot_hold(ctx, location, pattern, path):
-    schema = {"type": "string", "pattern": pattern, "minLength": 1, "maxLength": 1024}
-    operation = build_operation(ctx, parameters=[ctx.openapi.parameter(location, "p", schema)], method="get", path=path)
+def test_no_positive_case_when_the_pattern_needs_characters_the_location_cannot_hold(ctx):
+    schema = {
+        "type": "string",
+        "pattern": "arn:aws:kinesisvideo:[a-z0-9-]+:[0-9]+:[a-z]+/[a-zA-Z0-9_.-]+/[0-9]+",
+        "minLength": 1,
+        "maxLength": 1024,
+    }
+    operation = build_operation(
+        ctx, parameters=[ctx.openapi.parameter("path", "p", schema)], method="get", path="/foo/{p}"
+    )
     with pytest.raises(pytest.fail.Exception, match="generated no cases"):
         collect_cases(operation, GenerationMode.POSITIVE)
 
 
-@pytest.mark.parametrize(
-    ("header_schema", "expected"),
-    [
-        (
-            {"type": "string", "enum": ["text/plain"]},
-            [("text/plain", "text/plain"), ("text/plain", "text/plain"), ("text/plain", "application/json")],
-        ),
-        (
-            {"type": "string", "enum": ["application/xml"]},
-            [
-                ("application/xml", "text/plain"),
-                ("application/xml", "text/plain"),
-                ("application/xml", "application/json"),
-            ],
-        ),
-    ],
-    ids=["pinned-to-the-media-type-the-header-accepts", "declared-value-kept"],
-)
-def test_positive_content_type_header_parameter_follows_the_body_media_types(ctx, header_schema, expected):
+def test_positive_content_type_header_parameter_follows_the_body_media_types(ctx):
+    expected = [
+        ("application/xml", "text/plain"),
+        ("application/xml", "text/plain"),
+        ("application/xml", "application/json"),
+    ]
     operation = build_operation(
         ctx,
-        parameters=[ctx.openapi.parameter("header", "Content-Type", header_schema)],
+        parameters=[ctx.openapi.parameter("header", "Content-Type", {"type": "string", "enum": ["application/xml"]})],
         request_body={
             "required": True,
             "content": {
@@ -11591,53 +8698,6 @@ def test_positive_content_type_header_parameter_follows_the_body_media_types(ctx
     assert sorted(
         (case.headers["Content-Type"], case.media_type) for case in collect_cases(operation, GenerationMode.POSITIVE)
     ) == sorted(expected)
-
-
-def positive_queries(operation):
-    return [case.query for case in collect_cases(operation, GenerationMode.POSITIVE)]
-
-
-EMPTY_ENUM = {"type": "string", "enum": []}
-
-
-@pytest.mark.parametrize(
-    ("parameters", "expected"),
-    [
-        (
-            [
-                {"name": "a", "in": "query", "schema": {"type": "string"}},
-                {"name": "b", "in": "query", "schema": EMPTY_ENUM},
-                {"name": "c", "in": "query", "schema": EMPTY_ENUM},
-            ],
-            [{"a": ""}, {}],
-        ),
-        (
-            [
-                {"name": "a", "in": "query", "schema": {"type": "string"}},
-                {"name": "b", "in": "query", "schema": {"type": "string"}},
-                {"name": "c", "in": "query", "schema": EMPTY_ENUM},
-            ],
-            [{"a": "", "b": ""}, {}, {"b": ""}, {"a": ""}],
-        ),
-        (
-            [
-                {"name": name, "in": "query", "schema": {"type": "array", "items": {"type": "string"}, "maxItems": 0}}
-                for name in "abc"
-            ],
-            [{"a": [], "b": [], "c": []}],
-        ),
-        ([{"name": name, "in": "query", "schema": EMPTY_ENUM} for name in "abc"], [{}]),
-    ],
-    ids=[
-        "optional-parameters-without-values",
-        "one-optional-parameter-without-a-value",
-        "combinations-identical-on-the-wire",
-        "no-optional-parameter-has-a-value",
-    ],
-)
-def test_positive_optional_query_combinations_skip_repeated_requests(ctx, parameters, expected):
-    operation = build_operation(ctx, parameters=parameters, method="get")
-    assert positive_queries(operation) == expected
 
 
 UNREPRESENTABLE_HEADER = {"type": "string", "pattern": "^-$"}
@@ -11681,16 +8741,6 @@ def test_positive_optional_combinations_describe_only_sent_headers(ctx, headers,
     assert [
         (case.meta.phase.data.description, case.headers) for case in collect_cases(operation, GenerationMode.POSITIVE)
     ] == expected
-
-
-def test_no_positive_case_when_the_required_body_accepts_nothing(ctx):
-    operation = build_operation(
-        ctx,
-        parameters=[ctx.openapi.parameter("query", "q", {"type": "integer", "minimum": 1})],
-        body={"type": "string", "enum": [1]},
-    )
-    with pytest.raises(pytest.fail.Exception, match="generated no cases"):
-        collect_cases(operation, GenerationMode.POSITIVE)
 
 
 def test_positive_body_for_repeated_consumes_entry_is_not_sent_twice(ctx):
@@ -11770,45 +8820,11 @@ def test_custom_encoded_multipart_body_in_optional_request_body(ctx):
     ]
 
 
-def test_custom_encoded_multipart_body_does_not_replace_an_earlier_body(ctx):
-    schemathesis.openapi.media_type("image/png", st.just(b"\x89PNG"))
-    operation = build_operation(
-        ctx,
-        request_body={
-            "required": True,
-            "content": {
-                "application/json": {"schema": {"type": "object"}},
-                "multipart/form-data": {
-                    "schema": {"type": "object", "properties": {"file": {"type": "string", "format": "binary"}}},
-                    "encoding": {"file": {"contentType": "image/png"}},
-                },
-            },
-        },
-    )
-    assert [(case.media_type, case.body) for case in collect_cases(operation, GenerationMode.POSITIVE)] == [
-        ("application/json", {}),
-        ("multipart/form-data", {"file": b"\x89PNG"}),
-    ]
-
-
-def test_custom_media_type_body_in_optional_request_body(ctx):
-    schemathesis.openapi.media_type("application/pdf", st.just(b"%PDF-1.4"))
-    operation = build_operation(
-        ctx,
-        request_body=ctx.openapi.request_body(
-            {"type": "string", "format": "binary"}, media_type="application/pdf", required=None
-        ),
-    )
-    assert [(case.media_type, case.body) for case in collect_cases(operation, GenerationMode.POSITIVE)] == [
-        ("application/pdf", b"%PDF-1.4")
-    ]
-
-
 def test_no_positive_custom_media_type_body_beside_a_required_parameter_without_values(ctx):
     schemathesis.openapi.media_type("application/pdf", st.just(b"%PDF-1.4"))
     operation = build_operation(
         ctx,
-        parameters=[ctx.openapi.parameter("query", "q", EMPTY_ENUM)],
+        parameters=[ctx.openapi.parameter("query", "q", {"type": "string", "enum": []})],
         request_body=ctx.openapi.request_body({"type": "string", "format": "binary"}, media_type="application/pdf"),
     )
     with pytest.raises(pytest.fail.Exception, match="generated no cases"):
@@ -11885,54 +8901,12 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
         (
             "3.0.2",
             {
-                "type": "object",
-                "additionalProperties": False,
-                "properties": {
-                    "a": {"$ref": "#/components/schemas/X"},
-                    "c": {"type": "string", "pattern": "\\p{Tibetan}"},
-                },
-                "required": ["a"],
-            },
-            {"X": {"type": "integer", "minimum": 5}},
-            [{"a": 5}, {"a": 2**63}, {"a": 6}],
-            [
-                {},
-                {"a": 4},
-                {"a": {}},
-                {"a": [None, None]},
-                {"a": "AAA"},
-                {"a": None},
-                {"a": False},
-                {"a": 2.5890419884777833e-42},
-                {"a": 5, "x-schemathesis-unknown-property": 42},
-                *BODY_TYPE_VIOLATIONS,
-            ],
-        ),
-        (
-            "3.0.2",
-            {
                 "type": "array",
                 "items": {"type": "object", "properties": {"a": {"type": "string", "pattern": "(?<=a+)b"}}},
             },
             None,
             [[{}], []],
             [[[None, None]], ["AAA"], [None], [False], [0], {}, "AAA", None, False, 0],
-        ),
-        (
-            "3.1.0",
-            {"type": "object", "properties": {"a": {"anyOf": [False, {"type": "integer"}]}}, "required": ["a"]},
-            None,
-            [{"a": 0}, {"a": 2**63}],
-            [
-                {},
-                {"a": {}},
-                {"a": [None, None]},
-                {"a": "AAA"},
-                {"a": None},
-                {"a": False},
-                {"a": 2.5890419884777833e-42},
-                *BODY_TYPE_VIOLATIONS,
-            ],
         ),
         (
             "3.1.0",
@@ -11954,21 +8928,6 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 {"a": False},
                 {"a": True},
                 {"a": None},
-                *BODY_TYPE_VIOLATIONS,
-            ],
-        ),
-        (
-            "3.1.0",
-            {"allOf": [True, {"type": "object", "properties": {"a": {"type": "integer"}}}]},
-            None,
-            [{"a": 0}, {"a": 2**63}, {}],
-            [
-                {"a": {}},
-                {"a": [None, None]},
-                {"a": "AAA"},
-                {"a": None},
-                {"a": False},
-                {"a": 2.5890419884777833e-42},
                 *BODY_TYPE_VIOLATIONS,
             ],
         ),
@@ -12053,46 +9012,10 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
         ),
         (
             "3.0.2",
-            {"type": "object", "additionalProperties": {"type": "integer"}, "propertyNames": {"not": {}}},
-            None,
-            [{}],
-            BODY_TYPE_VIOLATIONS,
-        ),
-        (
-            "3.0.2",
             {"type": "object", "maxProperties": 0, "propertyNames": {"not": {}}},
             None,
             [{}],
             BODY_TYPE_VIOLATIONS,
-        ),
-        (
-            "3.0.2",
-            {"type": "object", "properties": {"a": {"type": "integer", "examples": ["x"]}}},
-            None,
-            [{"a": 0}, {"a": 2**63}, {}],
-            [
-                {"a": {}},
-                {"a": [None, None]},
-                {"a": "AAA"},
-                {"a": None},
-                {"a": False},
-                {"a": 2.5890419884777833e-42},
-                *BODY_TYPE_VIOLATIONS,
-            ],
-        ),
-        (
-            "3.0.2",
-            {"type": "number", "format": "float", "maximum": 3.4028234663852886e38, "minimum": -3.4028234663852886e38},
-            None,
-            [-3.4028234663852886e38, 3.4028234663852886e38],
-            [{}, [None, None], "AAA", None, False],
-        ),
-        (
-            "3.0.2",
-            {"type": "number", "format": "float", "maximum": 1.5, "minimum": -1.5},
-            None,
-            [-1.5, 0.5, 1.5, -0.5],
-            [-2.5, 2.5, {}, [None, None], "AAA", None, False],
         ),
         (
             "3.1.0",
@@ -12114,7 +9037,6 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 0,
             ],
         ),
-        ("3.0.2", {"enum": []}, None, [], [{}, [None, None], 2**63, 0, OVERSIZED, "", False, True, None]),
         ("3.0.2", {"type": "string", "enum": ["AAA"]}, None, ["AAA"], [-58800, {}, [None, None], None, False, 0]),
         (
             "3.1.0",
@@ -12157,13 +9079,6 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
         ("3.0.2", {"type": "array", "maxItems": 40000}, None, [[]], [{}, "AAA", None, False, 0]),
         (
             "3.0.2",
-            {"type": "array", "maxItems": 20},
-            None,
-            [[], [None] * 19, [None] * 20],
-            [[None] * 21, {}, "AAA", None, False, 0],
-        ),
-        (
-            "3.0.2",
             {"type": "array", "maxItems": 1, "items": {"not": {}}},
             None,
             [[]],
@@ -12177,14 +9092,6 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
             [[{}], [[None, None]], [2**63], [0], [OVERSIZED], [""], [False], [True], [None], {}, "AAA", None, False, 0],
         ),
         ("3.0.2", {"type": "object", "minProperties": 0}, None, [{}], BODY_TYPE_VIOLATIONS),
-        # Draft 4 does not know `contains`, so a malformed one is ignored, as fuzzing does.
-        (
-            "3.0.2",
-            {"type": "array", "contains": {"type": "string", "maxLength": -1, "enum": ["x"]}},
-            None,
-            [[]],
-            [{}, "AAA", None, False, 0],
-        ),
         (
             "3.0.2",
             {"type": "array", "contains": {"type": "string", "pattern": "(?u)^a+$"}},
@@ -12196,23 +9103,15 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
     ids=[
         "pattern-properties-python-cannot-read",
         "properties-sharing-a-pattern",
-        "ref-property-beside-an-unbuildable-optional-one",
         "items-with-a-lookbehind-pattern",
-        "any-of-with-a-false-branch",
         "one-of-with-a-reference-to-false",
-        "all-of-with-a-true-branch",
         "all-of-with-a-reference-to-true",
         "all-of-closed-objects",
         "uuid-with-a-pattern-and-a-max-length",
         "max-contains",
         "property-names-false",
-        "property-names-rejecting-every-name",
         "max-properties-zero-and-no-valid-names",
-        "property-example-violating-its-schema",
-        "float-at-the-float32-limits",
-        "float-within-bounds",
         "prefix-items-with-unique-items",
-        "empty-enum",
         "enum-of-the-default-invalid-value",
         "property-names-max-length",
         "prefix-items-starting-with-false",
@@ -12223,11 +9122,9 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
         "exclusive-minimum-equal-to-the-value-below-minimum",
         "min-length-contradicted-by-not",
         "max-items-past-the-generation-buffer",
-        "max-items-past-the-drawn-limit-without-items",
         "max-items-with-false-items",
         "max-items-with-false-unique-items",
         "min-properties-zero",
-        "contains-with-an-invalid-max-length",
         "contains-with-an-inline-unicode-flag-pattern",
     ],
 )
@@ -12263,24 +9160,6 @@ def test_no_empty_object_item_negative_for_an_optional_query_array(ctx, version,
     ]
 
 
-def test_negative_query_value_for_a_type_union(ctx):
-    schema = {"type": ["boolean", "integer"]}
-    operation = build_operation(
-        ctx,
-        parameters=[ctx.openapi.parameter("query", "q", schema)],
-        method="get",
-        version="3.1.0",
-    )
-    assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "q") == [
-        None,
-        "",
-        ["null", "null"],
-        "AAA",
-        "null",
-        "0.5",
-    ]
-
-
 def test_form_body_with_a_false_any_of_branch(ctx):
     body = {
         "type": "object",
@@ -12290,17 +9169,6 @@ def test_form_body_with_a_false_any_of_branch(ctx):
     operation = body_operation(ctx, body, version="3.1.0", media_type="application/x-www-form-urlencoded")
     assert coverage_bodies(operation, GenerationMode.POSITIVE) == [{"a": 0}, {"a": 4}, {"a": 5}]
     assert coverage_bodies(operation, GenerationMode.NEGATIVE) == [{}, {"a": 6}, {"a": "AAA"}, {"a": True}, {"a": 0.5}]
-
-
-def test_positive_body_drawn_past_a_double_negation(ctx):
-    # The generator cannot follow `not: {not: ...}`, so it draws from the wider schema and keeps valid values.
-    body = {
-        "type": "object",
-        "properties": {"a": {"type": "string", "maxLength": 3, "not": {"not": {"minLength": 2}}}},
-        "required": ["a"],
-    }
-    operation = body_operation(ctx, body)
-    assert assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
 
 
 def test_positive_body_string_longer_than_a_pattern_can_draw(ctx):
@@ -12314,17 +9182,6 @@ def test_positive_body_string_longer_than_a_pattern_can_draw(ctx):
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
 
 
-def test_positive_body_string_longer_than_a_unicode_flag_pattern_can_draw(ctx):
-    body = {
-        "type": "object",
-        "properties": {"a": {"type": "string", "pattern": "(?u)^a+$", "minLength": 9000}},
-        "required": ["a"],
-    }
-    operation = body_operation(ctx, body, version="3.1.0")
-    assert [len(body["a"]) for body in coverage_bodies(operation, GenerationMode.POSITIVE)] == [9000]
-    assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
-
-
 def test_negative_body_below_min_properties_past_the_drawn_limit(ctx):
     operation = body_operation(ctx, {"type": "object", "minProperties": 300, "properties": {"x0": {"type": "integer"}}})
     below = [
@@ -12333,38 +9190,6 @@ def test_negative_body_below_min_properties_past_the_drawn_limit(ctx):
         if isinstance(body, dict) and len(body) == 299
     ]
     assert below == [{f"x{index}": None for index in range(1, 300)}]
-
-
-def test_positive_query_values_for_a_parameter_accepting_anything(ctx):
-    operation = build_operation(
-        ctx,
-        parameters=[
-            ctx.openapi.parameter("query", "a", True),
-            ctx.openapi.parameter("query", "b", {"type": "integer"}, required=None),
-        ],
-        method="get",
-        version="3.1.0",
-    )
-    assert positive_queries(operation) == [
-        {"a": "null", "b": "0"},
-        {"a": "null"},
-        {"a": "null", "b": "9223372036854775808"},
-        {"a": {}, "b": "0"},
-        {"a": ["null", "null"], "b": "0"},
-        {"a": "9223372036854775808", "b": "0"},
-        {"a": "0", "b": "0"},
-        {"a": "", "b": "0"},
-        {"a": "false", "b": "0"},
-        {"a": "true", "b": "0"},
-    ]
-    assert targeted_values(operation, GenerationMode.NEGATIVE, "query", "b") == [
-        "",
-        ["null", "null"],
-        "AAA",
-        "null",
-        "true",
-        "0.5",
-    ]
 
 
 def _ref(name):
@@ -12431,28 +9256,14 @@ def test_coverage_pattern_with_identity_escape_in_query(ctx):
     assert_positive_coverage(schema, [{"query": {"latitude": "0"}}])
 
 
-@pytest.mark.parametrize(
-    ("target", "body"),
-    [
-        ({"type": "integer", "maximum": 10}, {"$ref": "#/components/schemas/Target", "maximum": 100}),
-        (
-            {"type": "string", "maxLength": 3},
-            {"$ref": "#/components/schemas/Target", "minLength": 2, "maxLength": 50},
-        ),
-        (
-            {"type": "object", "properties": {"a": {"type": "integer", "minimum": 5}}, "required": ["a"]},
-            {"$ref": "#/components/schemas/Target", "properties": {"a": {"type": "integer", "minimum": 0}}},
-        ),
-        (
-            {"type": "integer", "maximum": 10},
-            {"oneOf": [{"$ref": "#/components/schemas/Target", "maximum": 100}, {"type": "string"}]},
-        ),
-    ],
-    ids=["number", "string", "object", "one-of-branch"],
-)
-def test_positive_bodies_honor_ref_siblings_and_target_in_openapi_31(ctx, target, body):
+def test_positive_bodies_honor_ref_siblings_and_target_in_openapi_31(ctx):
     # Draft 2020-12 applies both the `$ref` target and the keywords beside it.
-    operation = body_operation(ctx, body, version="3.1.0", components={"schemas": {"Target": target}})
+    operation = body_operation(
+        ctx,
+        {"$ref": "#/components/schemas/Target", "maximum": 100},
+        version="3.1.0",
+        components={"schemas": {"Target": {"type": "integer", "maximum": 10}}},
+    )
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
 
 

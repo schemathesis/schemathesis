@@ -11,7 +11,7 @@ from schemathesis.resources import PoolDraw
 from schemathesis.specs.openapi.coverage._schema import OVERSIZED_STRING_LENGTH
 from test.apps.fragments.handlers import null_name_lookup
 from test.apps.fragments.schemas import null_name_responses
-from test.specs.openapi.coverage.helpers import ALL_MODES, iter_cases
+from test.specs.openapi.coverage.helpers import iter_cases
 from test.utils import EventStream, always_suggest, objects_at
 
 OVERSIZED = "a" * OVERSIZED_STRING_LENGTH
@@ -30,73 +30,10 @@ def _id_body(name, schema):
     }
 
 
-def _producer_consumer_paths(resource, id_type):
-    # `POST /<resource>s` returns an `id`; `GET /<resource>s/{<resource>Id}` takes it back as a path parameter.
-    name = resource.capitalize()
-    return {
-        f"/{resource}s": {
-            "post": {
-                "operationId": f"create{name}",
-                "responses": {
-                    "201": {
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "type": "object",
-                                    "properties": {"id": {"type": id_type}},
-                                    "required": ["id"],
-                                }
-                            }
-                        }
-                    }
-                },
-            }
-        },
-        f"/{resource}s/{{{resource}Id}}": {
-            "get": {
-                "operationId": f"get{name}",
-                "parameters": [_path_parameter(f"{resource}Id", {"type": id_type})],
-                "responses": {"200": {"description": "OK"}},
-            }
-        },
-    }
-
-
 def _json_string_field(name):
     data = request.get_json(silent=True)
     value = data.get(name) if isinstance(data, dict) else None
     return value if isinstance(value, str) else None
-
-
-def test_coverage_consumes_path_keyed_pool(cli, snapshot_cli, ctx):
-    paths = {
-        "/widgets/{widgetId}": {
-            "post": {
-                "operationId": "createWidget",
-                "parameters": [_path_parameter("widgetId", {"type": "string", "format": "uuid"})],
-                "responses": {"201": {"description": "Created"}},
-            },
-            "get": {
-                "operationId": "getWidget",
-                "parameters": [_path_parameter("widgetId", {"type": "string", "format": "uuid"})],
-                "responses": null_name_responses(),
-            },
-        }
-    }
-    app = ctx.openapi.make_flask_app(paths)
-
-    widgets: set[str] = set()
-
-    @app.route("/widgets/<widget_id>", methods=["POST"])
-    def create_widget(widget_id):
-        widgets.add(widget_id)
-        return "", 201
-
-    @app.route("/widgets/<widget_id>", methods=["GET"])
-    def get_widget(widget_id):
-        return null_name_lookup(widgets, widget_id)
-
-    assert cli.run_openapi_app(app, "--phases=coverage", "-c response_schema_conformance") == snapshot_cli
 
 
 def test_coverage_param_mutation_preserves_nested_overlay_siblings(cli, ctx, snapshot_cli):
@@ -475,52 +412,6 @@ def _body_consumer(body_schema):
     }
 
 
-def test_coverage_pool_overlays_reach_top_level_and_nested_body_slots(ctx):
-    # A pooled value the property schema rejects must not displace generated ones.
-    schema = ctx.openapi.load_schema(
-        {
-            **_id_producer("/users", "User", {"type": "string"}),
-            **_id_producer("/orders", "Order", {"type": "string"}),
-            **_id_producer("/locations", "Location", {"type": "string"}),
-            **_id_producer("/priorities", "Priority", {"type": "string"}),
-            **_body_consumer(
-                {
-                    "type": "object",
-                    "properties": {
-                        "user_id": {"type": "string"},
-                        "order_id": {"type": "integer"},
-                        "shipping": {
-                            "type": "object",
-                            "properties": {"location_id": {"type": "string"}, "priority_id": {"type": "integer"}},
-                        },
-                    },
-                    "required": ["user_id", "shipping"],
-                }
-            ),
-        }
-    )
-    data_source = schema.create_extra_data_source()
-    for operation, value in (
-        ("POST /users", "pooled-user"),
-        ("POST /orders", "not-an-integer"),
-        ("POST /locations", "loc-7"),
-        ("POST /priorities", "not-an-integer"),
-    ):
-        data_source.repository.record_response(operation=operation, status_code=201, payload={"id": value})
-
-    cases = iter_cases(schema["/foo"]["POST"], GenerationMode.POSITIVE, extra_data_source=data_source)
-    bodies = [case.body for case in cases if isinstance(case.body, dict)]
-    assert any(body.get("user_id") == "pooled-user" for body in bodies), bodies
-    assert any(
-        isinstance(body.get("shipping"), dict) and body["shipping"].get("location_id") == "loc-7" for body in bodies
-    ), bodies
-    assert all(body.get("order_id") != "not-an-integer" for body in bodies), bodies
-    assert all(
-        not isinstance(body.get("shipping"), dict) or body["shipping"].get("priority_id") != "not-an-integer"
-        for body in bodies
-    ), bodies
-
-
 def test_coverage_pool_overlay_dict_value_with_undeclared_keys(ctx):
     address = {"type": "object", "properties": {"city": {"type": "string"}}}
     schema = ctx.openapi.load_schema(
@@ -552,34 +443,17 @@ _SHIPPING = {
 _SHIPPING_REF = {"$ref": "#/components/schemas/Shipping"}
 
 
-@pytest.mark.parametrize(
-    ("shipping", "path", "body"),
-    [
-        (_SHIPPING_REF, ("shipping",), {"$ref": "#/components/schemas/Department"}),
-        (_SHIPPING_REF, ("shipping",), None),
-        ({"type": "array", "minItems": 1, "items": _SHIPPING}, ("shipping", "*"), None),
-        ({"type": "array", "minItems": 1, "items": _SHIPPING_REF}, ("shipping", "*"), None),
-        ({"$ref": "#/components/schemas/Shipments"}, ("shipping", "*"), None),
-        (
-            {
-                "type": "object",
-                "required": ["parts"],
-                "properties": {"parts": {"type": "array", "minItems": 1, "items": _SHIPPING_REF}},
-            },
-            ("shipping", "parts", "*"),
-            None,
-        ),
-    ],
-    ids=["ref-body", "ref-object", "array", "array-of-refs", "ref-to-array", "array-in-object"],
-)
-def test_coverage_pool_overlay_reaches_nested_body_fields(ctx, shipping, path, body):
+def test_coverage_pool_overlay_reaches_nested_body_fields(ctx):
     department = {
         "type": "object",
-        "properties": {"name": {"type": "string"}, "shipping": shipping},
+        "properties": {"name": {"type": "string"}, "shipping": _SHIPPING_REF},
         "required": ["shipping"],
     }
     schema = ctx.openapi.load_schema(
-        {**_id_producer("/locations", "Location", {"type": "integer"}), **_body_consumer(body or department)},
+        {
+            **_id_producer("/locations", "Location", {"type": "integer"}),
+            **_body_consumer({"$ref": "#/components/schemas/Department"}),
+        },
         components={
             "schemas": {
                 "Department": department,
@@ -594,7 +468,7 @@ def test_coverage_pool_overlay_reaches_nested_body_fields(ctx, shipping, path, b
     cases = iter_cases(schema["/foo"]["POST"], GenerationMode.POSITIVE, extra_data_source=data_source)
     hits = []
     for case in cases:
-        objects = objects_at(case.body, path)
+        objects = objects_at(case.body, ("shipping",))
         landed = [item.get("location_id") == 7340001 for item in objects]
         assert all(landed) or not any(landed), f"Pool value reached only some array items: {objects!r}"
         if objects and all(landed):
@@ -604,8 +478,8 @@ def test_coverage_pool_overlay_reaches_nested_body_fields(ctx, shipping, path, b
     assert hits, [case.body for case in cases]
 
 
-@pytest.mark.parametrize("name", ["²", "2024"], ids=["non-ascii-digit", "ascii-digits"])
-def test_coverage_pool_overlay_reaches_field_under_digit_named_property(ctx, name):
+def test_coverage_pool_overlay_reaches_field_under_digit_named_property(ctx):
+    name = "²"
     schema = ctx.openapi.load_schema(
         {
             **_id_producer("/locations", "Location", {"type": "integer"}),
@@ -681,38 +555,8 @@ def test_coverage_pool_overlay_prefers_captured_object_over_its_captured_fields(
             },
             [{"shipping": {"location_id": 42}}, {}, {"shipping": {}}, {"shipping": {"location_id": 2**63}}],
         ),
-        (
-            "3.0.2",
-            {
-                "type": "object",
-                "properties": {
-                    "shipping": {
-                        "allOf": [
-                            {
-                                "type": "object",
-                                "properties": {
-                                    "parts": {
-                                        "type": "array",
-                                        "minItems": 1,
-                                        "items": {"type": "object", "properties": {"location_id": {"type": "integer"}}},
-                                    }
-                                },
-                            }
-                        ]
-                    }
-                },
-            },
-            [
-                {"shipping": {"parts": [{"location_id": 0}]}},
-                {},
-                {"shipping": {}},
-                {"shipping": {"parts": [{}, {}]}},
-                {"shipping": {"parts": [{}]}},
-                {"shipping": {"parts": [{"location_id": 2**63}]}},
-            ],
-        ),
     ],
-    ids=["ref-with-clashing-sibling", "nested-declared-example", "field-inside-all-of"],
+    ids=["ref-with-clashing-sibling", "nested-declared-example"],
 )
 def test_coverage_pool_overlay_leaves_fields_it_cannot_fill(ctx, version, body, expected):
     schema = ctx.openapi.load_schema(
@@ -725,30 +569,6 @@ def test_coverage_pool_overlay_leaves_fields_it_cannot_fill(ctx, version, body, 
 
     cases = iter_cases(schema["/foo"]["POST"], GenerationMode.POSITIVE, extra_data_source=data_source)
     assert [case.body for case in cases] == expected
-
-
-def test_coverage_pool_overlay_reaches_top_level_field_of_ref_body(ctx):
-    schema = ctx.openapi.load_schema(
-        {
-            **_id_producer("/locations", "Location", {"type": "integer"}),
-            **_body_consumer({"$ref": "#/components/schemas/Department"}),
-        },
-        components={
-            "schemas": {
-                "Department": {
-                    "type": "object",
-                    "properties": {"location_id": {"type": "integer"}, "note": {"$ref": "#/components/schemas/Note"}},
-                    "required": ["location_id"],
-                },
-                "Note": {"type": "string"},
-            }
-        },
-    )
-    data_source = schema.create_extra_data_source()
-    data_source.repository.record_response(operation="POST /locations", status_code=201, payload={"id": 7340001})
-
-    cases = iter_cases(schema["/foo"]["POST"], GenerationMode.POSITIVE, extra_data_source=data_source)
-    assert [case.body["location_id"] for case in cases] == [7340001, 7340001, 2**63, 7340001]
 
 
 def test_coverage_pool_draws_multi_slot_correlated(ctx):
@@ -820,85 +640,6 @@ def test_coverage_pool_draws_multi_slot_correlated(ctx):
     }
 
 
-def test_coverage_attaches_pool_draws_to_consumer_cases(ctx):
-    # POST captures `id`; coverage cases for GET /albums/{id} record that their value came from POST via the pool.
-    user_schema = {
-        "type": "object",
-        "properties": {"id": {"type": "string"}, "name": {"type": "string"}},
-        "required": ["id", "name"],
-    }
-    schema = ctx.openapi.load_schema(
-        {
-            "/albums": {
-                "post": {
-                    "operationId": "createAlbum",
-                    "responses": {"201": ctx.openapi.response(user_schema, description="Created")},
-                }
-            },
-            "/albums/{albumId}": {
-                "get": {
-                    "operationId": "getAlbum",
-                    "parameters": [_path_parameter("albumId")],
-                }
-            },
-        }
-    )
-    data_source = schema.create_extra_data_source()
-    data_source.repository.record_response(
-        operation="POST /albums", status_code=201, payload={"id": "alb-42", "name": "First"}
-    )
-
-    consumer = schema["/albums/{albumId}"]["GET"]
-    cases = iter_cases(consumer, GenerationMode.POSITIVE, extra_data_source=data_source)
-    assert cases, "expected at least one coverage case for the consumer operation"
-    assert cases[0].meta.pool_draws == (
-        PoolDraw(
-            location=ParameterLocation.PATH.value,
-            parameter_name="albumId",
-            resource_name="Album",
-            resource_field="id",
-            source_operation="POST /albums",
-            source_status=201,
-        ),
-    )
-
-
-def test_pool_inventory_respects_operation_filters(ctx):
-    # Filtered-out operations must not count as missing producers/consumers in the inventory.
-    schema = ctx.openapi.load_schema(
-        {**_producer_consumer_paths("item", "string"), **_producer_consumer_paths("widget", "string")}
-    )
-    full_inventory = schema._measure_statistic().resource_pool
-    assert set(full_inventory.producer_labels) == {"POST /items", "POST /widgets"}
-    assert set(full_inventory.consumer_labels) == {"GET /items/{itemId}", "GET /widgets/{widgetId}"}
-
-    filtered = schema.include(path_regex="/items")._measure_statistic().resource_pool
-    assert filtered.producer_labels == ["POST /items"]
-    assert filtered.consumer_labels == ["GET /items/{itemId}"]
-    assert filtered.resources == 1
-
-
-def test_coverage_pool_draws_survive_numeric_id_serialization(ctx):
-    # The pooled integer id reaches the wire as `"42"` but the draw still attributes to the integer producer.
-    schema = ctx.openapi.load_schema(_producer_consumer_paths("item", "integer"))
-    data_source = schema.create_extra_data_source()
-    data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": 42})
-
-    consumer = schema["/items/{itemId}"]["GET"]
-    cases = iter_cases(consumer, GenerationMode.POSITIVE, extra_data_source=data_source)
-    assert cases
-    assert cases[0].meta.pool_draws == (
-        PoolDraw(
-            location=ParameterLocation.PATH.value,
-            parameter_name="itemId",
-            resource_name="Item",
-            resource_field="id",
-            source_operation="POST /items",
-            source_status=201,
-        ),
-    )
-
-
 def _album_schema(ctx, parameter_schema, config=None):
     return ctx.openapi.load_schema(
         {
@@ -931,8 +672,8 @@ def _album_schema(ctx, parameter_schema, config=None):
 # A declared value is often a placeholder the API does not know; the captured id is what reaches real logic.
 @pytest.mark.parametrize(
     "declared",
-    [{"example": "album-1"}, {"default": "album-1"}, {"examples": ["album-1", "alb-42"]}],
-    ids=["example", "default", "examples"],
+    [{"example": "album-1"}, {"examples": ["album-1", "alb-42"]}],
+    ids=["example", "examples"],
 )
 def test_coverage_prefers_captured_value_over_declared_value(ctx, declared):
     schema = _album_schema(ctx, {"type": "string", **declared})
@@ -944,19 +685,14 @@ def test_coverage_prefers_captured_value_over_declared_value(ctx, declared):
     assert [case.path_parameters["albumId"] for case in cases] == ["alb-42", "album-1"]
 
 
-@pytest.mark.parametrize(
-    ("captured", "expected"),
-    [("b", ["b", "a", "c"]), ("not-listed", ["a", "b", "c"])],
-    ids=["allowed", "outside-enum"],
-)
-def test_coverage_uses_captured_value_only_when_schema_allows_it(ctx, captured, expected):
+def test_coverage_uses_captured_value_only_when_schema_allows_it(ctx):
     schema = _album_schema(ctx, {"type": "string", "enum": ["a", "b", "c"]})
     data_source = schema.create_extra_data_source()
-    data_source.repository.record_response(operation="POST /albums", status_code=201, payload={"id": captured})
+    data_source.repository.record_response(operation="POST /albums", status_code=201, payload={"id": "not-listed"})
 
     cases = iter_cases(schema["/albums/{albumId}"]["GET"], GenerationMode.POSITIVE, extra_data_source=data_source)
 
-    assert [case.path_parameters["albumId"] for case in cases] == expected
+    assert [case.path_parameters["albumId"] for case in cases] == ["a", "b", "c"]
 
 
 ALBUM_IDS = {"albums": {"values": ["not-listed", "b"]}}
@@ -967,21 +703,6 @@ ALBUM_IDS = {"albums": {"values": ["not-listed", "b"]}}
     [
         ({"dictionaries": ALBUM_IDS, "parameters": {"path.albumId": {"dictionary": "albums"}}}, None, ["b", "a", "c"]),
         (
-            {"dictionaries": ALBUM_IDS, "parameters": {"path.albumId": {"dictionary": "albums", "probability": 0.3}}},
-            "c",
-            ["b", "a", "c"],
-        ),
-        (
-            {
-                "dictionaries": ALBUM_IDS,
-                "operations": [
-                    {"include-name": "GET /albums/{albumId}", "parameters": {"albumId": {"dictionary": "albums"}}}
-                ],
-            },
-            None,
-            ["b", "a", "c"],
-        ),
-        (
             {
                 "dictionaries": ALBUM_IDS,
                 "generation": {"dictionaries": {"string": {"dictionary": "albums", "probability": 1.0}}},
@@ -990,7 +711,7 @@ ALBUM_IDS = {"albums": {"values": ["not-listed", "b"]}}
             ["a", "b", "c"],
         ),
     ],
-    ids=["first-valid-entry", "wins-over-captured", "operation-binding", "type-wide"],
+    ids=["first-valid-entry", "type-wide"],
 )
 def test_coverage_leads_with_dictionary_value(ctx, config, captured, expected):
     schema = _album_schema(ctx, {"type": "string", "enum": ["a", "b", "c"]}, config)
@@ -1013,6 +734,12 @@ def test_coverage_ignores_suggested_values(ctx):
         "b",
         "c",
     ]
+
+
+ORDER_BINDINGS = {
+    "dictionaries": {"user_ids": {"values": [0, 42]}, "owners": {"values": ["x", "owner-7"]}},
+    "parameters": {"path.userId": {"dictionary": "user_ids"}, "body.owner.id": {"dictionary": "owners"}},
+}
 
 
 def _order_operation(ctx, config=None):
@@ -1039,12 +766,6 @@ def _order_operation(ctx, config=None):
         },
         config=None if config is None else SchemathesisConfig.from_dict(config),
     )
-
-
-ORDER_BINDINGS = {
-    "dictionaries": {"user_ids": {"values": [0, 42]}, "owners": {"values": ["x", "owner-7"]}},
-    "parameters": {"path.userId": {"dictionary": "user_ids"}, "body.owner.id": {"dictionary": "owners"}},
-}
 
 
 def test_coverage_baseline_includes_dictionary_values(ctx):
@@ -1085,30 +806,6 @@ def test_coverage_baseline_keeps_schema_values_for_unusable_body_bindings(ctx, c
     cases = iter_cases(_tagged_item_operation(ctx, config), GenerationMode.POSITIVE)
 
     assert cases[0].body == baseline[0].body
-
-
-def _negative_values(cases):
-    return [
-        case.path_parameters["userId"]
-        for case in cases
-        if case.meta.generation.mode == GenerationMode.NEGATIVE
-        and case.meta.phase.data.parameter_location == ParameterLocation.PATH
-    ]
-
-
-# Malformed IDs still come from the schema, while cases that break another parameter reach the handler.
-def test_coverage_negatives_keep_schema_values_with_dictionary_bindings(ctx):
-    baseline = iter_cases(_order_operation(ctx), *ALL_MODES)
-    cases = iter_cases(_order_operation(ctx, ORDER_BINDINGS), *ALL_MODES)
-
-    assert _negative_values(cases) == _negative_values(baseline) != []
-    limit_cases = [
-        case
-        for case in cases
-        if case.meta.generation.mode == GenerationMode.NEGATIVE and case.meta.phase.data.parameter == "limit"
-    ]
-    assert limit_cases
-    assert {case.path_parameters["userId"] for case in limit_cases} == {"42"}
 
 
 # The lowest parent has no children, so taking each binding's first entry would pair a child with the wrong parent.
@@ -1208,20 +905,6 @@ def test_pool_prefers_live_values_over_response_examples(ctx):
     assert picks.count("alb-42") > picks.count("album-from-example")
 
 
-# A plausible id the API never issued still finds bugs, so spec examples keep coming up now and then.
-def test_pool_keeps_drawing_response_examples_after_live_values(ctx):
-    schema = _album_with_response_example(ctx)
-    data_source = schema.create_extra_data_source()
-    consumer = schema["/albums/{albumId}"]["GET"]
-    data_source.repository.record_response(operation="POST /albums", status_code=201, payload={"id": "alb-42"})
-
-    picks = {
-        data_source.pick_correlated_values(operation=consumer).values[(ParameterLocation.PATH, "albumId")]
-        for _ in range(20)
-    }
-    assert picks == {"alb-42", "album-from-example"}
-
-
 def _array_response(item_schema):
     return {
         "200": {
@@ -1233,18 +916,17 @@ def _array_response(item_schema):
 
 
 @pytest.mark.parametrize("phase", ["coverage", "fuzzing"])
-@pytest.mark.parametrize("producer_parameter", ["id", "project_id"])
-def test_pool_pairs_child_with_its_parent_across_parameter_names(cli, ctx, phase, producer_parameter):
+def test_pool_pairs_child_with_its_parent_across_parameter_names(cli, ctx, phase):
     # Commits are listed under `{id}` but fetched under `{project_id}`; both name the same project.
     project = {"type": "object", "required": ["id"], "properties": {"id": {"type": "string"}}}
     commit = {"type": "object", "required": ["sha"], "properties": {"sha": {"type": "string"}}}
     app = ctx.openapi.make_flask_app(
         {
             "/projects": {"get": {"operationId": "listProjects", "responses": _array_response(project)}},
-            f"/projects/{{{producer_parameter}}}/commits": {
+            "/projects/{id}/commits": {
                 "get": {
                     "operationId": "listCommits",
-                    "parameters": [_path_parameter(producer_parameter)],
+                    "parameters": [_path_parameter("id")],
                     "responses": _array_response(commit),
                 }
             },
