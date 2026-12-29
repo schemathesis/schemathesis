@@ -243,6 +243,8 @@ class CaseMetadata:
     raw_containers: dict[ParameterLocation, Any] = field(default_factory=dict)
     # Locations that break the schema only through values a stateful link provided.
     link_violations: frozenset[ParameterLocation] = frozenset()
+    # Name of the form the text of an XML body is written in, if not the usual one.
+    text_form: str | None = None
 
     # Dirty tracking for revalidation
     _dirty: set[ParameterLocation] = field(default_factory=set, init=False)
@@ -346,6 +348,7 @@ class CaseMetadata:
                 for draw in self.constants_draws
             ],
             "raw_containers": {location.name: value for location, value in self.raw_containers.items()},
+            "text_form": self.text_form,
         }
 
     @classmethod
@@ -419,6 +422,7 @@ class CaseMetadata:
             dictionary_draws=dictionary_draws,
             constants_draws=constants_draws,
             raw_containers=raw_containers,
+            text_form=data.get("text_form"),
         )
 
 

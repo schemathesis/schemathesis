@@ -13,12 +13,12 @@ import jsonschema_rs
 
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
-from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 from schemathesis.specs.openapi.negative import negative_strategy
 from schemathesis.specs.openapi.negative.mutations import compute_shortest_mutation_targets
 from schemathesis.specs.soap.content import merge_groups
+from schemathesis.specs.soap.rare_values import RarelyFrom
 
 if TYPE_CHECKING:
     from collections.abc import Container
@@ -33,8 +33,6 @@ PREFIX = "xsd-"
 TOKEN = f"{PREFIX}token"
 # Floating-point values that JSON has no numbers for.
 NOT_FINITE = f"{PREFIX}not-finite"
-# Share of messages with such forms. A service that refuses them still accepts the rest.
-_RARE_FORMS_SHARE = 0.1
 _NAME_START = "A-Za-z_"
 _NAME_REST = r"A-Za-z0-9._\-"
 # What values of the types are, for schemas that restrict them further.
@@ -68,7 +66,7 @@ def message_values(schema: JsonSchema, characters: Alphabet) -> SearchStrategy[J
     if usual is EMPTY_STRATEGY or not _has_format(schema, rare_forms):
         return usual
     rare = _values(schema, characters, _generators_with_rare_forms(characters.codec))
-    return uniform_randoms().flatmap(lambda random: rare if random.random() < _RARE_FORMS_SHARE else usual)
+    return RarelyFrom(rare, usual)
 
 
 def _values(

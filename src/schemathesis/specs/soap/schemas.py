@@ -64,6 +64,7 @@ from schemathesis.specs.soap.stateful import (
     value_in_request,
     with_values,
 )
+from schemathesis.specs.soap.text_forms import text_forms
 from schemathesis.specs.soap.validation import describe_violations, has_declared_detail, validate_message
 from schemathesis.specs.soap.wsdl import (
     Definitions,
@@ -401,7 +402,13 @@ class SoapSchema(BaseSchema):
         is_strict = case._meta is None or not case._meta.phase.data.mutations
         self._supported_schema(label)
         try:
-            return write_envelope(self.operations[label], case.body, login, is_strict=is_strict)
+            return write_envelope(
+                self.operations[label],
+                case.body,
+                login,
+                is_strict=is_strict,
+                text_form=case._meta.text_form if case._meta is not None else None,
+            )
         except InvalidValue as exc:
             raise SerializationError(f"Cannot write the request body of `{label}`: {exc}") from None
 
@@ -512,7 +519,7 @@ class SoapSchema(BaseSchema):
                 bodies = bodies.map(partial(with_values, values=body.values))
         else:
             bodies = st.just(body)
-        return body_cases(
+        cases = body_cases(
             operation=operation,
             bodies=bodies,
             parameters=parameters,
@@ -521,6 +528,7 @@ class SoapSchema(BaseSchema):
             phase=phase,
             skip=False,
         )
+        return st.builds(_with_text_form, cases, text_forms())
 
     def _generated_headers(self, operation: APIOperation, schema: RequestSchema) -> JsonSchemaObject | None:
         """Schema of the SOAP headers that get generated values."""
@@ -860,6 +868,12 @@ def _enumerated(node: object) -> Iterator[str]:
 
 def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchStrategy[JsonValue]:
     return message_values(schema, _alphabet(generation))
+
+
+def _with_text_form(case: Case, form: str | None) -> Case:
+    if case._meta is not None:
+        case._meta.text_form = form
+    return case
 
 
 def _alphabet(generation: GenerationConfig) -> Alphabet:

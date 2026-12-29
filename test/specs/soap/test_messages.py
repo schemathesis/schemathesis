@@ -2,6 +2,7 @@ import itertools
 import json
 import re
 import socket
+from collections import Counter
 from decimal import Decimal
 from xml.etree import ElementTree
 
@@ -227,6 +228,51 @@ def test_rare_forms_of_values_are_sent_in_few_messages(content, pattern, expecte
     found = [set(re.findall(pattern, message, re.MULTILINE)) for message in messages]
     assert set().union(*found) == expected
     assert sum(map(bool, found)) < 90
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (
+            restriction("xs:string", ("enumeration", "a ]]&gt; &amp;lt; &lt;b&gt; &quot;")),
+            {
+                "a ]]&gt; &amp;lt; &lt;b&gt; &quot;",
+                '<![CDATA[a ]]]]><![CDATA[> &lt; <b> "]]>',
+                'a ]]&gt; &amp;l<![CDATA[t; <b> "]]>',
+                "a ]]&gt; &amp;l<!-- -->t; &lt;b&gt; &quot;",
+                "".join(f"&#{ord(character)};" for character in 'a ]]> &lt; <b> "'),
+            },
+        ),
+        (
+            restriction("xs:string", ("enumeration", "a&#13;b")),
+            {"a&#13;b", "a<!-- -->&#13;b", "&#97;&#13;&#98;"},
+        ),
+        (restriction("xs:int", ("enumeration", "7")), {"7", "<![CDATA[7]]>", "<!-- -->7", "&#55;"}),
+        (restriction("xs:string", ("enumeration", "")), {""}),
+    ],
+    ids=["markup", "carriage-return", "number", "empty"],
+)
+def test_same_message_is_written_in_another_form_in_few_cases(content, expected):
+    operation = load_operation(request_with(sequence(VALUE.format(content))))
+    # Rare forms need many messages to show up.
+    cases = generate_many(operation.as_strategy(), 300)
+    forms = Counter()
+    for case in cases:
+        (value,) = sent_payload(case)
+        assert value.text == (str(case.body["value"]) or None)
+        forms[re.search(r"<value>(.*)</value>", case.as_transport_kwargs()["data"].decode(), re.DOTALL)[1]] += 1
+    assert forms.keys() == expected
+    assert len(cases) - forms.most_common(1)[0][1] < 90
+
+
+def test_rare_forms_do_not_empty_other_messages():
+    names = ("a", "b", "c")
+    operation = load_operation(
+        request_with(sequence(*[f'<xs:element name="{n}" type="xs:date" minOccurs="0"/>' for n in names]))
+    )
+    # The share of empty messages varies between short runs.
+    cases = generate_many(operation.as_strategy(), 300)
+    assert sum(not case.body for case in cases) < 60
 
 
 def complex_type(name, *elements):
@@ -1804,7 +1850,7 @@ def test_generated_headers_are_valid_for_the_schema(version):
     operation = load_with_headers(types, 'element="tns:Session"', 'element="tns:Limit"', version=version)
     elements = operation.definition.raw.input.parts[0].element.maps.elements
     seen = set()
-    for case in generate_many(operation.as_strategy(), 30):
+    for case in generate_many(operation.as_strategy(), 50):
         headers = sent_headers(case, version)
         assert [error for header in headers for error in elements[header.tag].iter_errors(header)] == []
         assert {f"{{urn:probe}}{name}" for name in case.body.get("$header", {})} == {header.tag for header in headers}
