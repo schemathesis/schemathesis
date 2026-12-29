@@ -26,7 +26,7 @@ from schemathesis.engine._check_context import CheckContextCache
 from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked, validate_case
 from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import is_inconsistent_replay, replayable_case_id
-from schemathesis.engine.outage import ServerStatus, build_crash_sample
+from schemathesis.engine.outage import build_crash_sample
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName, drain_events, running_workers
 from schemathesis.generation import derive_worker_seed, overrides
@@ -416,19 +416,14 @@ def _send_step(
     """Send the step's request, waiting out rate limits; `None` when a transport error skips the step."""
     transport_kwargs = ctx.get_transport_kwargs(operation=operation)
     try:
-        return send_tracked(ctx, case, transport_kwargs=transport_kwargs, emit=event_queue.put)
+        return send_tracked(ctx, case, recorder=recorder, transport_kwargs=transport_kwargs, emit=event_queue.put)
     except BudgetExpired:
-        # Cut off by the time limit, the request says nothing about the operation.
-        recorder.forget_case(case_id=case.id)
         return None
     except TRANSPORT_ERRORS as exc:
-        status = ctx.check_server_status(exc)
-        if status is ServerStatus.DOWN and ctx.server.is_after_outage(exc):
+        if case.id not in recorder.cases:
             # The outage stops the run, but the steps the server responded to before it went away still get checked.
-            recorder.forget_case(case_id=case.id)
             return None
         suspect = ctx.server.find_suspect(exc)
-        recorder.record_network_error(case_id=case.id, error=exc, suspect=suspect)
         _report_once(
             exc,
             label=operation.label,

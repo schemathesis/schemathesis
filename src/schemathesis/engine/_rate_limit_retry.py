@@ -96,6 +96,7 @@ def send_tracked(
     ctx: EngineContext,
     case: Case,
     *,
+    recorder: ScenarioRecorder,
     transport_kwargs: TransportKwargs,
     emit: Callable[[events.EngineEvent], None],
     send: Callable[[TransportKwargs], Response] | None = None,
@@ -105,6 +106,7 @@ def send_tracked(
 
     Expired auth is replayed; `after_response` sees every attempt that got a response, each retried 429 included.
     A request still waiting when the time budget runs out raises `BudgetExpired`.
+    A request without a response stays in the recorder only if that says something about its operation.
     """
     call = send or (lambda kwargs: case.call(**kwargs))
 
@@ -134,13 +136,6 @@ def send_tracked(
 
     auto_mode = ctx.config.rate_limit_for(operation=case.operation) == "auto"
     classify_status = case.operation.schema.classify_status
-    rate_limited, response = _call_with_retry(
-        call_fn=call_fn,
-        control=ctx.control,
-        auto_mode=auto_mode,
-        on_delay=on_delay,
-        classify_status=classify_status,
-    )
 
     def replay() -> Response:
         retried, replayed = _call_with_retry(
@@ -153,8 +148,33 @@ def send_tracked(
         rate_limited.extend(retried)
         return replayed
 
-    # Replay before validation so checks see the recovered response, not the stale-token one.
-    return rate_limited, reauth_and_replay(case, response, ctx.reauth, replay)
+    try:
+        rate_limited, response = _call_with_retry(
+            call_fn=call_fn,
+            control=ctx.control,
+            auto_mode=auto_mode,
+            on_delay=on_delay,
+            classify_status=classify_status,
+        )
+        # Replay before validation so checks see the recovered response, not the stale-token one.
+        return rate_limited, reauth_and_replay(case, response, ctx.reauth, replay)
+    except BudgetExpired:
+        # Cut off by the time limit, the request says nothing about the operation.
+        recorder.forget_case(case_id=case.id)
+        raise
+    except TRANSPORT_ERRORS as exc:
+        _record_failed_request(ctx, case, exc, recorder=recorder)
+        raise
+
+
+def _record_failed_request(
+    ctx: EngineContext, case: Case, error: TransportError, *, recorder: ScenarioRecorder
+) -> None:
+    if ctx.check_server_status(error) is ServerStatus.RESPONDING or not ctx.server.is_after_outage(error):
+        recorder.record_network_error(case_id=case.id, error=error, suspect=ctx.server.find_suspect(error))
+    # Another request took the server down. An earlier attempt may have got a response, such as a 429.
+    elif recorder.find_response(case_id=case.id) is None:
+        recorder.forget_case(case_id=case.id)
 
 
 def validate_with_rate_limited(
