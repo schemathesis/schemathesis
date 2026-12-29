@@ -247,6 +247,7 @@ DOCUMENTED_RESPONSES = {
     "404": {"description": "Not found"},
 }
 VALID_RESPONSE = ('{"id": 1}', 200, {"Content-Type": "application/json", "X-Id": "1"})
+INVALID_RESPONSE = ("{}", 200, {"Content-Type": "application/json", "X-Id": "1"})
 
 
 def _write_conformance_crashes(app_runner, ctx, crash_factory, crash_dir, checks, responses) -> list[Path]:
@@ -300,8 +301,17 @@ def test_replay_response_conformance_fixed(cli, app_runner, ctx, crash_factory, 
     assert not crash_file.exists()
 
 
+@pytest.mark.parametrize(
+    "responses",
+    [
+        [("{}", 404), VALID_RESPONSE],
+        [INVALID_RESPONSE, ("{}", 404)],
+        [INVALID_RESPONSE, ("{}", 404), VALID_RESPONSE],
+    ],
+    ids=["before-pass", "after-failure", "between-failure-and-pass"],
+)
 def test_replay_attempt_with_nothing_to_compare_does_not_count_as_a_pass(
-    cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli
+    cli, app_runner, ctx, crash_factory, tmp_path, snapshot_cli, responses
 ):
     crash_dir = crash_cache_dir(tmp_path)
     server_error, conformance = _write_conformance_crashes(
@@ -310,7 +320,7 @@ def test_replay_attempt_with_nothing_to_compare_does_not_count_as_a_pass(
         crash_factory,
         crash_dir,
         ["not_a_server_error", "response_schema_conformance"],
-        [("{}", 404), VALID_RESPONSE],
+        responses,
     )
 
     assert cli.main("replay") == snapshot_cli

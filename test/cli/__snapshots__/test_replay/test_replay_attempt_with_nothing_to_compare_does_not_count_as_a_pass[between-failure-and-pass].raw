@@ -1,0 +1,47 @@
+Exit code: 1
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes
+
+  ? FLAKY  GET /data
+
+    + not_a_server_error
+    ? response_schema_conformance  passed 1 of 2 replays
+
+=================================== FAILURES ===================================
+__________________________________ GET /data ___________________________________
+1. Test Case ID: <PLACEHOLDER>
+
+- ST108 Response violates schema
+
+    "id" is a required property
+
+    Validated against the response schema for status code 200.
+
+    Schema:
+
+        {
+            "required": [
+                "id"
+            ],
+            "type": "object"
+        }
+
+    Value:
+
+        {}
+
+[200] OK:
+
+    `{}`
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+Removed 1 crash file (pass --keep to retain).
+
+========================== 1 fixed, 1 flaky in 1.00s ===========================

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from enum import Enum
 from itertools import chain
@@ -147,7 +147,7 @@ def _replay_with_retries(
     """Replay until every check has failed at least once, or the attempt budget runs out."""
     failure_counts: Counter[str] = Counter()
     # Checks some attempt could not verify, which leaves too few clean replays to call them fixed.
-    unverified: dict[str, CheckOutcome] = {}
+    unverified: defaultdict[str, list[CheckOutcome]] = defaultdict(list)
     first_failing: ReplayOutcome | None = None
     outcome: ReplayOutcome | None = None
     rejected_attempt: ReplayOutcome | None = None
@@ -177,9 +177,9 @@ def _replay_with_retries(
         outcome = attempt
         failed = [check.name for check in outcome.check_outcomes if check.status is ReplayStatus.FAILED]
         failure_counts.update(failed)
-        unverified.update(
-            {check.name: check for check in outcome.check_outcomes if check.status is ReplayStatus.ERRORED}
-        )
+        for check in outcome.check_outcomes:
+            if check.status is ReplayStatus.ERRORED:
+                unverified[check.name].append(check)
         if failed and first_failing is None:
             first_failing = outcome
         if all(
@@ -196,7 +196,7 @@ def _replay_with_retries(
         # Report the attempt that failed, so its response and failures are the ones shown.
         reported = first_failing or outcome
         check_outcomes = [
-            _final_check_outcome(unverified.get(check.name, check), failure_counts[check.name], attempts)
+            _final_check_outcome(check, unverified[check.name], failure_counts[check.name], attempts)
             for check in reported.check_outcomes
         ]
     rejected = rejected_attempt.rejected if rejected_attempt is not None else None
@@ -259,13 +259,16 @@ def _fixed_to_errored(check_outcomes: list[CheckOutcome], note: str) -> list[Che
     ]
 
 
-def _final_check_outcome(check: CheckOutcome, failure_count: int, attempts: int) -> CheckOutcome:
-    if check.status is ReplayStatus.ERRORED:
-        return check
+def _final_check_outcome(
+    check: CheckOutcome, unverified: list[CheckOutcome], failure_count: int, attempts: int
+) -> CheckOutcome:
     if failure_count == 0:
-        return CheckOutcome(name=check.name, status=ReplayStatus.FIXED)
+        return unverified[-1] if unverified else CheckOutcome(name=check.name, status=ReplayStatus.FIXED)
+    # An attempt that could not verify the check neither passed nor failed.
+    attempts -= len(unverified)
     if failure_count == attempts:
-        return CheckOutcome(name=check.name, status=ReplayStatus.FAILED, note=check.note)
+        note = check.note if check.status is ReplayStatus.FAILED else ""
+        return CheckOutcome(name=check.name, status=ReplayStatus.FAILED, note=note)
     return CheckOutcome(
         name=check.name,
         status=ReplayStatus.FLAKY,
