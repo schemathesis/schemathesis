@@ -47,6 +47,7 @@
 - gRPC errors that do not name the message and field with contradictory validation rules.
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.
 - Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.
+- Runs hanging while collecting examples from nested or recursive `oneOf`, `anyOf` and `allOf` schemas.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.
 - `Unsupported type: 'Binary'` errors on `oneOf` with `$ref` branches containing `format: binary`.

@@ -25,6 +25,7 @@ from schemathesis.resources.descriptors import Cardinality, ResourceDescriptor
 from schemathesis.resources.repository import ResourceRepository
 from schemathesis.specs.openapi.adapter.parameters import _apply_overlay, parameters_to_json_schema
 from schemathesis.specs.openapi.examples import (
+    MAX_EXAMPLES_PER_SCHEMA,
     BodyExample,
     ParameterExample,
     _get_pool_combinations,
@@ -4729,6 +4730,77 @@ def test_mutually_recursive_allof_refs(ctx):
     )
 
     assert [example.value for example in extract_from_schemas(operation)] == [{"Name": "rate-limit", "Scope": {}}]
+
+
+def test_many_levels_of_alternatives(ctx):
+    # Every level can be reached both through its parent and through one of its alternatives.
+    levels = 40
+    schemas = {
+        f"Level{level}": {
+            "type": "object",
+            "properties": {"next": {"anyOf": [{"$ref": f"#/components/schemas/Level{level + 1}"}, {"type": "null"}]}},
+        }
+        for level in range(levels)
+    }
+    schemas[f"Level{levels}"] = {"type": "object", "properties": {"name": {"type": "string", "example": "n"}}}
+    operation = _json_body_operation(
+        ctx, {"$ref": "#/components/schemas/Level0"}, version="3.1.0", components={"schemas": schemas}
+    )
+
+    expected = {"name": "n"}
+    for _ in range(levels):
+        expected = {"next": expected}
+    assert [example.value for example in extract_from_schemas(operation)] == [expected]
+
+
+@pytest.mark.parametrize("wrap", [lambda schema: schema, lambda schema: {"allOf": [schema]}], ids=["plain", "all-of"])
+def test_many_mutually_recursive_schemas(ctx, wrap):
+    names = [f"Filter{index}" for index in range(8)]
+    children = {"type": "array", "items": {"anyOf": [{"$ref": f"#/components/schemas/{name}"} for name in names]}}
+    operation = _json_body_operation(
+        ctx,
+        {"$ref": "#/components/schemas/Filter0"},
+        components={
+            "schemas": {
+                name: wrap(
+                    {
+                        "type": "object",
+                        "properties": {"name": {"type": "string", "example": name}, "children": children},
+                    }
+                )
+                for name in names
+            }
+        },
+    )
+
+    extracted = [example.value for example in extract_from_schemas(operation)]
+
+    assert len(extracted) <= MAX_EXAMPLES_PER_SCHEMA
+    assert {child["name"] for example in extracted for child in example["children"]} == set(names[1:])
+
+
+def test_many_alternatives_referring_to_each_other(ctx):
+    names = [f"Filter{index}" for index in range(20)]
+    references = [{"$ref": f"#/components/schemas/{name}"} for name in names]
+    operation = _json_body_operation(
+        ctx,
+        {"type": "object", "properties": {"filter": references[0]}},
+        components={
+            "schemas": {
+                name: {
+                    "anyOf": [
+                        *references,
+                        {"type": "object", "properties": {"name": {"type": "string", "example": name}}},
+                    ]
+                }
+                for name in names
+            }
+        },
+    )
+
+    extracted = [example.value["filter"]["name"] for example in extract_from_schemas(operation)]
+
+    assert sorted(extracted) == sorted(names)
 
 
 def test_empty_all_of_beside_property_examples(ctx):
