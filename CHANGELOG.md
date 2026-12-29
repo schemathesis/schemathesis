@@ -25,6 +25,7 @@
 - Internal error during automatic sign-up caused by `nullable` or `$ref` credentials schemas.
 - Valid JSON files rejected when referenced via `$ref`, e.g. with escaped emoji.
 - Traceback ending the whole run on malformed URLs in `servers`, like `http://[::1/`.
+- Automatic sign-up failing on invalid body schemas, like the same name listed twice in `required`.
 - Runs ending without a summary when a custom format fails during automatic sign-up.
 - Runs ending with an internal error on malformed parameters, `consumes`, `operationId` or `null` operations.
 - Single-line GraphQL definitions in files like `schema.txt` or `schema.yaml` rejected as invalid Open API.

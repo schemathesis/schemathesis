@@ -135,6 +135,7 @@ _ACCOUNT_REFERENCE = {"$ref": "#/components/schemas/Account"}
             },
             {"Nickname": {"type": "string"}},
         ),
+        ("3.0.2", {**_ACCOUNT, "required": ["username", "password", "role", "role"]}, {}),
     ],
     ids=[
         "inline",
@@ -144,6 +145,7 @@ _ACCOUNT_REFERENCE = {"$ref": "#/components/schemas/Account"}
         "nullable-with-field-reference",
         "field-references",
         "keyword-beside-field-reference",
+        "repeated-required-name",
     ],
 )
 def test_sign_up_reads_credentials_from_every_schema_form(ctx, app_runner, version, body, components):
