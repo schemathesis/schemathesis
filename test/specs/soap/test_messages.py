@@ -202,12 +202,38 @@ def test_generated_values_are_valid_for_a_built_in_type(name):
     valid_payloads(load_operation(request_with(sequence(f'<xs:element name="value" type="xs:{name}"/>'))))
 
 
+VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
+NOT_FINITE = {"INF", "-INF", "NaN"}
+
+
+@pytest.mark.parametrize(
+    ("content", "pattern", "expected"),
+    [
+        ('<xs:restriction base="xs:double"/>', "-?INF|NaN", NOT_FINITE),
+        ('<xs:restriction base="xs:float"/>', "-?INF|NaN", NOT_FINITE),
+        (restriction("xs:double", ("minInclusive", 0)), "-?INF|NaN", {"INF"}),
+        ('<xs:list itemType="xs:double"/>', "-?INF|NaN", NOT_FINITE),
+        ('<xs:restriction base="xs:dateTime"/>', r"T24:00:00|\+14:00", {"T24:00:00", "+14:00"}),
+        ('<xs:restriction base="xs:time"/>', r"\b24:00:00|\+14:00", {"24:00:00", "+14:00"}),
+        ('<xs:restriction base="xs:date"/>', r"\+14:00", {"+14:00"}),
+    ],
+    ids=["double", "float", "limited-double", "list", "dateTime", "time", "date"],
+)
+def test_rare_forms_of_values_are_sent_in_few_messages(content, pattern, expected):
+    elements = [VALUE.format(content).replace('"value"', f'"value{index}"') for index in range(5)]
+    operation = load_operation(request_with(sequence(*elements)))
+    # Rare forms need many messages to show up.
+    messages = [" ".join(element.text or "" for element in payload) for payload in valid_payloads(operation, 300)]
+    found = [set(re.findall(pattern, message, re.MULTILINE)) for message in messages]
+    assert set().union(*found) == expected
+    assert sum(map(bool, found)) < 90
+
+
 def complex_type(name, *elements):
     return f'<xs:complexType name="{name}">{sequence(*elements)}</xs:complexType>'
 
 
 NUMBER = '<xs:element name="x" type="xs:int"/>'
-VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
 
 
 def choice(*particles, **occurs):
@@ -1510,7 +1536,7 @@ def test_negative_case_without_a_body():
 
 @pytest.mark.parametrize("headers", [(), ('element="tns:Session"',)], ids=["body", "body-and-header"])
 def test_message_that_contains_itself(headers):
-    operation = load_with_headers(request_with(sequence('<xs:element ref="tns:Request"/>')) + SESSION, *headers)
+    operation = load_with_headers(request_with(sequence('<xs:element ref="tns:Request"/>', DATE)) + SESSION, *headers)
     with pytest.raises(Unsatisfiable, match="No value satisfies the schema of its request message"):
         generate_many(operation.as_strategy(), 1)
 
