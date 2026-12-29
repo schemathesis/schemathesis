@@ -3,9 +3,10 @@ from __future__ import annotations
 import json
 from collections import Counter
 from collections.abc import Generator, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, cast, overload
+from itertools import chain, islice, zip_longest
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast, overload
 
 import jsonschema_rs
 import requests
@@ -77,6 +78,90 @@ class BodyExample:
 Example = ParameterExample | BodyExample
 
 
+# Nested alternatives multiply, so one schema can combine into more examples than can ever be sent.
+MAX_EXAMPLES_PER_SCHEMA = 1000
+# Schemas that all refer to each other can be reached in exponentially many orders, each cutting different cycles.
+MAX_REPEATED_VISITS = 1000
+
+T = TypeVar("T")
+
+
+@dataclass(slots=True)
+class Visits(Generic[T]):
+    """Results for each visited schema, one per set of references cut inside it."""
+
+    # Schemas are keyed by `id`; holding each one keeps its `id` from being reused.
+    _by_schema: dict[int, tuple[dict[str, Any], dict[frozenset[str], T]]] = field(default_factory=dict)
+    _repeated: int = 0
+
+    def find(self, schema: dict[str, Any], scope: Scope) -> T | None:
+        """The result of an equal visit; past the limit, that of any earlier visit to the schema."""
+        entry = self._by_schema.get(id(schema))
+        if entry is None:
+            return None
+        _, results = entry
+        result = results.get(scope.cut_references(schema))
+        if result is None and self._repeated >= MAX_REPEATED_VISITS:
+            # The fewer references were cut, the more of the schema the result covers.
+            return results[min(results, key=len)]
+        return result
+
+    def record(self, schema: dict[str, Any], scope: Scope, result: T) -> T:
+        _, results = self._by_schema.setdefault(id(schema), (schema, {}))
+        self._repeated += bool(results)
+        results[scope.cut_references(schema)] = result
+        return result
+
+
+@dataclass(slots=True)
+class ReferenceIndex:
+    """The references reachable from each schema and the schemas combined along the way."""
+
+    merged: Visits[tuple[dict[str, Any], Resolver, tuple[str, ...]]] = field(default_factory=Visits)
+    _with_siblings: dict[int, tuple[dict[str, Any], dict[str, Any]]] = field(default_factory=dict)
+    _by_schema: dict[int, tuple[dict[str, Any], frozenset[str]]] = field(default_factory=dict)
+    _by_reference: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    def reachable(self, schema: dict[str, Any], resolver: Resolver) -> frozenset[str]:
+        """References met by following every `$ref` inside the schema."""
+        entry = self._by_schema.get(id(schema))
+        if entry is None:
+            targets = [self._reachable_through(reference, resolver) for reference in _iter_references(schema)]
+            entry = self._by_schema[id(schema)] = (schema, frozenset().union(*targets))
+        return entry[1]
+
+    def _reachable_through(self, reference: str, resolver: Resolver) -> frozenset[str]:
+        cached = self._by_reference.get(reference)
+        if cached is not None:
+            return cached
+        seen: set[str] = set()
+        stack = [(reference, resolver)]
+        while stack:
+            current, current_resolver = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            target_resolver, target = resolve_reference(current_resolver, current)
+            stack.extend((nested, target_resolver) for nested in _iter_references(target))
+        result = self._by_reference[reference] = frozenset(seen)
+        return result
+
+    def with_siblings(self, schema: dict[str, Any], target: dict[str, Any]) -> dict[str, Any]:
+        """The target of the schema's `$ref` with the keywords next to the `$ref` on top."""
+        entry = self._with_siblings.get(id(schema))
+        if entry is None:
+            siblings = {key: value for key, value in schema.items() if key != "$ref"}
+            entry = self._with_siblings[id(schema)] = (schema, {**target, **siblings} if siblings else target)
+        return entry[1]
+
+
+def _iter_references(schema: object) -> Iterator[str]:
+    for node in iter_objects(schema):
+        reference = node.get("$ref")
+        if isinstance(reference, str):
+            yield reference
+
+
 @dataclass(frozen=True, slots=True)
 class Scope:
     """How the references inside a schema resolve."""
@@ -85,6 +170,13 @@ class Scope:
     # References followed on the way to the schema; meeting one again closes a cycle.
     path: tuple[str, ...]
     merge_ref_siblings: bool
+    index: ReferenceIndex = field(default_factory=ReferenceIndex)
+
+    def cut_references(self, schema: dict[str, Any]) -> frozenset[str]:
+        """References inside the schema that close a cycle here; scopes with equal ones walk it the same way."""
+        if not self.path:
+            return frozenset()
+        return self.index.reachable(schema, self.resolver).intersection(self.path)
 
 
 def merge_kwargs(left: dict[str, Any], right: dict[str, Any]) -> dict[str, Any]:
@@ -485,43 +577,45 @@ def _resolve_bundled(schema: dict[str, Any] | bool, scope: Scope) -> tuple[dict[
 
             # OAS 3.1 applies `$ref` siblings, so merge them in to keep constraints like `minLength` and examples.
             if scope.merge_ref_siblings and isinstance(resolved_schema, dict):
-                siblings = {k: v for k, v in schema.items() if k != "$ref"}
-                if siblings:
-                    resolved_schema = {**resolved_schema, **siblings}
+                resolved_schema = scope.index.with_siblings(schema, resolved_schema)
 
             # An alias component is itself a `$ref`, so follow the chain to the schema it names.
-            return _resolve_bundled(
-                resolved_schema, Scope(resolver, (*scope.path, reference), scope.merge_ref_siblings)
-            )
+            return _resolve_bundled(resolved_schema, replace(scope, resolver=resolver, path=(*scope.path, reference)))
 
     return schema, scope
 
 
 def _expand_subschemas(
-    schema: dict[str, Any] | bool, scope: Scope
+    schema: dict[str, Any] | bool, scope: Scope, expanded: Visits[bool] | None = None
 ) -> Generator[tuple[dict[str, Any] | bool, Scope], None, None]:
     """Expand schema and all its subschemas."""
     schema, scope = _resolve_bundled(schema, scope)
 
-    yield schema, scope
-
     if isinstance(schema, dict):
-        yield from _expand_composition(schema, scope)
+        # Alternatives may share a schema, and expanding it again only repeats it.
+        expanded = Visits() if expanded is None else expanded
+        if expanded.find(schema, scope):
+            return
+        expanded.record(schema, scope, True)
+        yield schema, scope
+        yield from _expand_composition(schema, scope, expanded)
+    else:
+        yield schema, scope
 
 
 def _expand_composition(
-    schema: dict[str, Any], scope: Scope
+    schema: dict[str, Any], scope: Scope, expanded: Visits[bool]
 ) -> Generator[tuple[dict[str, Any] | bool, Scope], None, None]:
     """Expand the composition keywords of an already resolved schema."""
     # An alternative may be composed itself, and its examples live at any depth
     for key in ("anyOf", "oneOf"):
         for subschema in schema.get(key, []):
-            yield from _expand_subschemas(subschema, scope)
+            yield from _expand_subschemas(subschema, scope, expanded)
 
     if schema.get("allOf"):
         merged, merged_scope = _merge_all_of(schema, scope)
         yield merged, merged_scope
-        yield from _expand_composition(merged, merged_scope)
+        yield from _expand_composition(merged, merged_scope, expanded)
 
 
 def _extend_list_keyword(merged: dict[str, Any], key: str, value: Any) -> None:
@@ -546,6 +640,16 @@ def _update_properties(merged: dict[str, Any], value: Any) -> None:
 
 def _merge_all_of(schema: dict[str, Any], scope: Scope) -> tuple[dict[str, Any], Scope]:
     """Merge all `allOf` members into a single schema, with the parent's own keywords on top."""
+    result = scope.index.merged.find(schema, scope)
+    if result is None:
+        merged, merged_scope = _merge_members(schema, scope)
+        followed = merged_scope.path[len(scope.path) :]
+        result = scope.index.merged.record(schema, scope, (merged, merged_scope.resolver, followed))
+    merged, resolver, followed = result
+    return merged, replace(scope, resolver=resolver, path=(*scope.path, *followed))
+
+
+def _merge_members(schema: dict[str, Any], scope: Scope) -> tuple[dict[str, Any], Scope]:
     first, expanded_scope = _resolve_bundled(schema["allOf"][0], scope)
     # Clone so merging leaves the original schema intact
     merged: dict[str, Any] = deepclone(first) if isinstance(first, dict) else {}
@@ -585,7 +689,7 @@ def _merge_all_of(schema: dict[str, Any], scope: Scope) -> tuple[dict[str, Any],
 
     if merged.get("allOf"):
         # A member may inherit through `allOf` itself, and its properties belong in the same merge
-        return _merge_all_of(merged, expanded_scope)
+        return _merge_members(merged, expanded_scope)
 
     return merged, expanded_scope
 
@@ -718,9 +822,8 @@ def _iter_accepted_examples(
             root_schema=schema,
             defaults_as_examples=defaults_as_examples,
         )
-        for value in extract_from_schema(walk, schema, scope):
-            if passes_validator(value, validator):
-                yield value
+        accepted = (value for value in extract_from_schema(walk, schema, scope) if passes_validator(value, validator))
+        yield from islice(accepted, MAX_EXAMPLES_PER_SCHEMA)
 
 
 def _mentions_any_key(schema: dict[str, Any], keys: tuple[str, ...]) -> bool:
@@ -805,6 +908,7 @@ class ExampleWalk:
     examples_container_keyword: str
     root_schema: dict[str, Any]
     defaults_as_examples: bool = False
+    visits: Visits[list[Any]] = field(default_factory=Visits)
 
 
 def _own_examples(walk: ExampleWalk, schema: dict[str, Any]) -> Generator[Any, None, None]:
@@ -836,6 +940,7 @@ def _yield_examples_from_properties(
                 to_generate[name] = subschema
             continue
         values: list[Any] = []
+        seen: set[str] = set()
         for expanded_schema, expanded_scope in _expand_subschemas(subschema, scope):
             if isinstance(expanded_schema, bool):
                 to_generate[name] = expanded_schema
@@ -848,10 +953,11 @@ def _yield_examples_from_properties(
             ):
                 defaults[name] = expanded_schema["default"]
 
-            values.extend(_own_examples(walk, expanded_schema))
+            for value in _own_examples(walk, expanded_schema):
+                seen.add(_dedup_key(value))
+                values.append(value)
             # A composed property reaches the same nested examples through itself and through each of its alternatives
-            seen = {_dedup_key(value) for value in values}
-            for value in extract_from_schema(walk, expanded_schema, expanded_scope):
+            for value in _nested_examples(walk, expanded_schema, expanded_scope):
                 key = _dedup_key(value)
                 if key not in seen:
                     seen.add(key)
@@ -906,6 +1012,7 @@ def _yield_examples_per_branch(
         names_by_branch.append(props | required_names)
 
     all_branch_names: set[str] = set().union(*names_by_branch)
+    alternatives: list[list[Any]] = []
 
     for branch_idx, branch in enumerate(branches):
         branch_names = names_by_branch[branch_idx]
@@ -920,12 +1027,31 @@ def _yield_examples_per_branch(
             if name not in parent_properties:
                 active[name] = sub
 
-        yield from _yield_examples_from_properties(
+        values = _yield_examples_from_properties(
             walk,
             properties=active,
             required=required | _required_names(branch),
             scope=scope,
         )
+        alternatives.append(list(values))
+    yield from _all_alternatives(alternatives)
+
+
+def _all_alternatives(alternatives: list[list[Any]]) -> Iterator[Any]:
+    """Examples of every alternative, in turns when there are too many to keep, so that none is left out."""
+    if sum(map(len, alternatives)) <= MAX_EXAMPLES_PER_SCHEMA:
+        return chain.from_iterable(alternatives)
+    turns = zip_longest(*alternatives, fillvalue=NOT_SET)
+    return (value for turn in turns for value in turn if not isinstance(value, NotSet))
+
+
+def _nested_examples(walk: ExampleWalk, schema: dict[str, Any], scope: Scope) -> list[Any]:
+    """Examples of a schema inside the walked one, extracted once however many ways lead to it."""
+    values = walk.visits.find(schema, scope)
+    if values is None:
+        values = list(islice(extract_from_schema(walk, schema, scope), MAX_EXAMPLES_PER_SCHEMA))
+        walk.visits.record(schema, scope, values)
+    return values
 
 
 def extract_from_schema(walk: ExampleWalk, schema: dict[str, Any], scope: Scope) -> Generator[Any, None, None]:
@@ -986,16 +1112,19 @@ def extract_from_schema(walk: ExampleWalk, schema: dict[str, Any], scope: Scope)
             if isinstance(expanded_schema, dict):
                 for value in _own_examples(walk, expanded_schema):
                     yield [value] * length
-        for value in extract_from_schema(walk, schema["items"], scope):
+        for value in _nested_examples(walk, schema["items"], scope):
             yield [value] * length
 
     else:
         # A purely composed schema holds its property examples inside each alternative
-        for keyword in ("oneOf", "anyOf"):
-            for branch in schema.get(keyword, []):
-                if not isinstance(branch, dict):
-                    continue
-                yield from extract_from_schema(walk, branch, scope)
+        yield from _all_alternatives(
+            [
+                _nested_examples(walk, branch, scope)
+                for keyword in ("oneOf", "anyOf")
+                for branch in schema.get(keyword, [])
+                if isinstance(branch, dict)
+            ]
+        )
 
 
 def _generate_single_example(
