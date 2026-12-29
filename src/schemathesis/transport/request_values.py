@@ -61,6 +61,10 @@ class RequestValues:
         """Names of the cookies that the client does not send, even if it has them."""
         return {*self.cookies, *self.left_out_cookies}
 
+    @property
+    def leaves_out_content_type(self) -> bool:
+        return has_header(self.left_out_headers, "Content-Type")
+
     def headers_with_cookies(self) -> Mapping[str, object]:
         """The added headers with all cookies in the `Cookie` one, unless it has to be sent as written."""
         added = self.added_headers or {}

@@ -53,6 +53,15 @@ def _is_raw_multipart(media_type: str, payload: object) -> bool:
     return media_types.is_multipart(media_type) and isinstance(payload, (str, bytes))
 
 
+def _encode_body(case: Case, data: dict[str, Any]) -> tuple[bytes | None, str | None]:
+    """Take the body arguments out of `data` and return the encoded body with its content type."""
+    from werkzeug.test import EnvironBuilder
+
+    body = {name: data.pop(name) for name in ("data", "json", "content_type") if name in data}
+    environ = EnvironBuilder(method=case.method, headers=data["headers"], **body).get_environ()
+    return environ["wsgi.input"].read() or None, environ.get("CONTENT_TYPE")
+
+
 def _authenticate(
     case: Case,
     auth: Auth,
@@ -63,19 +72,17 @@ def _authenticate(
     Returns the request as the auth left it.
     """
     import requests
-    from werkzeug.test import EnvironBuilder
 
     # Auths read the body as it is sent, so it is encoded before them.
-    body = {name: data.pop(name) for name in ("data", "json", "content_type") if name in data}
-    environ = EnvironBuilder(method=case.method, headers=data["headers"], **body).get_environ()
+    body, content_type = _encode_body(case, data)
 
     prepared = requests.PreparedRequest()
     url = data.get("base_url", f"http://{wsgi.HOST}") + data["path"]
     prepared.prepare(method=case.method, url=url, params=data["query_string"])
     prepared.headers = requests.structures.CaseInsensitiveDict(data["headers"])
-    if "CONTENT_TYPE" in environ:
-        prepared.headers["Content-Type"] = environ["CONTENT_TYPE"]
-    prepared.body = environ["wsgi.input"].read() or None
+    if content_type is not None:
+        prepared.headers["Content-Type"] = content_type
+    prepared.body = body
     original_url = prepared.url
     prepared.prepare_auth(auth)
 
@@ -234,6 +241,9 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         data = self.serialize_with_values(case, values, {"base_url": base_url, **body})
         data.update({key: value for key, value in kwargs.items() if key not in data})
 
+        if values.leaves_out_content_type:
+            # The test client sets the header for any other body.
+            data["data"], _ = _encode_body(case, data)
         removed_headers = values.left_out_headers
         if values.is_cookie_header_split:
             removed_headers = [*removed_headers, "Cookie"]
@@ -294,6 +304,8 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         )
         # The reported request is the one sent, with the caller's body rather than the generated one.
         requests_kwargs.update(body)
+        if values.leaves_out_content_type:
+            requests_kwargs.update(data=data["data"], json=None, files=None)
         requests_kwargs["headers"] = _without_none(requests_kwargs["headers"])
         if authenticated is not None:
             # Auths can add a new token each time, so the one that was sent is reported.

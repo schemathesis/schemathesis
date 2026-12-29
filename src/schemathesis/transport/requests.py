@@ -217,6 +217,14 @@ def _without_own_values(session: requests.Session, values: RequestValues) -> Gen
             cookie.domain = domain
 
 
+def _encode_body(data: dict[str, Any]) -> None:
+    """Replace the body arguments with the encoded body, as `requests` sets no `Content-Type` for one."""
+    prepared = requests.PreparedRequest()
+    prepared.prepare_headers(None)
+    prepared.prepare_body(data.get("data"), data.pop("files", None), data.pop("json", None))
+    data["data"] = prepared.body
+
+
 class RequestsTransport(BaseTransport["requests.Session"]):
     @override
     def serialize_case(self, case: Case, **kwargs: Any) -> dict[str, Any]:
@@ -303,6 +311,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
         # A request without auth gets the login from the URL or netrc, which replaces any `Authorization` header.
         if _refuses_login_of_host(case, data, kwargs, values):
             data["auth"] = lambda request: request
+        if values.leaves_out_content_type:
+            _encode_body(data)
         return data
 
     @override

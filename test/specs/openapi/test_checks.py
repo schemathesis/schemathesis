@@ -2084,6 +2084,55 @@ def test_left_out_header_set_on_case_is_sent(ctx, app_runner, transport):
         assert case.call().json() == "chosen"
 
 
+_NAME_FIELD = {"in": "formData", "name": "a", "required": True, "type": "string", "enum": ["x"]}
+
+
+@TRANSPORTS
+@pytest.mark.parametrize(
+    ("media_type", "parameter"),
+    [
+        (
+            "application/json",
+            {"in": "body", "name": "body", "required": True, "schema": {"type": "object", "enum": [{"a": "x"}]}},
+        ),
+        ("application/x-www-form-urlencoded", _NAME_FIELD),
+        ("multipart/form-data", _NAME_FIELD),
+    ],
+    ids=["json", "form", "multipart"],
+)
+@pytest.mark.hypothesis_nested
+def test_left_out_content_type_is_not_sent_with_body(ctx, app_runner, transport, media_type, parameter):
+    content_type = {"in": "header", "name": "Content-Type", "required": True, "type": "string", "enum": [media_type]}
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"post": {"consumes": [media_type], "parameters": [content_type, parameter]}}}, version="2.0"
+    )
+    received = []
+
+    @app.route("/api/items", methods=["POST"])
+    def items():
+        received.append((request.headers.get("Content-Type"), request.get_data()))
+        return jsonify({}), 200 if "Content-Type" in request.headers else 415
+
+    if transport == "network":
+        schema = schemathesis.openapi.from_url(app_runner.openapi_url(app))
+    else:
+        schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    strategy = schema["/items"]["POST"].as_strategy(generation_mode=GenerationMode.NEGATIVE)
+
+    def leaves_out_only_content_type(case):
+        return "Content-Type" not in case.headers and not case.meta.is_negative_at(ParameterLocation.BODY)
+
+    @run_given(case=strategy.filter(leaves_out_only_content_type), max_examples=5, derandomize=True)
+    def test(case):
+        response = case.call_and_validate(checks=[negative_data_rejection])
+        sent_type, sent_body = received[-1]
+        reported = response.request
+        reported_body = reported.body.encode() if isinstance(reported.body, str) else reported.body
+        assert (sent_type, reported.headers.get("Content-Type")) == (None, None)
+        assert sent_body == reported_body
+        assert b"x" in sent_body
+
+
 def test_negative_data_rejection_names_no_parameters_when_several_locations_are_negated(
     response_factory, sample_schema
 ):

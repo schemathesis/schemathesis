@@ -490,6 +490,9 @@ def prepare_request(
         request.url = sanitize_url(request.url, config=config)
         sanitize_headers(request.headers, config=config)
     _normalize_multipart_boundary(request)
+    if has_header(get_removed_headers(case), "Content-Type"):
+        # `prepare()` sets it from the body.
+        request.headers.pop("Content-Type", None)
     return request
 
 
