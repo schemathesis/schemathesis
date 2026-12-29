@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import uuid
 import warnings
-from contextlib import closing
 from functools import partial
 from queue import Queue
 from typing import TYPE_CHECKING
@@ -29,12 +28,12 @@ from schemathesis.engine.run import (
     PhaseProgress,
     deferred_interrupt,
     drain_events,
-    relay_events,
     report_outage,
+    running_workers,
 )
 from schemathesis.engine.run.unit._direct_executor import HeldBackCases, run_driver
 from schemathesis.engine.run.unit._layered_scheduler import LayeredScheduler
-from schemathesis.engine.run.unit._pool import WORKER_FINISHED, DefaultScheduler, WorkerPool, split_results
+from schemathesis.engine.run.unit._pool import WORKER_FINISHED, DefaultScheduler, create_workers, split_results
 from schemathesis.engine.supervisor import SchedulingDirective, Verdict
 from schemathesis.generation import overrides
 from schemathesis.generation.drivers import CaseGenerator, build_coverage_generator, build_examples_generator
@@ -121,24 +120,31 @@ def execute(
 
     progress = PhaseProgress()
 
+    event_queue: Queue = Queue()
+    workers = create_workers(
+        # A worker beyond the entry count would find nothing to run, yet its thread still costs memory.
+        min(engine.config.workers, total_entries),
+        partial(
+            worker_task,
+            event_queue=event_queue,
+            scheduler=scheduler,
+            ctx=engine,
+            phase=phase.name,
+            suite_id=suite_started.id,
+            held_back=held_back,
+        ),
+        scheduler=scheduler,
+        event_queue=event_queue,
+    )
+
     try:
-        engine.control.raise_dropped_interrupt()
-        # Ctrl-C while workers start or are joined must stop the run as well as one during the relay
+        # Ctrl-C while workers are joined must stop the run as well as one during the relay
         with (
             deferred_interrupt() as interrupted,
-            WorkerPool(
-                # A worker beyond the entry count would find nothing to run, yet its thread still costs memory.
-                worker_count=min(engine.config.workers, total_entries),
-                scheduler=scheduler,
-                worker_task=partial(worker_task, held_back=held_back),
-                ctx=engine,
-                phase=phase.name,
-                suite_id=suite_started.id,
-            ) as pool,
-            closing(relay_events(pool.event_queue, pool.workers, timeout=EVENT_QUEUE_TIMEOUT)) as worker_events,
+            running_workers(engine.control, workers, event_queue, timeout=EVENT_QUEUE_TIMEOUT) as worker_events,
         ):
             try:
-                yield from _consume_worker_events(worker_events, pool, engine, phase.name, progress)
+                yield from _consume_worker_events(worker_events, len(workers), engine, phase.name, progress)
             except KeyboardInterrupt:
                 # Soft stop, waiting for workers to terminate
                 engine.stop()
@@ -146,7 +152,7 @@ def execute(
         if interrupted.is_set():
             engine.stop()
         if engine.is_interrupted and not engine.has_reached_the_failure_limit:
-            yield from _consume_worker_events(drain_events(pool.event_queue), pool, engine, phase.name, progress)
+            yield from _consume_worker_events(drain_events(event_queue), len(workers), engine, phase.name, progress)
     except KeyboardInterrupt as exc:
         # Hard stop, don't wait for worker threads
         if isinstance(exc.__context__, GeneratorExit):
@@ -169,14 +175,14 @@ def execute(
 
 
 def _consume_worker_events(
-    worker_events: Iterator, pool: WorkerPool, engine: EngineContext, phase: PhaseName, progress: PhaseProgress
+    worker_events: Iterator, worker_count: int, engine: EngineContext, phase: PhaseName, progress: PhaseProgress
 ) -> events.EventGenerator:
     """Forward worker events until every worker finishes or the failure limit is reached."""
     finished = 0
     for event in worker_events:
         if event is WORKER_FINISHED:
             finished += 1
-            if finished == len(pool.workers):
+            if finished == worker_count:
                 break
             continue
         progress.is_executed = True

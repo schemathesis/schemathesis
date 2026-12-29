@@ -1,22 +1,16 @@
 from __future__ import annotations
 
 import threading
-import uuid
 from collections.abc import Callable
 from queue import Queue
-from types import TracebackType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.result import Ok, Result
-from schemathesis.engine.run import PhaseName
 from schemathesis.schemas import APIOperation
 
 if TYPE_CHECKING:
-    from typing import Self
-
     from schemathesis.core.spec import Scheduler
-    from schemathesis.engine.context import EngineContext
 
 
 class DefaultScheduler:
@@ -52,63 +46,18 @@ def split_results(
 WORKER_FINISHED = object()
 
 
-class WorkerPool:
-    def __init__(
-        self,
-        worker_count: int,
-        scheduler: Scheduler,
-        worker_task: Callable,
-        ctx: EngineContext,
-        phase: PhaseName,
-        suite_id: uuid.UUID,
-    ) -> None:
-        self.worker_count = worker_count
-        self.scheduler = scheduler
-        self.worker_task = worker_task
-        self.ctx = ctx
-        self.phase = phase
-        self.suite_id = suite_id
-        self.workers: list[threading.Thread] = []
-        self.event_queue: Queue = Queue()
-
-    def _run_worker(self, **kwargs: Any) -> None:
+def create_workers(
+    count: int, task: Callable[[], None], *, scheduler: Scheduler, event_queue: Queue
+) -> list[threading.Thread]:
+    def run_worker() -> None:
         try:
-            self.worker_task(**kwargs)
+            task()
         finally:
             # A worker stopping mid-operation must not block the layer barrier forever
-            self.scheduler.release()
-            self.event_queue.put(WORKER_FINISHED)
+            scheduler.release()
+            event_queue.put(WORKER_FINISHED)
 
-    def start(self) -> None:
-        for i in range(self.worker_count):
-            worker = threading.Thread(
-                target=self._run_worker,
-                kwargs={
-                    "ctx": self.ctx,
-                    "phase": self.phase,
-                    "event_queue": self.event_queue,
-                    "scheduler": self.scheduler,
-                    "suite_id": self.suite_id,
-                },
-                name=f"schemathesis_unit_tests_{i}",
-                daemon=True,
-            )
-            self.workers.append(worker)
-            worker.start()
-
-    def join(self) -> None:
-        """Wait for every worker to finish."""
-        for worker in self.workers:
-            # A dropped stream may be closed on one of its own workers
-            if worker is not threading.current_thread():
-                worker.join()
-
-    def __enter__(self) -> Self:
-        self.start()
-        return self
-
-    def __exit__(self, ty: type[BaseException] | None, value: BaseException | None, tb: TracebackType | None) -> None:
-        if ty is not None:
-            # The consumer stopped reading events, so wind workers down instead of running the phase to the end.
-            self.ctx.stop()
-        self.join()
+    return [
+        threading.Thread(target=run_worker, name=f"schemathesis_unit_tests_{index}", daemon=True)
+        for index in range(count)
+    ]
