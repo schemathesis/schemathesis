@@ -2247,6 +2247,27 @@ def _build_enum_observations(*items: tuple[tuple[str | int, ...], tuple[str, ...
             [((), ("USER",))],
             {"type": "object", "properties": {"role": {"type": "string"}}},
         ),
+        (
+            {"type": "object", "properties": {"role": {"anyOf": [{"type": "string"}, {"type": "null"}]}}},
+            [(("role",), ("USER", "ADMIN"))],
+            {
+                "type": "object",
+                "properties": {"role": {"anyOf": [{"type": "string"}, {"type": "null"}], "enum": ["USER", "ADMIN"]}},
+            },
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"role": {"allOf": [{"$ref": "#/x-bundled/schema1"}]}},
+                BUNDLE_STORAGE_KEY: {"schema1": {"type": "object"}},
+            },
+            [(("role",), ("USER", "ADMIN"))],
+            {
+                "type": "object",
+                "properties": {"role": {"allOf": [{"$ref": "#/x-bundled/schema1"}]}},
+                BUNDLE_STORAGE_KEY: {"schema1": {"type": "object"}},
+            },
+        ),
     ],
     ids=[
         "string-property-enum-injected",
@@ -2259,6 +2280,8 @@ def _build_enum_observations(*items: tuple[tuple[str | int, ...], tuple[str, ...
         "oneof-applies-to-object-branch",
         "nested-path-enum-injected",
         "empty-path-observation-skipped",
+        "nullable-string-branches-enum-injected",
+        "referenced-object-branch-skipped",
     ],
 )
 def test_enum_adjustment_applies_correctly(input_schema, items, expected, case_factory):

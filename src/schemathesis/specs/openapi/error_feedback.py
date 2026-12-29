@@ -22,12 +22,14 @@ from schemathesis.core.error_feedback.store import (
 )
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
+    is_valid,
     iter_branches,
     iter_composed,
     matches_pattern,
     property_schemas,
     resolve_bundled_ref,
     resolve_ref_in_own_bundle,
+    schema_with_bundle,
 )
 from schemathesis.core.jsonschema.patterns import is_valid_python_regex, normalize_regex
 from schemathesis.core.jsonschema.types import ALL_TYPES, JsonSchema, get_types
@@ -581,24 +583,30 @@ class DateTimeShapeAdjustment(PropertyAdjustment):
         _apply_date_time_shape(prop, payload.shape)
 
 
-def _apply_enum_to_property(prop: dict[str, Any], values: tuple[str, ...]) -> None:
-    """Set `enum: [...]` on a string property when none is already declared."""
-    if "string" not in get_types(prop):
-        return
-    if "enum" in prop:
-        return
-    prop["enum"] = list(values)
-
-
 @ADJUSTMENTS.register
-class EnumAdjustment(PropertyAdjustment):
-    """Inject `enum` from a Jackson enum-deserialization message onto the resolved property."""
+class EnumAdjustment:
+    """Add the `enum` a 4xx reveals to properties that declare none and accept at least one of its values."""
 
     handles = frozenset({ObservationKind.ENUM})
 
-    def adjust(self, prop: dict[str, Any], payload: ObservationPayload, operation: OpenApiOperation) -> None:
-        assert isinstance(payload, EnumPayload)
-        _apply_enum_to_property(prop, payload.values)
+    def apply(
+        self,
+        *,
+        operation: OpenApiOperation,
+        location: ParameterLocation,
+        schema: JsonSchema,
+        observations: tuple[Observation, ...],
+    ) -> JsonSchema:
+        for observation, prop in _observed_properties(schema, observations):
+            payload = observation.payload
+            assert isinstance(payload, EnumPayload)
+            if "enum" in prop:
+                continue
+            # Some servers name the enclosing object instead of the field, and an object accepts none of the values.
+            declared = schema_with_bundle(prop, schema)
+            if any(is_valid(value, declared) for value in payload.values):
+                prop["enum"] = list(payload.values)
+        return schema
 
 
 @ADJUSTMENTS.register

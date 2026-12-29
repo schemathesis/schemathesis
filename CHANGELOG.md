@@ -37,6 +37,7 @@
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Runtime error in the coverage phase on Python dates and times in `from_dict` schemas.
 - Fuzzing phase ending after about 30 requests on operations with varied XML responses.
+- `Cannot generate test data` errors after the API rejects an enum value inside a nested object.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
 - gRPC errors that do not name the message and field with contradictory validation rules.
