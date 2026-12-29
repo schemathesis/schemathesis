@@ -41,8 +41,10 @@ from schemathesis.core.jsonschema.numeric import json_number
 from schemathesis.core.jsonschema.patterns import (
     anchor_end_of_string,
     compile_ecma_pattern,
+    negated_properties,
     normalize_regex,
     pattern_length_bounds,
+    python_pattern,
     update_quantifier,
 )
 from schemathesis.core.output import truncate_json
@@ -1464,7 +1466,9 @@ def _extra_names(view: jsonschema_rs.canonical.ObjectView, ctx: StrategyContext)
     for pattern in view.pattern_properties:
         compiled = _compiled_pattern(pattern)
         if compiled is not None:
-            sources.append(_allowed_names(_from_pattern(compiled, ctx).filter(matches_pattern(pattern)), alphabet))
+            sources.append(
+                _allowed_names(_from_pattern(pattern, compiled, ctx).filter(matches_pattern(pattern)), alphabet)
+            )
     return st.one_of(sources)
 
 
@@ -1881,7 +1885,7 @@ def _unfiltered_strings(view: jsonschema_rs.canonical.StringView, ctx: StrategyC
             kwargs["max_size"] = max_length
         return _text(ctx, characters=characters, **kwargs)
     if view.max_length is not None and any(
-        pattern_length_bounds(pattern)[0] > view.max_length for pattern in view.patterns
+        pattern_length_bounds(python_pattern(pattern) or pattern)[0] > view.max_length for pattern in view.patterns
     ):
         # Every value must contain a match of each pattern, and one match is longer than `maxLength`. Returning nothing
         # now avoids a filter that never passes.
@@ -1956,8 +1960,18 @@ def _content_check(ctx: StrategyContext, keywords: dict[str, str]) -> Callable[[
     return make_validator({"type": "string", **keywords}, _VALIDATOR_BY_CANONICALIZE_DRAFT[ctx.root.draft]).is_valid
 
 
-def _from_pattern(compiled: re.Pattern[str], ctx: StrategyContext) -> SearchStrategy[str]:
+def _from_pattern(pattern: str, compiled: re.Pattern[str], ctx: StrategyContext) -> SearchStrategy[str]:
     """Values the pattern matches, using as much of the alphabet as the pattern allows."""
+    negated = negated_properties(pattern)
+    if negated is not None:
+        narrowed = replace(ctx.alphabet, negated=negated).as_strategy()
+        strategy = st.from_regex(compiled, alphabet=unwrap_strategies(narrowed))  # type: ignore[no-untyped-call]
+        try:
+            strategy.validate()
+            return unwrap_strategies(strategy)  # type: ignore[no-untyped-call]
+        except InvalidArgument:
+            # The pattern needs one of these characters elsewhere, as in `^\p{Hiragana}\P{L}$`.
+            pass
     # Unwrap the lazy alphabet, which builds Unicode-wide regex classes twice; Hypothesis leaves this helper untyped.
     characters = unwrap_strategies(ctx.alphabet.as_strategy())  # type: ignore[no-untyped-call]
     # A pattern is a search, so the value may have anything around the match. With full matches only, `^x` would give
@@ -2002,7 +2016,7 @@ def _from_one_pattern(
         compiled = _compiled_pattern(bounded_pattern)
         assert compiled is not None
     # Python `re` reads the pattern differently from the validator, so the validator decides which values are valid.
-    strategy = _from_pattern(compiled, ctx).filter(_keyword_check("pattern", pattern))
+    strategy = _from_pattern(pattern, compiled, ctx).filter(_keyword_check("pattern", pattern))
     for other in others:
         strategy = strategy.filter(_keyword_check("pattern", other))
     # The length is already in the pattern where possible; this filter guarantees it.
@@ -2019,7 +2033,7 @@ def _all_patterns_joined(
     for pattern in usable_patterns:
         compiled = _compiled_pattern(pattern)
         assert compiled is not None
-        parts.append(_from_pattern(compiled, ctx))
+        parts.append(_from_pattern(pattern, compiled, ctx))
     strategy = st.tuples(*parts).flatmap(st.permutations).map("".join)
     for pattern in view.patterns:
         strategy = strategy.filter(_keyword_check("pattern", pattern))

@@ -119,7 +119,7 @@ def flatten_schema(
 
     # Discovery needs all references resolvable and non-recursive; bundling solves that.
     bundled = bundle(schema, resolver).schema
-    # Translate PCRE patterns (e.g. `\p{L}`) to Python-compatible equivalents.
+    # Bring keywords such as `nullable` and malformed patterns to standard JSON Schema.
     bundled = to_json_schema(bundled, nullable_keyword, update_quantifiers=False)
     if not isinstance(bundled, dict):
         return {} if bundled is True else {"not": {}}

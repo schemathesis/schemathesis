@@ -59,11 +59,13 @@ from schemathesis.core.jsonschema.patterns import (
     compile_ecma_pattern,
     extend_unanchored_ends,
     matches_every_string,
+    negated_properties,
     pattern_length_bounds,
     pattern_length_is_unreachable,
     pattern_requires_char_outside,
     pattern_requires_literal,
     pin_pattern_length,
+    python_pattern,
     without_lookaheads,
 )
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
@@ -454,6 +456,14 @@ def _character_rules_strategy(rules: CharacterRules, alphabet: Alphabet) -> st.S
     return st.tuples(required, rest).flatmap(lambda parts: st.permutations([*parts[0], *parts[1]])).map("".join)
 
 
+def _is_drawable(compiled: re.Pattern[str], alphabet: Alphabet) -> bool:
+    try:
+        st.from_regex(compiled, fullmatch=True, alphabet=alphabet.as_strategy()).validate()
+        return True
+    except InvalidArgument:
+        return False
+
+
 def _from_regex_within(
     compiled: re.Pattern[str],
     alphabet: Alphabet,
@@ -475,14 +485,18 @@ def _from_regex_within(
 def _pattern_strategy(
     session: GenerationSession,
     pattern: str,
+    declared: str | None,
     min_length: int | None,
     max_length: int | None,
     fmt: str | None,
     alphabet: Alphabet,
 ) -> st.SearchStrategy | None:
-    """Strings the pattern matches within the length bounds, or `None` when Python `re` cannot read it."""
+    """Strings the pattern matches within the length bounds, or `None` when Python `re` cannot read it.
+
+    `declared` is the schema's own pattern when `pattern` only approximates it.
+    """
     # Draw outcomes are cached per strategy object, so a rebuilt strategy would miss that cache.
-    key = (pattern, min_length, max_length, fmt, alphabet)
+    key = (pattern, declared, min_length, max_length, fmt, alphabet)
     cached = session.pattern_strategies.get(key)
     if cached is not MISSING:
         return cached
@@ -490,9 +504,17 @@ def _pattern_strategy(
     if compiled is None:
         session.pattern_strategies[key] = None
         return None
+    negated = None if declared is None else negated_properties(declared)
+    if negated is not None:
+        narrowed = replace(alphabet, negated=negated)
+        # The pattern may need one of these characters elsewhere, as in `^\p{Hiragana}\P{L}$`.
+        if _is_drawable(compiled, narrowed):
+            alphabet = narrowed
 
     def refine(strategy: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
         strategy = strategy.filter(matches_pattern(pattern))
+        if declared is not None:
+            strategy = strategy.filter(matches_pattern(declared))
         if min_length is not None and max_length is not None:
             strategy = strategy.filter(lambda s: min_length <= len(s) <= max_length)
         elif min_length is not None:
@@ -849,9 +871,6 @@ class CoverageContext:
     def _long_string_matching(self, schema: JsonSchemaObject, length: int) -> str:
         """A string this long the `pattern` accepts, for lengths matching it cannot draw."""
         # A pattern leaving characters free accepts a plain string this long; a stricter one has no value this size.
-        compiled = compile_ecma_pattern(schema["pattern"])
-        if compiled is None:
-            raise Unsatisfiable
         without_pattern = {key: value for key, value in schema.items() if key != "pattern"}
         candidate = self.generate_from_schema({**without_pattern, "minLength": length, "maxLength": length})
         if not isinstance(candidate, str) or not matches_pattern(schema["pattern"])(candidate):
@@ -1055,12 +1074,12 @@ class CoverageContext:
     def _try_pattern(self, schema: JsonSchemaObject) -> Any:
         if not ("pattern" in schema and "string" in get_types(schema)):
             return NOT_SET
-        pattern = schema["pattern"]
+        declared = schema["pattern"]
+        pattern = python_pattern(declared)
         fmt = schema.get("format")
-        try:
-            re.compile(pattern)
-        except re.error:
-            raise Unsatisfiable from None
+        if pattern is None:
+            raise Unsatisfiable
+        is_exact = pattern == declared
         if self.location == ParameterLocation.PATH and pattern_requires_literal(pattern, "/{}"):
             raise Unsatisfiable
         min_length = schema.get("minLength")
@@ -1104,7 +1123,13 @@ class CoverageContext:
         validated = fmt if fmt in STANDARD_FORMATS else None
         # A pinned length fixes every match's shape, so one format check replaces a filtered search.
         strategy = _pattern_strategy(
-            self.session, pattern, min_length, max_length, None if length_is_pinned else validated, self.alphabet
+            self.session,
+            pattern,
+            None if is_exact else declared,
+            min_length,
+            max_length,
+            None if length_is_pinned else validated,
+            self.alphabet,
         )
         if strategy is None:
             raise Unsatisfiable from None
@@ -3291,7 +3316,9 @@ def _positive_string(ctx: CoverageContext, schema: JsonSchemaObject) -> Generato
         declared = schema
     elif ctx.location in HEADER_LOCATIONS and not ("format" in schema and schema["format"] in ctx.custom_formats):
         pattern = schema.get("pattern")
-        if isinstance(pattern, str) and pattern_requires_char_outside(pattern, HEADER_ALLOWED_CHARS):
+        if isinstance(pattern, str) and pattern_requires_char_outside(
+            python_pattern(pattern) or pattern, HEADER_ALLOWED_CHARS
+        ):
             return
         # Custom format generators already produce valid values, so they skip this narrowing.
         schema = ensure_valid_headers_schema(schema)
@@ -4160,12 +4187,12 @@ def _negative_pattern(
 ) -> Generator[CoverageValue, None, None]:
     min_length = schema.get("minLength")
     max_length = schema.get("maxLength")
-    try:
-        compiled = re.compile(pattern)
-    except re.error:
+    readable = python_pattern(pattern)
+    if readable is None:
         return
+    compiled = re.compile(readable)
     # Every string contains a match, so no value violates the pattern; skip a search that cannot succeed.
-    if matches_every_string(pattern):
+    if matches_every_string(readable):
         return
     # No length fits the window, or none short of the generation buffer, so there is no string to violate it with.
     if (max_length is not None and (min_length or 0) > max_length) or (min_length or 0) >= INTERNAL_BUFFER_SIZE:
@@ -4596,11 +4623,8 @@ def _negative_type(
             restrict(ty, filter_func)
 
     pattern = schema.get("pattern")
-    if pattern is not None:
-        try:
-            re.compile(pattern)
-        except re.error:
-            return
+    if pattern is not None and python_pattern(pattern) is None:
+        return
 
     if BUNDLE_STORAGE_KEY in ctx.root_schema:
         schema = {**schema, BUNDLE_STORAGE_KEY: ctx.root_schema[BUNDLE_STORAGE_KEY]}

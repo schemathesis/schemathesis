@@ -1485,7 +1485,7 @@ def test_positive_number(ctx_factory, schema, multiple_of, values, with_multiple
         (
             {
                 "allOf": [
-                    {"type": "string", "pattern": "^\\p{Alnum}$"},
+                    {"type": "string", "pattern": "^\\p{Tibetan}$"},
                     {"maxLength": 160},
                 ]
             },
@@ -2246,7 +2246,7 @@ def test_positive_multiple_types(positive_ctx):
                     {"maxLength": 160},
                 ]
             },
-            [],
+            ["a" * 161],
         ),
     ],
 )
@@ -2316,15 +2316,16 @@ def test_negative_one_of(ctx_factory, schema, expected):
     assert covered == expected
 
 
-@pytest.mark.parametrize(
-    "pattern",
-    [
-        "^[A-Za-z0-9]$|^[A-Za-z0-9][\\w-\\.]*[A-Za-z0-9]$",
-        "^[-._\\p{L}\\p{N}]+$",
-    ],
-)
+def test_escaped_class_after_hyphen_is_negated(negative_ctx):
+    schema = {"type": "string", "pattern": "^[A-Za-z0-9]$|^[A-Za-z0-9][\\w-\\.]*[A-Za-z0-9]$"}
+    covered = cover_schema(negative_ctx, schema)
+    assert covered
+    assert_not_conform(covered, schema)
+
+
 @pytest.mark.filterwarnings("ignore::UserWarning")
-def test_unsupported_patterns(negative_ctx, pattern):
+def test_unsupported_patterns(negative_ctx):
+    pattern = "^[-._\\p{Tibetan}\\p{N}]+$"
     assert cover_schema(negative_ctx, {"type": "string", "pattern": pattern}) == []
     assert not cover_schema(negative_ctx, {"patternProperties": {pattern: {"type": "string"}}})
 

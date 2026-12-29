@@ -638,12 +638,6 @@ def test_forbidden_in_allof_branch_strips_outer_required(schema, is_response_sch
     assert result == expected
 
 
-def test_pattern_translation_success():
-    schema = {"type": "string", "pattern": r"\p{L}+"}
-    result = transform(schema, converter.to_json_schema, nullable_keyword="x-nullable")
-    assert result == {"type": "string", "pattern": r"[a-zA-Z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]+"}
-
-
 def test_pattern_translation_invalid_result():
     # `\p{L}` translates, but the trailing `[` makes the result invalid.
     schema = {"type": "string", "pattern": r"\p{L}["}
@@ -654,6 +648,7 @@ def test_pattern_translation_invalid_result():
 @pytest.mark.parametrize(
     "pattern",
     [
+        r"\p{L}+",
         r"^[A-Za-z \p{Tibetan}\p{Thaana}]*$",
         r"[\p{Tibetan}&&[^|:/]]+",
         r"\p{Script=Latin}",
