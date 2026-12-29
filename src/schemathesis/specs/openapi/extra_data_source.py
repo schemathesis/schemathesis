@@ -564,7 +564,12 @@ class OpenApiExtraDataSource(ExtraDataSource):
                 break
             if best is not None:
                 chosen[slot.lookup_key] = best[0]
-                constraints.append((slot.lookup_key, requirement, best[0]))
+                # Only a top-level field can share its name with a path parameter; a nested one adds nothing
+                # to an earlier pick of the same value.
+                if len(slot.path) == 1 or not any(
+                    known == requirement and value == best[0] for _, known, value in constraints
+                ):
+                    constraints.append((slot.lookup_key, requirement, best[0]))
                 chained_draws.append(
                     _build_pool_draw_from_requirement(
                         location=location,

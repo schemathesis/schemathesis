@@ -147,6 +147,7 @@
 - Array parameters sent as text, like `a,b`, by links that put them in request bodies.
 - Links never followed when `#regex:` extracts from a non-string request parameter.
 - Read-only fields inside objects that inferred links send in request bodies.
+- Hangs when values from earlier responses fill request bodies with thousands of nested identifiers.
 - Missing or wrong inferred links for operations that declare several successful responses with bodies.
 - Path values from links with `%XX` sent decoded, e.g. `a%41` as `aA`.
 - Linked values rarely sent in stateful tests that wait out `429` responses.
