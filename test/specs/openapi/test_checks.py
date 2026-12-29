@@ -20,6 +20,7 @@ from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import LOCATION_TO_CONTAINER, EncodedPath, ParameterLocation
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import Response
+from schemathesis.engine import events
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName
 from schemathesis.generation import GenerationMode
@@ -4421,7 +4422,84 @@ def test_missing_required_accept_header(ctx, cli, tmp_path):
         "--max-examples=1",
     )
 
-    verify_missing_required_header(cassette_path, "Accept", "FAILURE")
+    verify_missing_required_header(cassette_path, "Accept", "SUCCESS")
+
+
+_JSON_ONLY = {"type": "string", "enum": ["application/json"]}
+_COUNT_HEADER = {"in": "header", "name": "X-Count", "schema": {"type": "integer"}}
+_IDS_HEADER = {"in": "header", "name": "X-Ids", "schema": {"type": "array", "items": {"type": "integer"}}}
+_KEY_HEADER = {"in": "header", "name": "X-Key", "required": True, "schema": {"type": "string", "enum": ["a"]}}
+
+
+def _failed_checks(ctx, parameters, phase, version="3.0.2"):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"parameters": parameters}}}, version=version)
+
+    @app.route("/items")
+    @app.route("/api/items")
+    def items():
+        return jsonify({})
+
+    stream = EventStream(
+        schemathesis.openapi.from_wsgi("/openapi.json", app),
+        checks=[negative_data_rejection, missing_required_header],
+        phases=[phase],
+        modes=[GenerationMode.NEGATIVE],
+        max_examples=30,
+        seed=1,
+    ).execute()
+    recorders = [event.recorder for event in stream.find_all(events.ScenarioFinished)]
+    assert any(recorder.cases for recorder in recorders)
+    return {
+        check.name
+        for recorder in recorders
+        for checks in recorder.checks.values()
+        for check in checks
+        if check.failure_info is not None
+    }
+
+
+@pytest.mark.parametrize("phase", [PhaseName.COVERAGE, PhaseName.FUZZING], ids=["coverage", "fuzzing"])
+@pytest.mark.parametrize(
+    ("name", "version"), [("Accept", "3.0.2"), ("content-type", "3.1.0"), ("Content-Type", "3.2.0")]
+)
+def test_ignored_header_definitions_are_not_enforced(ctx, name, version, phase):
+    # Open API 3: definitions of `Accept` and `Content-Type` header parameters "SHALL be ignored"
+    assert _failed_checks(ctx, [ctx.openapi.parameter("header", name, _JSON_ONLY)], phase, version) == set()
+
+
+@pytest.mark.parametrize("beside", [_COUNT_HEADER, _IDS_HEADER], ids=["integer", "array"])
+def test_ignored_header_definitions_beside_valid_headers(ctx, response_factory, beside):
+    operation = ctx.openapi.load_operation(
+        "GET /items", {"parameters": [ctx.openapi.parameter("header", "Accept", _JSON_ONLY), beside]}
+    )
+
+    def only_accept_is_invalid(case):
+        mutations = case.meta.phase.data.mutations
+        return bool(mutations) and all(mutation.parameter == "Accept" for mutation in mutations)
+
+    @run_given(
+        case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE).filter(only_accept_is_invalid),
+        max_examples=30,
+        derandomize=True,
+    )
+    def test(case):
+        case.headers[beside["name"]] = "1"
+        assert negative_data_rejection(check_context(), response_factory.requests(), case) is None
+
+
+@pytest.mark.parametrize("phase", [PhaseName.COVERAGE, PhaseName.FUZZING], ids=["coverage", "fuzzing"])
+def test_other_violations_beside_ignored_header_definitions_are_reported(ctx, phase):
+    failed = _failed_checks(ctx, [ctx.openapi.parameter("header", "Accept", _JSON_ONLY), _KEY_HEADER], phase)
+    assert "negative_data_rejection" in failed
+
+
+@pytest.mark.parametrize("name", ["Accept", "Content-Type"])
+def test_swagger_2_enforces_header_definitions(ctx, name):
+    parameter = {"in": "header", "name": name, "required": True, **_JSON_ONLY}
+    assert _failed_checks(ctx, [parameter], PhaseName.COVERAGE, "2.0") == {
+        "negative_data_rejection",
+        "missing_required_header",
+    }
 
 
 @pytest.mark.parametrize(

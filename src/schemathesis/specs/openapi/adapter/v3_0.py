@@ -37,6 +37,7 @@ links_keyword = "links"
 example_keyword = "example"
 examples_container_keyword = "examples"
 ref_siblings_apply = False
+ignored_header_parameters = parameters.OPENAPI_30_IGNORED_HEADER_PARAMETERS
 
 extract_parameter_schema: ExtractParameterSchema = parameters.extract_parameter_schema_v3
 extract_raw_response_schema: ExtractRawResponseSchema = responses.extract_raw_response_schema_v3

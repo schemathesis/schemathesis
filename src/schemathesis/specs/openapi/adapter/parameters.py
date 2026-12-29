@@ -2065,6 +2065,8 @@ class OpenApiBody(OpenApiComponent):
 
 
 OPENAPI_20_EXCLUDE_KEYS = frozenset(["required", "name", "in", "title", "description", "x-example"])
+# The rule also covers `Authorization`, but APIs do check it, so its definition stays in use.
+OPENAPI_30_IGNORED_HEADER_PARAMETERS = frozenset(["accept", "content-type"])
 
 
 def extract_parameter_schema_v2(parameter: Mapping[str, Any]) -> JsonSchemaObject:
@@ -2592,6 +2594,16 @@ class OpenApiParameterSet(ParameterSet):
     def __contains__(self, name: object) -> bool:
         # Hooks may set `case.query` to pairs, which are not always hashable.
         return isinstance(name, str) and name in self._positions
+
+    def without_ignored_headers(self) -> OpenApiParameterSet:
+        """Parameters whose definitions apply to requests."""
+        if self.location != ParameterLocation.HEADER:
+            return self
+        ignored = self.adapter.ignored_header_parameters
+        items = [item for item in self.items if item.name.lower() not in ignored]
+        if len(items) == len(self.items):
+            return self
+        return OpenApiParameterSet(self.location, items, adapter=self.adapter)
 
     def get_strict_validator(self) -> jsonschema_rs.Validator:
         if isinstance(self._strict_validator, NotSet):

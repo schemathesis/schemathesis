@@ -37,6 +37,7 @@ links_keyword = "x-links"
 example_keyword = "x-example"
 examples_container_keyword = "x-examples"
 ref_siblings_apply = False
+ignored_header_parameters: frozenset[str] = frozenset()
 
 extract_parameter_schema: ExtractParameterSchema = parameters.extract_parameter_schema_v2
 extract_raw_response_schema: ExtractRawResponseSchema = responses.extract_raw_response_schema_v2
