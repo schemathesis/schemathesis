@@ -59,7 +59,6 @@ from schemathesis.specs.openapi.adapter.parameters import (
     filter_schema_valid_examples,
     listed_path_values,
 )
-from schemathesis.specs.openapi.checks import parameter_reads_as_valid
 from schemathesis.specs.openapi.coverage._schema import (
     CoverageContext,
     CoverageValue,
@@ -71,6 +70,7 @@ from schemathesis.specs.openapi.coverage._schema import (
 from schemathesis.specs.openapi.coverage._wire import stringify_items, stringify_value
 from schemathesis.specs.openapi.error_feedback import apply_adjustments
 from schemathesis.specs.openapi.formats import alphabet_for
+from schemathesis.specs.openapi.sent_parameters import sent_parameter_reads_as_valid
 from schemathesis.specs.openapi.serialization import inner_array_separator
 from schemathesis.specs.openapi.utils import array_separator, declared_methods, parameter_types
 from schemathesis.transport.prepare import prepare_path
@@ -502,9 +502,9 @@ class CaseEmitter:
         if parameter is None or name not in container:
             return False
         # A value the schema accepts breaks a limit learned from the API's responses, so its reading does not matter.
-        return parameter_reads_as_valid(parameter, data.kwargs[location.container_name]) and not parameter.is_valid(
-            container[name]
-        )
+        return sent_parameter_reads_as_valid(
+            parameter, data.kwargs[location.container_name]
+        ) is True and not parameter.is_valid(container[name])
 
 
 def _case_to_kwargs(case: Case) -> dict:

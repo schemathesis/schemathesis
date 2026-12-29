@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Callable, Iterator, Mapping
@@ -28,6 +29,7 @@ from schemathesis.core.jsonschema.types import (
     to_json_type_name,
 )
 from schemathesis.core.parameters import DelimitedValue, ParameterLocation
+from schemathesis.core.validation import contains_lone_surrogate
 from schemathesis.specs.openapi.serialization import (
     COLLECTION_FORMAT_DELIMITERS,
     WIRE_DELIMITERS,
@@ -58,6 +60,12 @@ def parameter_types(schema: JsonSchema) -> list[str]:
     if isinstance(schema, dict) and "type" not in schema:
         return _allowed_types(schema, schema.get(BUNDLE_STORAGE_KEY), frozenset())
     return get_types(schema)
+
+
+def allows_container_type(schema: JsonSchema) -> bool:
+    """Whether a parameter schema allows arrays or objects."""
+    types = parameter_types(schema)
+    return "array" in types or "object" in types
 
 
 def _allowed_types(schema: JsonSchema, bundled: object, references: frozenset[str]) -> list[str]:
@@ -161,6 +169,28 @@ def sent_text_is_valid(text: str, is_valid: Callable[[object], bool], expected_t
     return coerced is not None and numeric_wire_value_is_valid(coerced, is_valid)
 
 
+def parse_json_or_text(value: str) -> object:
+    # A value that is not JSON is validated as text, so the schema reports the mismatch
+    try:
+        parsed = json.loads(value)
+    except ValueError:
+        return value
+    # Python accepts escapes of lone surrogates, which valid JSON can not contain
+    return value if contains_lone_surrogate(parsed) else parsed
+
+
+def object_pairs_from_text(value: str, *, explode: bool, separator: str = ",") -> list[list[str]] | None:
+    """Key-value pairs of an object sent as `k=v,k=v` when exploded and `k,v,k,v` otherwise, if they all pair up."""
+    if explode:
+        pairs = [item.split("=", 1) for item in value.split(separator)]
+    else:
+        items = value.split(separator)
+        pairs = [items[i : i + 2] for i in range(0, len(items), 2)]
+    if any(len(pair) != 2 for pair in pairs):
+        return None
+    return pairs
+
+
 _QUERY_ARRAY_SEPARATORS = {"form": ",", "pipeDelimited": "|", "spaceDelimited": " "}
 _SPLIT_LOCATIONS = (ParameterLocation.QUERY, ParameterLocation.PATH, ParameterLocation.HEADER, ParameterLocation.BODY)
 
@@ -216,7 +246,7 @@ def array_items_from_wire(parameter: OpenApiParameter, value: object) -> list | 
         items = [unquote(item) for item in value.encoded.split(WIRE_DELIMITERS.get(separator, quote(separator)))]
     else:
         items = [unquote(item) if is_path else item for item in str(value).removeprefix(prefix).split(separator)]
-    item_types = parameter_types(_array_item_schema(schema))
+    item_types = parameter_types(array_item_schema(schema))
     if "string" in item_types:
         return items
     coerced = [coerce_wire_string(item, item_types) if isinstance(item, str) else item for item in items]
@@ -230,17 +260,17 @@ def wire_items_are_valid(
     if inner_separator is None and is_valid(items):
         return True
     # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
-    item_schema = _array_item_schema(schema)
+    item_schema = array_item_schema(schema)
     if inner_separator is not None:
         return _inner_arrays_are_valid(
-            [item.split(inner_separator) for item in items], is_valid, parameter_types(_array_item_schema(item_schema))
+            [item.split(inner_separator) for item in items], is_valid, parameter_types(array_item_schema(item_schema))
         )
     item_types = parameter_types(item_schema)
     coerced = [coerce_wire_string(item, item_types) for item in items]
     return None not in coerced and numeric_wire_value_is_valid(coerced, is_valid)
 
 
-def _array_item_schema(schema: JsonSchema) -> JsonSchema:
+def array_item_schema(schema: JsonSchema) -> JsonSchema:
     resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
     return schema_with_bundle(resolved.get("items", {}), resolved)
 

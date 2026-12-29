@@ -44,7 +44,7 @@ from schemathesis.generation.stateful.state_machine import (
 )
 from schemathesis.generation.value import prune_overwritten_body_constants
 from schemathesis.schemas import APIOperation
-from schemathesis.specs.openapi.checks import parameter_reads_as_valid
+from schemathesis.specs.openapi.sent_parameters import sent_parameter_reads_as_valid
 from schemathesis.specs.openapi.stateful.dependencies.inputs import is_optional_body_field
 from schemathesis.specs.openapi.stateful.link_values import (
     plan_link_values,
@@ -474,7 +474,7 @@ def _are_valid_parameter_values(
         if validator.is_valid(value) or validator.is_valid(from_wire[name]):
             continue
         # Arrays and objects arrive joined into text, e.g. `1,2` for the array `[1, 2]`.
-        if isinstance(value, str) and parameter_reads_as_valid(parameter, sent):
+        if isinstance(value, str) and sent_parameter_reads_as_valid(parameter, sent) is True:
             continue
         # Numbers and booleans are sent as text too, so the integer `5` reaches a string parameter as `"5"`.
         if not isinstance(value, (bool, int, float)) or not validator.is_valid(to_wire_string(value)):
