@@ -1147,6 +1147,20 @@ def test_call_sends_case_headers_over_client_defaults(echo_operation, make_sessi
     assert {name: received[name] for name in headers} == headers
 
 
+@pytest.mark.parametrize("name", ["User-Agent", "Accept-Encoding"])
+def test_call_does_not_send_removed_headers(echo_operation, name):
+    response = echo_operation.Case().call(headers={name: None})
+    assert name not in CaseInsensitiveDict(response.json()["headers"])
+    assert name not in response.request.headers
+
+
+def test_failed_call_reports_request_without_removed_headers(ctx):
+    operation = ctx.openapi.load_operation("GET /users", {})
+    with refusing_url() as base_url, pytest.raises(requests.ConnectionError) as exc:
+        operation.Case().call(base_url=base_url, headers={"User-Agent": None})
+    assert "User-Agent" not in exc.value.request.headers
+
+
 @pytest.mark.parametrize("name", ["User-Agent", "Accept"])
 def test_call_sends_session_headers_over_case_ones(echo_operation, name):
     session = requests.Session()

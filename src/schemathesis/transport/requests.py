@@ -14,6 +14,7 @@ from urllib.parse import urlencode, urljoin, urlparse
 from urllib.request import getproxies
 
 import requests
+import urllib3.util
 from requests.adapters import HTTPAdapter
 from typing_extensions import override
 from urllib3.exceptions import DecodeError, MaxRetryError, ProtocolError, ReadTimeoutError
@@ -63,8 +64,38 @@ if TYPE_CHECKING:
     from schemathesis.generation.case import Case
 
 
+# Value that keeps `urllib3` from setting a header on its own; versions before 1.26 do not have it.
+_SKIP_HEADER: str = getattr(urllib3.util, "SKIP_HEADER", "")
+# Headers that `urllib3` sets when the request does not have them.
+_URLLIB3_DEFAULT_HEADERS = ("Accept-Encoding", "User-Agent") if _SKIP_HEADER else ()
+
+
+class _OwnHeadersAdapter(HTTPAdapter):
+    """`HTTPAdapter` that adds no client headers to a request sent without them."""
+
+    @override
+    def send(self, request: requests.PreparedRequest, *args: Any, **kwargs: Any) -> requests.Response:
+        absent = [name for name in _URLLIB3_DEFAULT_HEADERS if name not in request.headers]
+        if not absent:
+            return super().send(request, *args, **kwargs)
+        marked = request.copy()
+        marked.headers.update(dict.fromkeys(absent, _SKIP_HEADER))
+        try:
+            response = super().send(marked, *args, **kwargs)
+        except requests.exceptions.RequestException as exc:
+            exc.request = request
+            raise
+        response.request = request
+        return response
+
+
 class SameHostRedirectsSession(requests.Session):
     """`requests.Session` that follows redirects only within the host of the redirected request."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        for prefix in list(self.adapters):
+            self.mount(prefix, _OwnHeadersAdapter())
 
     @override
     def get_redirect_target(self, resp: requests.Response) -> str | None:

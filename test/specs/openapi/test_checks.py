@@ -4323,6 +4323,29 @@ def before_call(context, case, kwargs):
     assert result.exit_code == 0, result.stdout
 
 
+@pytest.mark.parametrize("name", ["User-Agent", "Accept-Encoding"])
+def test_missing_required_header_that_clients_add(ctx, cli, name):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("header", name, {"type": "string"})]}}}
+    )
+    received = []
+
+    @app.route("/items")
+    def items():
+        received.append(request.headers.get(name))
+        return ("", 200) if name in request.headers else ("", 400)
+
+    result = cli.run_openapi_app(
+        app,
+        "--phases=coverage",
+        "--mode=negative",
+        "--checks=missing_required_header",
+    )
+
+    assert None in received
+    assert result.exit_code == 0, result.stdout
+
+
 def test_missing_required_accept_header(ctx, cli, tmp_path):
     api = ctx.openapi.apps.success()
     cassette_path = tmp_path / "missing_accept_header.yaml"

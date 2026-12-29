@@ -92,6 +92,7 @@
 - False positive `negative_data_rejection` for path parameters that accept both integers and booleans.
 - False positive `ignored_auth` for API keys passed to `case.call_and_validate` as a query string.
 - False positive `missing_required_header` when a `before_call` hook sets the header.
+- False positive `negative_data_rejection` and `missing_required_header` for `User-Agent` or `Accept-Encoding` headers that were still sent.
 - In-place hook edits of `case.body`, `case.query` or `case.path_parameters` leaking into later coverage cases.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - Internal error ending the whole run on malformed response headers or schemas, like `headers: null`.
