@@ -2238,24 +2238,31 @@ def test_negative_data_rejection_ignores_type_mutations_wire_identical_in_every_
 
 
 @pytest.mark.parametrize(
-    "path_schema",
-    [{"enum": ["5"]}, {"type": ["integer", "string"], "minimum": 10}, {"anyOf": [{"type": "string"}]}],
-    ids=["enum-string", "type-list-minimum", "any-of-string"],
+    ("path_schema", "style", "value", "reported"),
+    [
+        # Integer `5` reaches the server as the text `5`, which these schemas accept as a string.
+        ({"enum": ["5"]}, "simple", 5, False),
+        ({"type": ["integer", "string"], "minimum": 10}, "simple", 5, False),
+        ({"anyOf": [{"type": "string"}]}, "simple", 5, False),
+        ({"anyOf": [{"type": "string", "minLength": 2}, {"type": "integer"}]}, "label", EncodedPath(".a"), True),
+    ],
+    ids=["enum-string", "type-list-minimum", "any-of-string", "label-any-of-short-string"],
 )
-def test_negative_data_rejection_ignores_path_type_mutation_with_valid_wire_text(ctx, response_factory, path_schema):
-    # Integer `5` reaches the server as the text `5`, which these schemas accept as a string.
+def test_negative_data_rejection_reads_path_type_mutation_as_sent(
+    ctx, response_factory, path_schema, style, value, reported
+):
     schema = ctx.openapi.load_schema(
         {
             "/items/{id}": {
                 "get": {
-                    "parameters": [ctx.openapi.parameter("path", "id", path_schema)],
+                    "parameters": [{**ctx.openapi.parameter("path", "id", path_schema), "style": style}],
                 }
             }
         },
         version="3.1.0",
     )
-    case = _path_and_query_case(schema, {"id": 5}, None, None, (_PATH_TYPE_MUTATION,))
-    assert negative_data_rejection(check_context(), response_factory.requests(), case) is None
+    case = _path_and_query_case(schema, {"id": value}, None, None, (_PATH_TYPE_MUTATION,))
+    _assert_rejection(case, response_factory.requests(), reported=reported)
 
 
 @pytest.mark.parametrize(
@@ -5005,6 +5012,7 @@ def test_positive_data_acceptance_skips_form_array_misread_by_splitting(ctx, med
 
 
 PATH_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}, "minProperties": 1}
+PATH_STRING = {"type": "string", "minLength": 2}
 
 
 @pytest.mark.parametrize(
@@ -5028,6 +5036,9 @@ PATH_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}, "minP
         (PATH_OBJECT, {"style": "matrix"}, ";ids=a,1", False),
         (PATH_OBJECT, {"style": "matrix", "explode": True}, ";a=1;b=2", False),
         (PATH_OBJECT, {"style": "matrix", "explode": True}, ";a=b", True),
+        (PATH_STRING, {}, "%20", True),
+        (PATH_STRING, {"style": "label"}, ".a", True),
+        (PATH_STRING, {"style": "matrix"}, ";ids=a", True),
     ],
     ids=[
         "label-array-scalar",
@@ -5048,9 +5059,12 @@ PATH_OBJECT = {"type": "object", "properties": {"a": {"type": "integer"}}, "minP
         "matrix-object",
         "matrix-object-exploded",
         "matrix-object-exploded-invalid-member",
+        "encoded-string-too-short",
+        "label-string-too-short",
+        "matrix-string-too-short",
     ],
 )
-def test_negative_data_rejection_reads_path_container_by_style(ctx, response_factory, schema, style, value, reported):
+def test_negative_data_rejection_reads_path_value_by_style(ctx, response_factory, schema, style, value, reported):
     parameter = {"name": "ids", "in": "path", "required": True, "schema": schema, **style}
     _assert_path_rejection(
         ctx, response_factory, "/items/{ids}", [parameter], {"ids": EncodedPath(value)}, reported=reported

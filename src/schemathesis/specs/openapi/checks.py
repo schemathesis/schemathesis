@@ -900,10 +900,7 @@ def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, mut
     value = case_container[name]
     if isinstance(value, (str, int, float)):
         # `str` subclasses like already-encoded path values are rejected by the validator.
-        wire_value = str(value)
-        # Path parameters are URL-encoded; decode before parsing.
-        if location == ParameterLocation.PATH:
-            wire_value = unquote(wire_value)
+        wire_value = _path_text(parameter, value) if location == ParameterLocation.PATH else str(value)
         return _wire_value_matches_parameter(parameter, wire_value)
     if location == ParameterLocation.QUERY and isinstance(value, dict):
         # `urlencode(doseq=True)` sends each dict key as a value: `{"5": "x"}` becomes `?page_size=5`.
@@ -1221,9 +1218,7 @@ def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
             continue
         if isinstance(value, str) and _allows_container_type(parameter.validation_schema):
             has_container = True
-        # `unquote` and splitting an empty string keep `str` subclasses, which the validator rejects.
-        text = unquote(str(value)) if isinstance(value, str) else to_wire_text(value)
-        if not _path_text_reads_as_valid(parameter, text):
+        if not _path_text_reads_as_valid(parameter, _decoded_path_text(value)):
             return False
 
     return has_container
@@ -1379,14 +1374,27 @@ def _headers_as_read(headers: Mapping[str, object], operation: APIOperation) -> 
     }
 
 
+def _decoded_path_text(value: object) -> str:
+    # Only text is stored percent-encoded, and `unquote` keeps `str` subclasses, which the validator rejects.
+    return unquote(str(value)) if isinstance(value, str) else to_wire_text(value)
+
+
+def _path_text(parameter: OpenApiParameter, value: object) -> str:
+    """A path value as the server reads it, without the text its style puts in front."""
+    prefix, _ = path_array_delimiters(parameter.definition)
+    return _decoded_path_text(value).removeprefix(prefix)
+
+
 def _path_values_as_read(values: Mapping[str, object], container: OpenApiParameterSet) -> dict[str, object]:
-    """Path values with invalid ones replaced by the text sent, read as a boolean where the schema allows it."""
+    """Path values as the text a server reads, or as a boolean where the schema allows it."""
     read = dict(values)
     for name, value in values.items():
         parameter = container.get(name)
-        if parameter is not None and not parameter.is_valid(value):
+        if parameter is not None and (isinstance(value, str) or not parameter.is_valid(value)):
             read[name] = _boolean_from_wire_text(
-                to_wire_text(value), parameter.validation_schema, parameter.adapter.jsonschema_validator_cls
+                _path_text(parameter, value),
+                parameter.validation_schema,
+                parameter.adapter.jsonschema_validator_cls,
             )
     return read
 
