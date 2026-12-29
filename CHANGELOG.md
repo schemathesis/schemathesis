@@ -45,6 +45,7 @@
 - Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.
+- `Unsupported type: 'Binary'` errors on `oneOf` with `$ref` branches containing `format: binary`.
 - Numbers and booleans in `enum` or `const` ignored for header and cookie parameters without `type`.
 - Valid parameter values in negative coverage-phase test cases, like `0` for an array of integers.
 - Runtime error on response examples containing lone Unicode surrogates.
