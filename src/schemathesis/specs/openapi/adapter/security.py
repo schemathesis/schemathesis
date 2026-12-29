@@ -21,6 +21,7 @@ from schemathesis.specs.openapi.auths import (
     HttpBearerAuthProvider,
     SignUpRequest,
 )
+from schemathesis.specs.openapi.serialization import name_as_written
 
 if TYPE_CHECKING:
     from schemathesis.auths import AuthContext, AuthProvider
@@ -92,12 +93,10 @@ class OpenApiSecurity:
             # Operations that use broken security schemes report them when they load
             return []
         return [
-            definition["name"]
+            name_as_written(definition["name"])
             for definition in definitions.values()
             # Swagger 2.0 definitions are not validated
-            if isinstance(definition, Mapping)
-            and definition.get("type") == "apiKey"
-            and isinstance(definition.get("name"), str)
+            if isinstance(definition, Mapping) and definition.get("type") == "apiKey" and "name" in definition
         ]
 
     def auth_provider_for(
@@ -236,14 +235,13 @@ def _credential_of(definition: Mapping[str, Any]) -> tuple[ParameterLocation, st
     if scheme_type in ("http", "basic", "oauth2", "openIdConnect"):
         return parameter_key(ParameterLocation.HEADER, "Authorization")
     location = definition.get("in")
-    name = definition.get("name")
     if (
         scheme_type == "apiKey"
-        and isinstance(name, str)
+        and "name" in definition
         and isinstance(location, str)
         and location in _IN_TO_CREDENTIAL_LOCATION
     ):
-        return parameter_key(_IN_TO_CREDENTIAL_LOCATION[location], name)
+        return parameter_key(_IN_TO_CREDENTIAL_LOCATION[location], name_as_written(definition["name"]))
     return None
 
 
@@ -360,7 +358,7 @@ def make_auth_header(*, required: bool, **kwargs: Any) -> dict[str, Any]:
 
 
 def make_api_key_parameter(definition: dict[str, Any], *, required: bool, **kwargs: Any) -> dict[str, Any]:
-    return {"name": definition["name"], "required": required, "in": definition["in"], **kwargs}
+    return {"name": name_as_written(definition["name"]), "required": required, "in": definition["in"], **kwargs}
 
 
 def _declared_security_requirements(schema: Mapping[str, Any], operation: Mapping[str, Any]) -> list[object]:
@@ -495,7 +493,7 @@ def build_auth_provider(
     sign_up: SignUpRequest | None = None,
 ) -> AuthProvider:
     if isinstance(config, ApiKeyAuthConfig):
-        return ApiKeyAuthProvider(value=config.api_key, name=scheme["name"], location=scheme["in"])
+        return ApiKeyAuthProvider(value=config.api_key, name=name_as_written(scheme["name"]), location=scheme["in"])
 
     elif isinstance(config, HttpBasicAuthConfig):
         return HttpBasicAuthProvider(username=config.username, password=config.password)
@@ -515,7 +513,7 @@ def build_auth_provider(
                     "Use bearer or apiKey schemes, or the programmatic AuthProvider API."
                 )
         elif scheme_type == "apiKey":
-            applier = ApiKeyAuthProvider(value="", name=scheme["name"], location=scheme["in"])
+            applier = ApiKeyAuthProvider(value="", name=name_as_written(scheme["name"]), location=scheme["in"])
         elif scheme_type in ("oauth2", "openIdConnect"):
             applier = HttpBearerAuthProvider(bearer="")
         else:
