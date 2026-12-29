@@ -296,6 +296,26 @@ def test_non_string_api_key_location_is_unknown(ctx, version):
     ]
 
 
+@pytest.mark.parametrize("version", ["2.0", "3.0.2"])
+@pytest.mark.parametrize(
+    ("name", "written"), [(["X-Key"], '["X-Key"]'), (5, "5"), (None, "null")], ids=["list", "number", "null"]
+)
+def test_non_string_api_key_name(ctx, version, name, written):
+    definitions = {"ApiKey": {"type": "apiKey", "name": name, "in": "header"}}
+    kwargs = (
+        {"basePath": "/", "securityDefinitions": definitions}
+        if version == "2.0"
+        else {"components": {"securitySchemes": definitions}}
+    )
+    operation = ctx.openapi.load_operation("GET /users", {"security": [{"ApiKey": []}]}, version=version, **kwargs)
+    operation.schema.config.auth = AuthConfig.from_dict({"openapi": {"ApiKey": {"api_key": "secret"}}})
+
+    @run_given(case=operation.as_strategy(), max_examples=1)
+    def test(case):
+        assert case.headers == {written: "secret"}
+        assert case.as_curl_command() == f"curl -X GET -H '{written}: [Filtered]' http://localhost/users"
+
+
 @pytest.mark.parametrize("scheme", [1, None], ids=["integer", "null"])
 def test_non_string_http_scheme_reads_as_basic(ctx, scheme):
     def load(definition):
@@ -414,6 +434,7 @@ BASIC_SCHEME = {"type": "http", "scheme": "basic"}
     ("parameter", "scheme", "auth", "configured"),
     [
         ("x-api-key", API_KEY_SCHEME, {"openapi": {"login": {"api_key": "configured"}}}, "configured"),
+        ("5", {**API_KEY_SCHEME, "name": 5}, {"openapi": {"login": {"api_key": "configured"}}}, "configured"),
         (
             "authorization",
             BASIC_SCHEME,
@@ -427,7 +448,7 @@ BASIC_SCHEME = {"type": "http", "scheme": "basic"}
             "Basic dXNlcjpzZWNyZXQ=",
         ),
     ],
-    ids=["api-key", "http-basic", "generic-basic"],
+    ids=["api-key", "api-key-with-number-name", "http-basic", "generic-basic"],
 )
 def test_configured_auth_skipped_when_negated_header_is_declared_in_another_case(
     ctx, parameter, scheme, auth, configured
