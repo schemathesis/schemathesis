@@ -1042,6 +1042,8 @@ CANONICAL_CASES = [
     ({"type": "string", "pattern": r"[\P{M}\p{M}]{1,10}"}, (lambda value: len(value) > 1,)),
     ({"type": "string", "pattern": r"^[\p{Alnum}]+$"}, (lambda value: len(value) > 1,)),
     ({"type": "string", "pattern": r"[\p{Zs}]"}, ()),
+    ({"type": "string", "pattern": r"^[^-\p{Cc}][^\p{Cc}]{0,99}$"}, (lambda value: len(value) > 1,)),
+    ({"type": "string", "pattern": r"^\p{Cc}\P{Cc}$"}, (lambda value: value[0] >= "\x7f",)),
     ({"type": "object", "patternProperties": {r"[\p{L}]+": {"type": "string"}}}, (lambda value: len(value) > 0,)),
     # A pattern nothing can be drawn against binds strings only; every other type stays available.
     ({"pattern": r"[\p{Greek}]+"}, (lambda value: isinstance(value, list), lambda value: isinstance(value, dict))),

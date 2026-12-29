@@ -42,6 +42,7 @@
 - Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
 - gRPC errors that do not name the message and field with contradictory validation rules.
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.
+- Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.
 - Numbers and booleans in `enum` or `const` ignored for header and cookie parameters without `type`.
