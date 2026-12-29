@@ -40,6 +40,7 @@
 - `Cannot generate test data` errors after the API rejects an enum value inside a nested object.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
+- Runtime error in the examples phase on schemas with a boolean `required`, like `required: true`.
 - gRPC errors that do not name the message and field with contradictory validation rules.
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.
 - Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.

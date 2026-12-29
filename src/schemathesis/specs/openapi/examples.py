@@ -884,6 +884,12 @@ def _yield_examples_from_properties(
             yield {name: values[idx % len(values)] for name, values in variants.items()}
 
 
+def _required_names(schema: dict[str, Any]) -> set[str]:
+    required = schema.get("required")
+    # `required: true` on a schema is a common mistake that names no properties.
+    return set(required) if isinstance(required, list) else set()
+
+
 def _yield_examples_per_branch(
     walk: ExampleWalk,
     *,
@@ -896,7 +902,7 @@ def _yield_examples_per_branch(
     names_by_branch: list[set[str]] = []
     for branch in branches:
         props = set(branch.get("properties", {}).keys())
-        required_names = set(branch.get("required", []))
+        required_names = _required_names(branch)
         names_by_branch.append(props | required_names)
 
     all_branch_names: set[str] = set().union(*names_by_branch)
@@ -917,7 +923,7 @@ def _yield_examples_per_branch(
         yield from _yield_examples_from_properties(
             walk,
             properties=active,
-            required=required | set(branch.get("required", [])),
+            required=required | _required_names(branch),
             scope=scope,
         )
 
@@ -939,7 +945,7 @@ def extract_from_schema(walk: ExampleWalk, schema: dict[str, Any], scope: Scope)
             scope = merged_scope
 
     # Required fields missing from `properties` get a non-null schema, so a value is generated for each.
-    required = set(schema.get("required", []))
+    required = _required_names(schema)
     required_missing = [f for f in required if f not in properties_to_process]
     if required_missing:
         properties_to_process = {
