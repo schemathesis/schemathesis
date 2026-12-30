@@ -206,6 +206,8 @@ def test_generated_values_are_valid_for_a_built_in_type(name):
 
 VALUE = '<xs:element name="value"><xs:simpleType>{}</xs:simpleType></xs:element>'
 NOT_FINITE = {"INF", "-INF", "NaN"}
+# More than a 64-bit float can hold.
+LARGE = "9" * 320
 
 
 @pytest.mark.parametrize(
@@ -602,6 +604,12 @@ def test_generated_values_are_valid_for_restricted_text(types):
 def test_generated_values_match_the_declared_pattern(pattern):
     # Characters that regular expression engines treat differently are rare.
     valid_payloads(load_operation(request_with_value(restriction("xs:string", ("pattern", pattern)))), 30)
+
+
+def test_generated_words_have_characters_that_every_engine_accepts():
+    operation = load_operation(request_with_value(restriction("xs:string", ("pattern", r"\w{9}"))))
+    values = [payload[0].text for payload in valid_payloads(operation, 30)]
+    assert [value for value in values if not re.fullmatch("[A-Za-z0-9]{9}", value)] == []
 
 
 @pytest.mark.parametrize(
@@ -1580,6 +1588,48 @@ def test_validity_of_an_encoded_request(body, expected):
     assert case.meta.generation.mode.is_negative is (expected is not None)
     if expected is not None:
         assert case.meta.phase.data.description == expected
+
+
+# Only XML Schema 1.1 has assertions.
+CHECKED = '<xs:complexType name="Checked"><xs:sequence/><xs:assert test="true()"/></xs:complexType>'
+
+
+@pytest.mark.parametrize(
+    ("content", "text", "expected"),
+    [
+        (restriction("xs:float", ("maxExclusive", 1)), "NaN", "`NaN` is outside of every limit"),
+        (restriction("xs:decimal", ("minInclusive", LARGE)), f"{LARGE}.5", None),
+        (restriction("xs:decimal", ("enumeration", LARGE)), LARGE, None),
+        (restriction("xs:date", ("enumeration", "99999999999-01-01")), "99999999999-01-01", None),
+        (restriction("xs:date", ("enumeration", "-99999999999-01-01")), "99999999999-01-01", "value must be one of"),
+        (restriction("xs:duration", ("maxInclusive", "P99999999999Y")), "P3000000Y", None),
+        (restriction("xs:duration", ("minInclusive", "-P99999999999Y")), "-P3000000Y", None),
+        (restriction("xs:duration", ("minInclusive", "-P3000000Y"), ("maxInclusive", "P3000000Y")), "P9999Y", None),
+        (restriction("xs:duration", ("maxExclusive", "P4000000Y")), "P3000000Y", None),
+        (restriction("xs:duration", ("maxInclusive", "P9999Y")), "-P99999999999Y", None),
+        (restriction("xs:duration", ("enumeration", "P3000000Y")), "P4000000Y", "value must be one of"),
+    ],
+    ids=[
+        "not-a-number",
+        "decimal-limit",
+        "listed-decimal",
+        "listed-date",
+        "date-that-is-not-listed",
+        "duration-in-its-limit",
+        "negative-duration-in-its-limit",
+        "duration-between-long-limits",
+        "duration-in-a-limit-of-the-same-size",
+        "negative-duration",
+        "duration-that-is-not-listed",
+    ],
+)
+@pytest.mark.parametrize("types", ["", CHECKED], ids=["xml-schema-1.0", "xml-schema-1.1"])
+def test_validity_of_an_extreme_value(content, text, expected, types):
+    (case,) = negative_cases(load_operation(request_with_value(content, types)), 1)
+    case.body = {"value": text}
+    assert case.meta.generation.mode.is_negative is (expected is not None)
+    if expected is not None:
+        assert f"- /Request/value: {expected}" in case.meta.phase.data.description
 
 
 def test_valid_encoded_requests_are_not_negative():
