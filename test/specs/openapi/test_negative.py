@@ -38,13 +38,11 @@ from schemathesis.specs.openapi.negative import (
     negative_strategy,
 )
 from schemathesis.specs.openapi.negative.mutations import (
-    MAX_WALK_DEPTH,
     MutationContext,
     MutationTargetDescriptor,
     WalkStep,
     change_type,
     compute_mutation_targets,
-    has_negatable_target,
     negate_constraints,
     prevent_unsatisfiable_schema,
     remove_required_property,
@@ -1130,6 +1128,7 @@ def _wire_readings(value):
         ("3.0.2", ParameterLocation.PATH, {"type": "integer"}, False),
         ("3.0.2", ParameterLocation.PATH, {"type": "number"}, False),
         ("3.0.2", ParameterLocation.PATH, {"type": "boolean"}, False),
+        ("3.1.0", ParameterLocation.QUERY, {"type": ["integer", "string"], "maximum": 3}, False),
     ],
     ids=[
         "nullable-empty",
@@ -1141,6 +1140,7 @@ def _wire_readings(value):
         "path-integer",
         "path-number",
         "path-boolean",
+        "query-type-array",
     ],
 )
 def test_negative_parameter_value_is_invalid_as_sent(ctx, version, location, parameter_schema, allow_empty_value):
@@ -1328,7 +1328,9 @@ def test_negative_nested_array_parameter_is_invalid_as_sent(ctx, location, outer
         ):
             return
         value = unquote(container["value"]) if location == "path" else container["value"]
-        texts = value if isinstance(value, list) else str(value).split(separators.get(outer))
+        texts = (
+            value if isinstance(value, list) else [value] if outer == "multi" else str(value).split(separators[outer])
+        )
         # An empty text is an empty inner array.
         numbers = [number for text in texts if text != "" for number in str(text).split(separators[inner])]
         is_valid = all(re.fullmatch(r"-?[0-9]+", number) for number in numbers)
@@ -1384,6 +1386,11 @@ def _array_as_received(arguments):
     return [arguments.getlist("value")]
 
 
+def _repeated_text_as_received(arguments):
+    # Servers pick any of the repeated values.
+    return arguments.getlist("value")
+
+
 def _object_as_received(arguments):
     members = arguments.to_dict()
     return [{**members, "a": reading} for reading in _wire_readings(members["a"])] if "a" in members else [members]
@@ -1395,8 +1402,9 @@ def _object_as_received(arguments):
     [
         ({"type": "array", "items": {"type": "string"}, "maxItems": 3}, _array_as_received),
         (INTEGER_MEMBER_OBJECT, _object_as_received),
+        ({"type": "string", "nullable": True, "maxLength": 5}, _repeated_text_as_received),
     ],
-    ids=["array", "object"],
+    ids=["array", "object", "nullable-string"],
 )
 def test_negative_exploded_query_is_invalid_as_received(ctx, parameter_schema, read):
     app = ctx.openapi.make_flask_app(
@@ -2405,49 +2413,6 @@ def test_syntax_fuzzing_sends_non_json_bytes():
     )
 
 
-def _untyped_chain(depth, leaf):
-    schema = leaf
-    for _ in range(depth):
-        schema = {"properties": {"x": schema}}
-    return schema
-
-
-BOUNDED_STRING = {"type": "string", "maxLength": 3}
-
-
-@pytest.mark.parametrize(
-    ("location", "allow_extra_parameters", "schema", "expected"),
-    [
-        (ParameterLocation.PATH, False, {"type": "integer"}, True),
-        (ParameterLocation.PATH, False, BOUNDED_STRING, True),
-        (ParameterLocation.HEADER, False, {"properties": {"a": BOUNDED_STRING}}, True),
-        (ParameterLocation.HEADER, False, {"patternProperties": {"^a": BOUNDED_STRING}}, True),
-        (ParameterLocation.HEADER, False, {"items": BOUNDED_STRING}, True),
-        (ParameterLocation.HEADER, False, {"additionalProperties": BOUNDED_STRING}, True),
-        (ParameterLocation.HEADER, False, {"additionalProperties": {"type": "string"}}, False),
-        (ParameterLocation.QUERY, True, {"properties": {"a": {"additionalProperties": {"type": "string"}}}}, True),
-        (ParameterLocation.QUERY, False, {"properties": {"a": {"additionalProperties": {"type": "string"}}}}, False),
-        (ParameterLocation.PATH, False, _untyped_chain(MAX_WALK_DEPTH, BOUNDED_STRING), True),
-        (ParameterLocation.PATH, False, _untyped_chain(MAX_WALK_DEPTH + 1, BOUNDED_STRING), False),
-    ],
-    ids=[
-        "non-string",
-        "bounded-string",
-        "properties",
-        "pattern-properties",
-        "items",
-        "additional-properties",
-        "unbounded-additional-properties",
-        "extra-parameters-allowed",
-        "extra-parameters-forbidden",
-        "at-depth-limit",
-        "beyond-depth-limit",
-    ],
-)
-def test_has_negatable_target(location, allow_extra_parameters, schema, expected):
-    assert has_negatable_target(schema, location=location, allow_extra_parameters=allow_extra_parameters) is expected
-
-
 def _operation_with_parameters(ctx, parameters, *, version="3.0.2"):
     operation = ctx.openapi.load_operation("GET /items/{itemId}", {"parameters": parameters}, version=version)
     return operation
@@ -2558,7 +2523,8 @@ def test_unnegatable_path_falls_back_to_positive(ctx):
         pytest.param({"oneOf": [{"type": "string"}, {"type": "integer", "minimum": 0}]}, "3.1.0", id="one-of-integer"),
         pytest.param({"anyOf": [{"type": "integer"}, {}]}, "3.1.0", id="empty-branch"),
         pytest.param({"anyOf": [{"type": "integer"}, True]}, "3.1.0", id="true-branch"),
-        pytest.param({"properties": {"x": {"minLength": 1}}}, "3.0.2", id="untyped-object-min-length-one-property"),
+        pytest.param({"properties": {"x": {"minLength": 2}}}, "3.0.2", id="untyped-properties"),
+        pytest.param({"type": "string", "minLength": 1, "nullable": True}, "3.0.2", id="nullable"),
         pytest.param({"type": "string", "nullable": False}, "3.0.2", id="not-nullable"),
     ],
 )
@@ -2673,11 +2639,16 @@ def test_omitting_required_header_next_to_explicit_one_is_negative(ctx):
     )
 
 
-def test_untyped_path_object_is_negated_through_its_properties(ctx):
-    # Without a `type` the path value may be an object, so a property constraint is something to violate.
-    operation = _operation_with_parameters(
-        ctx, [{**PLAIN_STRING_PARAMETER, "schema": {"properties": {"x": {"minLength": 2}}}}]
-    )
+@pytest.mark.parametrize(
+    "path_schema",
+    [
+        {"maxLength": 3},
+        {"anyOf": [{"type": "integer"}, False]},
+    ],
+    ids=["untyped", "false-branch"],
+)
+def test_path_text_is_negated(ctx, path_schema):
+    operation = _operation_with_parameters(ctx, [{**PLAIN_STRING_PARAMETER, "schema": path_schema}], version="3.1.0")
     modes = [
         case.meta.components[ParameterLocation.PATH].mode
         for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 10)

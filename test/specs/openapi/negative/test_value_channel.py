@@ -465,20 +465,11 @@ def test_value_channel_breaks_one_parameter_value(ctx, location):
     ] == [(ParameterLocation(location), ("enum",), "alpha", "__not_in_enum__")]
 
 
-@pytest.mark.parametrize(
-    ("location", "parameter_schema", "keyword"),
-    [
-        # Dropping a single character leaves an empty segment, which routes to another URL.
-        (ParameterLocation.PATH, {"type": "string", "minLength": 1, "maxLength": 5}, "minLength"),
-        # The broken integer `4` reads off the wire as the valid string "4".
-        (ParameterLocation.QUERY, {"type": ["integer", "string"], "maximum": 3}, "maximum"),
-    ],
-    ids=["empty-path-segment", "valid-on-the-wire"],
-)
-def test_value_channel_skips_breaks_the_server_cannot_see(location, parameter_schema, keyword):
+# Dropping a single character leaves an empty segment, which routes to another URL.
+def test_value_channel_keeps_path_segments_non_empty():
     schema = {
         "type": "object",
-        "properties": {"id": parameter_schema},
+        "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 5}},
         "required": ["id"],
         "additionalProperties": False,
     }
@@ -487,7 +478,7 @@ def test_value_channel_skips_breaks_the_server_cannot_see(location, parameter_sc
             negative_strategy(
                 schema,
                 operation_label="GET /items/{id}",
-                location=location,
+                location=ParameterLocation.PATH,
                 media_type=None,
                 custom_formats=get_default_format_strategies(),
                 generation_config=GenerationConfig(),
@@ -496,7 +487,7 @@ def test_value_channel_skips_breaks_the_server_cannot_see(location, parameter_sc
             lambda result: (
                 result.meta is not None
                 and any(
-                    mutation.channel == MutationChannel.VALUE and mutation.keywords == (keyword,)
+                    mutation.channel == MutationChannel.VALUE and mutation.keywords == ("minLength",)
                     for mutation in result.meta.mutations
                 )
             ),

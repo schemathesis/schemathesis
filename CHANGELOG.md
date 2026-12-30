@@ -62,6 +62,8 @@
 - Hangs and exhausted memory in negative testing when many schemas refer to each other.
 - `filter_too_much` errors and always-empty request bodies for `application/x-www-form-urlencoded` with a `string` schema.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
+- Valid parameter values in negative fuzzing-phase test cases, like lists for nullable query strings.
+- `filter_too_much` errors in negative mode for nullable path parameters with `minLength: 1`.
 - `filter_too_much` errors in negative mode for XML request bodies with a `string` schema.
 - Required headers set by hooks missing from a coverage-phase request when their value is invalid.
 

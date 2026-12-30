@@ -798,6 +798,9 @@ def is_negatable_keyword(key: str, value: Any, *, location: ParameterLocation, a
     if key == "nullable":
         # `nullable: true` becomes a `null` alternative when the schema is read; what is left constrains nothing.
         return False
+    if key == "collectionFormat":
+        # Tells how items are joined, not which ones are valid.
+        return False
     if location.is_in_header and key == "format" and value in PLAIN_HEADER_FORMATS:
         # Any string satisfies the header schema, so a value outside the injected format is still valid.
         return False
@@ -819,43 +822,22 @@ def is_negatable_keyword(key: str, value: Any, *, location: ParameterLocation, a
     )
 
 
-def has_negatable_target(
-    schema: Schema, *, location: ParameterLocation, allow_extra_parameters: bool, depth: int = 0
-) -> bool:
-    """Whether any operator would find something to negate here or at a target nested below.
-
-    Mirrors the mutation walk: a parameter is ruled out only when both operators decline every reachable target.
-    """
-    if not isinstance(schema, dict) or depth > MAX_WALK_DEPTH:
-        return False
-    # `change_type` only declines where the value serializes to a string anyway.
-    types = get_types(schema)
-    if "type" in schema and "string" not in types:
+def can_negate_path_value(schema: JsonValue) -> bool:
+    """Whether some text in a path violates the schema."""
+    if not isinstance(schema, dict):
+        return schema is False
+    if "string" not in get_types(schema):
         return True
-    applicable = {keyword for name in types for keyword in TYPE_SPECIFIC_KEYS.get(name, ())}
-
-    # Keywords of other types hold for any value of the declared ones, so negating them is unsatisfiable.
-    def applies(keyword: str) -> bool:
-        return keyword in applicable or keyword not in ALL_TYPE_SPECIFIC_KEYS
-
-    if any(
-        applies(key)
-        and is_negatable_keyword(key, value, location=location, allow_extra_parameters=allow_extra_parameters)
-        for key, value in schema.items()
-    ):
-        return True
-    nested: list[Any] = []
-    for keyword in ("properties", "patternProperties"):
-        value = schema.get(keyword)
-        if isinstance(value, dict) and applies(keyword):
-            nested.extend(value.values())
-    for keyword in ("items", "additionalProperties"):
-        if applies(keyword):
-            nested.append(schema.get(keyword))
-    return any(
-        has_negatable_target(child, location=location, allow_extra_parameters=allow_extra_parameters, depth=depth + 1)
-        for child in nested
-    )
+    for key, value in schema.items():
+        # Path values arrive as strings, so keywords of other types never apply to them.
+        if key in ALL_TYPE_SPECIFIC_KEYS and key not in TYPE_SPECIFIC_KEYS["string"]:
+            continue
+        if key in ("anyOf", "oneOf") and isinstance(value, list):
+            if all(can_negate_path_value(branch) for branch in value):
+                return True
+        elif is_negatable_keyword(key, value, location=ParameterLocation.PATH, allow_extra_parameters=False):
+            return True
+    return False
 
 
 def negate_constraints(ctx: MutationContext, draw: Draw, schema: Schema) -> Mutation | None:

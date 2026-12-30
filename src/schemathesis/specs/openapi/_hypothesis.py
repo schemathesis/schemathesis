@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Container, Sequence
+from collections.abc import Collection, Container
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -72,7 +72,6 @@ from schemathesis.resources import PoolDraw, SemanticDraw
 from schemathesis.schemas import APIOperation
 from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiBody,
-    OpenApiParameter,
     OpenApiParameterSet,
     build_constants_overlay_strategy,
     collect_object_properties,
@@ -92,6 +91,7 @@ from schemathesis.specs.openapi.formats import (
 )
 from schemathesis.specs.openapi.headers import PLAIN_HEADER_FORMATS, get_header_format_strategies
 from schemathesis.specs.openapi.negative import (
+    SentValueCheck,
     negative_strategy,
     reject_without_negated_values,
     wrap_before_generate_hook_for_generated_value,
@@ -99,7 +99,7 @@ from schemathesis.specs.openapi.negative import (
     wrap_flatmap_hook_for_generated_value,
     wrap_map_hook_for_generated_value,
 )
-from schemathesis.specs.openapi.negative.mutations import has_negatable_target
+from schemathesis.specs.openapi.negative.mutations import can_negate_path_value
 from schemathesis.specs.openapi.negative.utils import is_binary_format
 from schemathesis.transport.serialization import Binary, quote_all
 
@@ -953,15 +953,7 @@ def can_negate_path_parameters(operation: APIOperation) -> bool:
     parameters = cast(OpenApiParameterSet, operation.path_parameters).schema["properties"]
     if not parameters:
         return True
-    # Path values are sent as strings, so type changes vanish and only constraint keywords can be negated.
-    return any(
-        has_negatable_target(
-            parameter,
-            location=ParameterLocation.PATH,
-            allow_extra_parameters=operation.schema.config.generation.allow_extra_parameters,
-        )
-        for parameter in parameters.values()
-    )
+    return any(can_negate_path_value(parameter) for parameter in parameters.values())
 
 
 def can_negate_headers(operation: APIOperation, location: ParameterLocation) -> bool:
@@ -1210,7 +1202,7 @@ def make_positive_strategy(
     name_to_uri: dict[str, str] | None = None,
     validation_schema: JsonSchema | None = None,
     target_descriptors: tuple | None = None,
-    parameters: Sequence[OpenApiParameter] = (),
+    stays_invalid: SentValueCheck | None = None,
 ) -> st.SearchStrategy:
     """Strategy for generating values that fit the schema."""
     schema = snapped_float32_clone(schema)
@@ -1281,7 +1273,7 @@ def make_negative_strategy(
     name_to_uri: dict[str, str] | None = None,
     validation_schema: JsonSchema | None = None,
     target_descriptors: tuple | None = None,
-    parameters: Sequence[OpenApiParameter] = (),
+    stays_invalid: SentValueCheck | None = None,
 ) -> st.SearchStrategy:
     custom_formats = _build_custom_formats(
         generation_config, GenerationMode.NEGATIVE, is_xml=media_types.is_xml_lenient(media_type)
@@ -1298,7 +1290,7 @@ def make_negative_strategy(
             validation_schema=validation_schema,
             name_to_uri=name_to_uri,
             target_descriptors=target_descriptors,
-            parameters=parameters,
+            stays_invalid=stays_invalid,
         )
     )
 

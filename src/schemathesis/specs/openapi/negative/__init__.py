@@ -22,14 +22,13 @@ from schemathesis.core.jsonschema import (
     STANDARD_FORMATS,
     VALIDATED_FORMATS_BY_DRAFT,
     property_schemas,
-    resolve_ref_keeping_bundle,
     supplemental_formats,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
 from schemathesis.core.media_types import is_json, is_json_sequence, is_xml_lenient
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import deepclone, query_value_as_sent, to_wire_string, to_wire_text
+from schemathesis.core.transforms import deepclone
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.generation.jsonschema.builder import build, unreadable_schema_error
@@ -50,26 +49,15 @@ from schemathesis.specs.openapi.negative.value_channel import (
     collect_value_targets,
     has_value_targets,
 )
-from schemathesis.specs.openapi.serialization import (
-    expanded_member,
-    inner_array_separator,
-    inner_array_text,
-    sends_members_as_query_parameters,
-)
-from schemathesis.specs.openapi.utils import (
-    array_separator,
-    parameter_types,
-    sent_text_is_valid,
-    wire_items_are_valid,
-    xml_null_readings,
-)
+from schemathesis.specs.openapi.utils import xml_null_readings
 from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
 
 SYNTAX_FUZZING_PROBABILITY = 0.25
 VALUE_CHANNEL_PROBABILITY = 0.3
+# Arguments: parameter name, values of all parameters, their mutations, validator replacing the parameter's own.
+SentValueCheck = Callable[[str, dict[str, Any], Sequence[Mutation], jsonschema_rs.Validator | None], bool]
 
 if TYPE_CHECKING:
-    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
     from schemathesis.specs.openapi.negative.types import Draw, Schema
 
 
@@ -264,40 +252,6 @@ def _strip_binary(value: Any) -> Any:
     return value
 
 
-def _sent_array_separator(definition: JsonSchemaObject, location: ParameterLocation) -> str | None:
-    # Exploded label-style arrays join items with `.`, which is never percent-encoded.
-    if definition.get("style") == "label" and definition.get("explode", False):
-        return "."
-    return array_separator(definition, location)
-
-
-def _array_reads_as_valid(
-    item: object,
-    separator: str | None,
-    inner_separator: str | None,
-    schema: JsonSchema,
-    is_valid: Callable[[object], bool],
-) -> bool:
-    items = item if isinstance(item, list) else [] if item is None else [item]
-    if separator is None and any(isinstance(element, (dict, list)) for element in items):
-        return False
-    # Joined items go out as text, an object or array among them as JSON unless arrays have their own separator.
-    texts = [
-        to_wire_text(element) if inner_separator is None else inner_array_text(element, inner_separator)
-        for element in items
-    ]
-    if separator is not None:
-        texts = separator.join(texts).split(separator)
-    return (texts in ([], [""]) and is_valid([])) or wire_items_are_valid(
-        texts, is_valid, schema, inner_separator=inner_separator
-    )
-
-
-def _object_reads_as_valid(item: object, is_valid: Callable[[object], bool]) -> bool:
-    text = "" if item is None else to_wire_text(item)
-    return (text == "" and is_valid({})) or is_valid({"": text})
-
-
 def reject_without_negated_values(generation_config: GenerationConfig) -> NoReturn:
     """Leave out a case of an operation that has nothing to negate, or its whole test in negative-only mode."""
     if generation_config.modes == [GenerationMode.NEGATIVE]:
@@ -317,14 +271,14 @@ def negative_strategy(
     validation_schema: JsonSchema | None = None,
     name_to_uri: dict[str, str] | None = None,
     target_descriptors: tuple[MutationTargetDescriptor, ...] | None = None,
-    parameters: Sequence[OpenApiParameter] = (),
+    stays_invalid: SentValueCheck | None = None,
     alphabet: Alphabet | None = None,
     format_lengths: dict[str, FormatLengths] | None = None,
 ) -> st.SearchStrategy:
     """Strategy for `GeneratedValue` instances that do not match `schema`, with mutation metadata.
 
     `validation_schema`, with `prefixItems` intact, only builds the runtime validator; defaults to `schema`.
-    `parameters` tell how the server splits a value sent for an array or object parameter.
+    `stays_invalid` tells whether a mutated parameter is still invalid once servers read what is sent for it.
     `alphabet` and `format_lengths` replace the ones of Open API values.
     """
     # Draws from the mutated schema are filtered against the original one
@@ -368,86 +322,28 @@ def negative_strategy(
     if is_sent_as_text:
         container = validation_schema if validation_schema is not None else schema
         assert isinstance(container, dict)
-        # Without `required`, a single parameter is checked against its own schema.
-        parameter_cache_key = CacheKey(
-            operation_label,
-            location,
-            {key: value for key, value in container.items() if key != "required"},
-            validator_cls,
-            frozenset(custom_formats),
-        )
         schemas_by_parameter = property_schemas(container)
-        types_by_parameter = {name: parameter_types(subschema) for name, subschema in schemas_by_parameter.items()}
-        separators_by_array_parameter = {
-            parameter.name: _sent_array_separator(parameter.definition, parameter.location)
-            for parameter in parameters
-            if "array" in types_by_parameter.get(parameter.name, [])
-        }
-        inner_separators_by_array_parameter = {
-            parameter.name: inner_array_separator(parameter.definition)
-            for parameter in parameters
-            if parameter.name in separators_by_array_parameter
-        }
-        exploded_object_parameters = {
-            parameter.name
-            for parameter in parameters
-            if location == ParameterLocation.QUERY and sends_members_as_query_parameters(parameter.definition)
-        }
 
-    def array_reads_as_valid(key: str, item: object, is_valid: Callable[[object], bool]) -> bool:
-        return _array_reads_as_valid(
-            item,
-            separators_by_array_parameter[key],
-            inner_separators_by_array_parameter[key],
-            schemas_by_parameter[key],
-            is_valid,
-        )
-
-    def parameter_reads_as_valid(name: str | int, item: object, validator: jsonschema_rs.Validator) -> bool:
-        key = str(name)
-        types = types_by_parameter.get(key, [])
-        # Without a style that joins items or splits members, the value goes out as the transport writes it.
-        if (
-            location == ParameterLocation.QUERY
-            and separators_by_array_parameter.get(key) is None
-            and "object" not in types
-        ):
-            item = query_value_as_sent(item)
-
-        def is_valid(reading: object) -> bool:
-            return validator.is_valid({name: reading})
-
-        if key in exploded_object_parameters and isinstance(item, dict):
-            # Members go out as separate parameters, a nested object as bracketed keys the server reads apart.
-            return is_valid(
-                {
-                    sent: value
-                    for member, child in item.items()
-                    for sent, value in expanded_member(member, child).items()
-                }
-            )
-        if item is not None and not isinstance(item, (str, int, float, list)):
-            # Only a parameter declared as an array sends an object, as one item written as JSON.
-            return (
-                key in separators_by_array_parameter
-                and resolve_ref_keeping_bundle(as_object_schema(schemas_by_parameter[key])).get("type") == "array"
-                and array_reads_as_valid(key, item, is_valid)
-            )
-        if not isinstance(item, list) and sent_text_is_valid(to_wire_string(item), is_valid, types):
-            return True
-        # Serialization reshapes a value for a container: `0` for an array goes out as `[0]`, for an object as `{"": 0}`.
-        if key in separators_by_array_parameter and array_reads_as_valid(key, item, is_valid):
-            return True
-        return "object" in types and _object_reads_as_valid(item, is_valid)
-
-    def mutated_parameter_reads_as_valid(
-        value: dict[str, Any], metadata: MutationMetadata, validator: jsonschema_rs.Validator
+    def is_negative_as_sent(
+        values: dict[str, Any], mutations: Sequence[Mutation], *, negates_format: bool = False
     ) -> bool:
-        return any(
-            parameter_reads_as_valid(mutation.path[0], value[mutation.path[0]], validator)
-            for mutation in metadata.mutations
-            if mutation.path and mutation.path[0] in value
-        )
+        """Whether every mutated parameter is still invalid once sent."""
+        if stays_invalid is None:
+            return True
+        for name in {str(mutation.path[0]) for mutation in mutations if mutation.path}:
+            # Any value fits a custom format unless a validator rejects it on principle.
+            parameter_validator = (
+                get_validator_rejecting_custom_formats(
+                    CacheKey(
+                        operation_label, location, schemas_by_parameter[name], validator_cls, frozenset(custom_formats)
+                    )
+                )
+                if negates_format and name in schemas_by_parameter
+                else None
+            )
+            if not stays_invalid(name, values, mutations, parameter_validator):
+                return False
+        return True
 
     # Header names and values follow the same character rules for every caller.
     if alphabet is None:
@@ -476,17 +372,12 @@ def negative_strategy(
         negates_format = _negates_format(metadata)
         chosen = validator if negates_format else get_validator_ignoring_custom_formats(validator_cache_key)
         if is_sent_as_text:
-            parameter_validator = (
-                get_validator_rejecting_custom_formats(parameter_cache_key)
-                if negates_format
-                else get_validator_ignoring_custom_formats(parameter_cache_key)
-            )
             strategy = strategy.filter(
                 lambda value: (
                     filter_values(value, chosen)
                     # Parameter containers are always objects.
-                    and not mutated_parameter_reads_as_valid(
-                        cast("dict[str, Any]", value), metadata, parameter_validator
+                    and is_negative_as_sent(
+                        cast("dict[str, Any]", value), metadata.mutations, negates_format=negates_format
                     )
                 )
             )
@@ -542,11 +433,7 @@ def negative_strategy(
             # An emptied path parameter leaves a URL of another operation.
             if location == ParameterLocation.PATH and mutation.new_value == "":
                 return False
-            container = cast("dict[str, Any]", value)
-            name = mutation.path[0]
-            return name not in container or not parameter_reads_as_valid(
-                name, container[name], get_validator_ignoring_custom_formats(parameter_cache_key)
-            )
+            return is_negative_as_sent(cast("dict[str, Any]", value), (mutation,))
 
         # Failing every format would pass an unchanged valid value with a format field as negative data
         mutated_strategy = _with_value_channel(
