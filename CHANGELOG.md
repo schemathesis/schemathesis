@@ -290,6 +290,7 @@
 - Sporadic `KeyError` runtime errors with multiple workers on free-threaded Python.
 - `st replay` marking failures as fixed for delimited arrays, `allowReserved` and `style: cookie` parameters.
 - Operations stuck on a refused user when the WFC auth document lists several users.
+- Runtime errors or missing credentials with configured auth when a hook sets `case.query` to a string or pairs.
 - Random credentials in requests meant to have none after a WFC user is refused.
 - Coverage phase staying on a refused user when the WFC auth document lists several.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.

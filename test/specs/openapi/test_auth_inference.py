@@ -13,6 +13,7 @@ from schemathesis.core.error_feedback import (
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.engine.recorder import ScenarioRecorder
+from schemathesis.engine.run import PhaseName
 from schemathesis.specs.openapi.auth_inference import record_auth_inference
 from test.apps.catalog.openapi.modifiers.stateful import RequireBearerAuth
 from test.apps.catalog.openapi.modifiers.under_declared_security import (
@@ -20,7 +21,7 @@ from test.apps.catalog.openapi.modifiers.under_declared_security import (
     DocumentResponseStatus,
     RespondWithStatus,
 )
-from test.utils import refusing_url
+from test.utils import EventStream, refusing_url
 
 VALID_TOKEN = "real-token"
 
@@ -219,6 +220,35 @@ def test_rejected_response_is_checked_when_max_time_cuts_the_retry_with_credenti
     finally:
         release.set()
     assert result == snapshot_cli
+
+
+def test_engine_run_adds_inferred_key_to_query_string_set_by_hook(ctx):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"})]}}},
+        components={"securitySchemes": {"Key": {"type": "apiKey", "in": "query", "name": "key"}}},
+    )
+    sent = []
+
+    @app.route("/items")
+    def items():
+        sent.append(request.query_string.decode())
+        return jsonify({}), 200 if request.args.get("key") == "valid" else 401
+
+    config = schemathesis.Config.from_dict({"auth": {"openapi": {"Key": {"api_key": "valid"}}}})
+    schema = ctx.openapi.load_app_schema(app, config=config)
+
+    @schema.hook
+    def map_case(context, case):
+        case.query = "page=1"
+        return case
+
+    stream = EventStream(schema, phases=[PhaseName.COVERAGE]).execute()
+
+    stream.assert_no_errors()
+
+    # Cases generated before the first response get the key too.
+    assert sent[0] == "page=1"
+    assert set(sent[1:]) == {"page=1&key=valid"}
 
 
 def test_engine_run_keeps_hook_authorization_header_after_inference(ctx):

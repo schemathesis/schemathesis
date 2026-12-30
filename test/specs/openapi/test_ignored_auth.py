@@ -6,7 +6,7 @@ from typing import Annotated
 import pytest
 import requests
 from fastapi import FastAPI, Header, HTTPException, Security, status
-from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security import APIKeyHeader, APIKeyQuery, HTTPAuthorizationCredentials, HTTPBearer
 from flask import jsonify, redirect, request
 from hypothesis import Phase, given, settings
 from hypothesis import strategies as st
@@ -480,6 +480,18 @@ def _login_in_case(context, case):
     return case
 
 
+def _login_in_case_with_query_string(context, case):
+    _login_in_case(context, case)
+    case.query = "page=1&key=valid"
+    return case
+
+
+def _login_in_case_with_query_pairs(context, case):
+    _login_in_case(context, case)
+    case.query = [("page", "1"), ("key", "valid")]
+    return case
+
+
 def _login_before_call(context, case, kwargs):
     _login_in_case(context, case)
 
@@ -545,11 +557,13 @@ def _api_with_every_credential_location(ctx, logged_in, *, enforces_auth):
     "hooks",
     [
         {"map_case": _login_in_case},
+        {"map_case": _login_in_case_with_query_string},
+        {"map_case": _login_in_case_with_query_pairs},
         {"map_headers": _login_in_headers, "map_cookies": _login_in_cookies, "map_query": _login_in_query},
         {"before_call": _login_before_call},
         {"before_call": _login_in_kwargs},
     ],
-    ids=["map-case", "map-containers", "before-call", "before-call-kwargs"],
+    ids=["map-case", "query-string", "query-pairs", "map-containers", "before-call", "before-call-kwargs"],
 )
 def test_credentials_set_by_hooks(ctx, hooks, enforces_auth):
     for name, hook in hooks.items():
@@ -771,20 +785,21 @@ def test_explicit_authorization_header_beside_other_declared_scheme():
     )
 
 
-# A probe missing another required header gets a validation error instead of an auth verdict.
-def test_invalid_auth_probe_keeps_other_headers():
+# A probe missing another required parameter gets a validation error instead of an auth verdict.
+@pytest.mark.parametrize(("scheme", "argument"), [(APIKeyHeader, "headers"), (APIKeyQuery, "params")])
+def test_invalid_auth_probe_keeps_other_parameters(scheme, argument):
     app = FastAPI()
-    api_key = APIKeyHeader(name="X-API-Key", auto_error=False)
+    api_key = scheme(name="X-API-Key", auto_error=False)
 
     @app.get("/", responses={200: {"model": {}}, 401: {"model": {}}})
-    def root(x_tenant: Annotated[str, Header()], credentials: Annotated[str | None, Security(api_key)]):
+    def root(x_tenant: Annotated[str, Header()], page: int, credentials: Annotated[str | None, Security(api_key)]):
         if credentials != "valid":
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
-        return {"tenant": x_tenant}
+        return {"tenant": x_tenant, "page": page}
 
     schema = schemathesis.openapi.from_asgi("/openapi.json", app)
-    schema["/"]["GET"].Case(headers={"x-tenant": "acme"}).call_and_validate(
-        session=ASGIClient(app), headers={"X-API-Key": "valid"}, checks=[ignored_auth]
+    schema["/"]["GET"].Case(headers={"x-tenant": "acme"}, query="page=1").call_and_validate(
+        session=ASGIClient(app), checks=[ignored_auth], **{argument: {"X-API-Key": "valid"}}
     )
 
 
@@ -1021,7 +1036,7 @@ UNDECLARED_CREDENTIALS_EXPECTED = pytest.mark.parametrize(
 
 @pytest.mark.hypothesis_nested
 @UNDECLARED_CREDENTIALS_EXPECTED
-@pytest.mark.parametrize("container", ["headers", "query", "cookies"])
+@pytest.mark.parametrize("container", ["headers", "query", "query-string", "cookies"])
 def test_undeclared_credentials_from_custom_auth(ctx, container, enforces_auth, expected):
     schema = _undeclared_credentials_api(ctx, enforces_auth=enforces_auth)
 
@@ -1031,7 +1046,10 @@ def test_undeclared_credentials_from_custom_auth(ctx, container, enforces_auth, 
             return "first"
 
         def set(self, case, data, context):
-            getattr(case, container)["X-Key" if container == "headers" else "key"] = data
+            if container == "query-string":
+                case.query = f"page=1&key={data}"
+            else:
+                getattr(case, container)["X-Key" if container == "headers" else "key"] = data
 
     _assert_ignored_auth_failures(schema, expected)
 

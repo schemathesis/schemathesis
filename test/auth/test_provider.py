@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 import requests
@@ -419,6 +420,37 @@ def test_reapply_auth_refetches_only_expired_tokens(ctx, register, refresh_inter
     generated = len(tokens)
     case.reapply_auth()
     assert (case.call().json(), len(tokens) - generated) == ({"authorization": f"Bearer {tokens[-1]}"}, refetches)
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("?page=%201&k%65y=old&flag", "page=%201&flag&key=token-2"),
+        ([("page", "1"), ("page", "2"), ("key", "old")], "page=1&page=2&key=token-2"),
+        ("page=1", "page=1&key=token-2"),
+    ],
+    ids=["string", "pairs", "string-without-key"],
+)
+def test_reapply_auth_replaces_key_in_query_set_by_hook(ctx, query, expected):
+    schema = _wsgi_echo_authorization(ctx)
+    tokens = []
+
+    @schema.auth(refresh_interval=0)
+    class Counting:
+        def get(self, case, context):
+            tokens.append(f"token-{len(tokens) + 1}")
+            return tokens[-1]
+
+        def set(self, case, data, context):
+            case.query["key"] = data
+
+    (case,) = generate_many(schema["/echo"]["GET"].as_strategy(), 1)
+    tokens.clear()
+    case.query = query
+    case.reapply_auth()
+    case.reapply_auth()
+
+    assert urlsplit(case.call().request.url).query == expected
 
 
 def test_reapply_auth_keeps_credentials_it_did_not_set(ctx):

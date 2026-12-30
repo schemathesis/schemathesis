@@ -5,10 +5,10 @@ from __future__ import annotations
 from base64 import b64encode
 from collections.abc import MutableMapping
 from http.cookies import CookieError, SimpleCookie
-from typing import TYPE_CHECKING, Any
-from urllib.parse import unquote_plus
+from typing import TYPE_CHECKING, Any, cast
 
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.transport.prepare import query_by_name, without_query_parameters
 
 if TYPE_CHECKING:
     from schemathesis.checks import CheckContext
@@ -45,12 +45,13 @@ def set_invalid_auth(case: Case, parameter: SecurityParameter) -> None:
     if parameter.location not in _CREDENTIAL_LOCATIONS:
         return
     attr_name = parameter.location.container_name
-    container = getattr(case, attr_name)
-    # Negative-mode cases may replace the container with a non-mapping; reset to a fresh dict.
-    if not isinstance(container, MutableMapping):
-        container = {}
-    container[parameter.name] = _invalid_value_for(parameter)
-    setattr(case, attr_name, container)
+    with query_by_name(case):
+        container = getattr(case, attr_name)
+        # Negative-mode cases may replace the container with a non-mapping; reset to a fresh dict.
+        if not isinstance(container, MutableMapping):
+            container = {}
+        container[parameter.name] = _invalid_value_for(parameter)
+        setattr(case, attr_name, container)
 
 
 def get_security_parameters(operation: APIOperation) -> list[SecurityParameter]:
@@ -81,10 +82,8 @@ def remove_auth_from_container(
                 container.pop(parameter.name, None)
 
 
-def remove_auth_from_query_string(query: str, security_parameters: list[SecurityParameter]) -> str:
-    """Strip auth parameters from a query string, leaving the rest as written."""
-    names = {parameter.name for parameter in security_parameters if parameter.location == ParameterLocation.QUERY}
-    return "&".join(part for part in query.lstrip("?").split("&") if unquote_plus(part.partition("=")[0]) not in names)
+def _query_names(security_parameters: list[SecurityParameter]) -> set[str]:
+    return {parameter.name for parameter in security_parameters if parameter.location == ParameterLocation.QUERY}
 
 
 def parse_cookie_header(value: str) -> SimpleCookie | None:
@@ -115,20 +114,18 @@ def remove_auth_from_cookie_header(headers: MutableMapping[str, str], name: str)
 def remove_auth(case: Case, security_parameters: list[SecurityParameter]) -> Case:
     """Return a copy of `case` with the listed security parameters scrubbed; the new case has a fresh id."""
     headers = case.headers.copy()
-    query = case.query.copy()
     cookies = case.cookies.copy()
     for parameter in security_parameters:
         name = parameter.name
         if parameter.location == ParameterLocation.HEADER and headers:
             headers.pop(name, None)
-        if parameter.location == ParameterLocation.QUERY and query:
-            query.pop(name, None)
         if parameter.location == ParameterLocation.COOKIE:
             if cookies:
                 cookies.pop(name, None)
             if headers:
                 remove_auth_from_cookie_header(headers, name)
-    return case.derive(headers=headers, query=query, cookies=cookies)
+    query = without_query_parameters(case.query, _query_names(security_parameters))
+    return case.derive(headers=headers, query=cast("dict[str, Any]", query), cookies=cookies)
 
 
 def build_retry_transport_kwargs(
@@ -145,7 +142,7 @@ def build_retry_transport_kwargs(
                 remove_auth_from_container(container, security_parameters, location=location)
                 kwargs[container_name] = container
             elif container_name == "params" and isinstance(container, str):
-                kwargs[container_name] = remove_auth_from_query_string(container, security_parameters)
+                kwargs[container_name] = without_query_parameters(container, _query_names(security_parameters))
     # A configured `Cookie` header would otherwise re-add the auth cookie to every retried request.
     headers = kwargs.get("headers")
     if isinstance(headers, dict):
