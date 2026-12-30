@@ -19,6 +19,7 @@ from schemathesis.openapi.checks import (
     JsonSchemaError,
     MissingContentType,
 )
+from schemathesis.specs.openapi.adapter.security import has_effective_optional_auth
 from schemathesis.specs.openapi.content_keywords import ContentSchemaViolation
 from schemathesis.specs.openapi.converter import branch_discriminator_values
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
@@ -34,7 +35,9 @@ _SURROGATE_ESCAPE_RE = re.compile(r"\\u[Dd][89a-fA-F][0-9a-fA-F]{2}")
 
 
 def documents_checked_part(schema: OpenApiSchema, check_name: str, operation: APIOperation, response: Response) -> bool:
-    """Whether the schema documents the part of `response` a conformance check validates; `True` for other checks."""
+    """Whether the schema documents what the check compares `response` with; `True` for checks that need nothing."""
+    if check_name == "ignored_auth":
+        return not has_effective_optional_auth(operation, schema.raw_schema)
     if check_name == "content_type_conformance":
         return bool(schema.get_content_types(operation, response))
     if check_name not in ("response_headers_conformance", "response_schema_conformance"):

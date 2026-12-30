@@ -1,0 +1,11 @@
+Exit code: 2
+---
+Stdout:
+
+Replaying 1 case from /tmp/.schemathesis/default/cache/crashes/<SCHEMA>
+
+  ! ERROR  pkg.Users/GetUser
+
+    ! ignored_auth  the UNAVAILABLE response does not show whether the failure is fixed
+
+============================== 1 errored in 1.00s ==============================
