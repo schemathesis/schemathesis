@@ -23,11 +23,11 @@ from schemathesis.core.jsonschema import (
     BundleError,
     Bundler,
     bundled_name,
+    collect_object_properties,
     iter_composed,
     make_validator,
     passes_validator,
     property_schemas,
-    resolve_bundled_ref,
     resolve_ref_in_bundle_of,
     resolve_ref_in_own_bundle,
     resolve_ref_keeping_bundle,
@@ -269,39 +269,6 @@ def _is_generatable_constant(value: ConstantValue, generation_config: Generation
         except UnicodeEncodeError:
             return False
     return True
-
-
-def collect_object_properties(schema: JsonSchemaObject) -> tuple[dict[str, JsonSchema], list[str]]:
-    """Properties and required names an object schema declares, including referenced `allOf` branches.
-
-    The first declaration wins. Without branches, the result is the schema's own containers; do not modify it.
-    """
-    if "allOf" not in schema:
-        declared, names = schema.get("properties"), schema.get("required")
-        return (declared if isinstance(declared, dict) else {}), (names if isinstance(names, list) else [])
-    bundled = schema.get(BUNDLE_STORAGE_KEY)
-    properties: dict[str, JsonSchema] = {}
-    required: list[str] = []
-    visited: list[JsonSchemaObject] = []
-    pending = [schema]
-    while pending:
-        branch = pending.pop()
-        # A branch reached again, e.g. through a reference cycle, adds nothing new.
-        if branch in visited:
-            continue
-        visited.append(branch)
-        declared = branch.get("properties")
-        if isinstance(declared, dict):
-            properties = declared | properties
-        names = branch.get("required")
-        if isinstance(names, list):
-            required.extend(names)
-        branches = branch.get("allOf")
-        if isinstance(branches, list):
-            pending.extend(
-                [resolve_bundled_ref(item, bundled) for item in reversed(branches) if isinstance(item, dict)]
-            )
-    return properties, required
 
 
 def build_constants_overlay_strategy(

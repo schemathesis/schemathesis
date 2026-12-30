@@ -10,6 +10,7 @@ import jsonschema_rs
 
 from schemathesis.core import media_types
 from schemathesis.core.jsonschema import (
+    collect_object_properties,
     resolve_ref_in_bundle_of,
     resolve_ref_in_own_bundle,
     resolve_ref_keeping_bundle,
@@ -229,9 +230,6 @@ def _serialize_querystring_other_media_type(name: str, media_type: str) -> Calla
 
 
 def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[ParameterValues], ParameterValues]:
-    # The adapter package imports this module while it initializes.
-    from schemathesis.specs.openapi.adapter.parameters import collect_object_properties
-
     schema = media_type_object.get("schema", {}) if isinstance(media_type_object, Mapping) else {}
     properties = collect_object_properties(resolve_ref_in_own_bundle(schema))[0] if isinstance(schema, dict) else {}
     encoding = media_type_object.get("encoding", {}) if isinstance(media_type_object, Mapping) else {}

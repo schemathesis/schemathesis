@@ -24,6 +24,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.jsonschema import (
     CANONICALIZE_DRAFT_BY_VALIDATOR,
+    collect_object_properties,
     resolve_bundled_ref,
     resolve_ref_keeping_bundle,
 )
@@ -74,7 +75,6 @@ from schemathesis.specs.openapi.adapter.parameters import (
     OpenApiBody,
     OpenApiParameterSet,
     build_constants_overlay_strategy,
-    collect_object_properties,
 )
 from schemathesis.specs.openapi.diagnostics import build_unsatisfiable_schema_error
 from schemathesis.specs.openapi.formats import (
