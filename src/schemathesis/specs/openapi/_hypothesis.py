@@ -1028,7 +1028,7 @@ def _build_custom_formats(
 def _build_custom_formats_uncached(
     generation_config: GenerationConfig, mode: GenerationMode, *, is_xml: bool
 ) -> dict[str, st.SearchStrategy]:
-    custom_formats = {**get_default_format_strategies(), **STRING_FORMATS}
+    custom_formats = dict(get_default_format_strategies())
     header_values_kwargs: dict[str, Any] = {}
     if generation_config.exclude_header_characters is not None:
         header_values_kwargs["exclude_characters"] = generation_config.exclude_header_characters
@@ -1064,7 +1064,8 @@ def _build_custom_formats_uncached(
     alphabet = alphabet_for(None, generation_config, is_xml=is_xml).as_strategy()
     for name, make_strategy in get_alphabet_format_strategies().items():
         custom_formats[name] = make_strategy(alphabet)
-    return custom_formats
+    # Registered generators replace the built-in ones.
+    return {**custom_formats, **STRING_FORMATS}
 
 
 # Don't descend: these hold literal data or negate, where snapping corrupts the value or weakens the negation.

@@ -25,9 +25,7 @@ def probe(ctx: EngineContext) -> list[ProbeRun]:
     """Discover capabilities of the tested app and adapt generation to the ones it lacks."""
     probes = run(ctx)
     for result in probes:
-        if isinstance(result.probe, NullByteInHeader) and result.is_failure:
-            ctx.schema.adapt_to_null_byte_in_header_failure()
-        elif isinstance(result.probe, UnsafeCharactersInPath) and result.is_failure:
+        if isinstance(result.probe, UnsafeCharactersInPath) and result.is_failure:
             ctx.schema.adapt_to_path_decoder_rejection()
     return probes
 

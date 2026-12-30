@@ -1133,6 +1133,23 @@ def test_builtin_format_override(ctx):
             assert date.fromisoformat(case.query["start_date"]) <= today
 
 
+@pytest.mark.parametrize(
+    ("format_name", "value"),
+    [("regex", "[a-c]+"), ("json-pointer", "/users/0"), ("relative-json-pointer", "1/users")],
+    ids=["regex", "json-pointer", "relative-json-pointer"],
+)
+def test_registered_format_replaces_builtin_one(ctx, format_name, value):
+    schemathesis.openapi.format(format_name, st.just(value))
+    operation = ctx.openapi.load_operation(
+        "GET /events",
+        {
+            "parameters": [ctx.openapi.parameter("query", "value", {"type": "string", "format": format_name})],
+        },
+    )
+
+    assert generate_one(operation.as_strategy()).query == {"value": value}
+
+
 @pytest.mark.hypothesis_nested
 def test_custom_format_path_value_with_slash_is_accepted_when_explicit(ctx):
     # See GH-3571
