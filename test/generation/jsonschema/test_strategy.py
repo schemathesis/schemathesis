@@ -6,7 +6,7 @@ from fractions import Fraction
 
 import jsonschema_rs
 import pytest
-from hypothesis import Phase, assume, find, settings
+from hypothesis import Phase, assume, find, given, settings
 from hypothesis import strategies as st
 from hypothesis.errors import InvalidArgument, NoSuchExample, Unsatisfiable
 from hypothesis.internal.observability import with_observability_callback
@@ -1423,6 +1423,53 @@ def test_long_strings_are_padded(schema):
     def test(value):
         assert is_valid(value), value
         assert len(set(value)) <= 32, len(set(value))
+
+
+# Health checks stay on: they stop runs whose smallest value takes most of the generation budget.
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "string", "pattern": "^[A-Z]+$", "minLength": 12000},
+        {"type": "string", "pattern": "^[A-Z]{12000,}$"},
+        {"type": "string", "pattern": "[A-Z]+", "minLength": 12000},
+        {"type": "string", "pattern": "^[A-Z]+$", "minLength": 12000, "maxLength": 12008},
+        {"type": "string", "pattern": "^[A-Z]+$", "minLength": 17000, "maxLength": 17000},
+        {"type": "string", "pattern": "^(ab|cd){6000,}$"},
+        {"type": "string", "pattern": "^([a-z]{100}){200,}$"},
+        {"type": "string", "pattern": "^([a-z]{12000,}){2}$"},
+        {"type": "string", "pattern": "^([a-z]{1,3}-){8000,}$"},
+        {"type": "string", "pattern": "^[a-z]*[a-z0-9]{12000,}-(?:[A-Z]{12000,})?$"},
+        {"type": "string", "pattern": "^[A-Z]+$", "minLength": 40000},
+        {"type": "string", "pattern": "^(?:[0-9]|(?:[A-Z]{12000,}))$", "minLength": 2},
+        {"type": "string", "pattern": "^(?=.*([0-9]))[a-z0-9]{6000,}$"},
+    ],
+    ids=[
+        "min-length",
+        "repeat-in-pattern",
+        "unanchored",
+        "narrow-range",
+        "exact-length",
+        "group",
+        "nested-repeats",
+        "long-repeat-in-long-repeat",
+        "group-of-different-lengths",
+        "several-repeats",
+        "longer-than-buffer",
+        "alternative",
+        "lookahead",
+    ],
+)
+def test_long_pattern_strings(schema):
+    setup()
+    built = _canonical_strategy(schema, GenerationConfig(), jsonschema_rs.Draft202012Validator)
+    is_valid = jsonschema_rs.Draft202012Validator(schema, pattern_options=FANCY_REGEX_OPTIONS).is_valid
+
+    @settings(max_examples=5, deadline=None, database=None, phases=[Phase.generate])
+    @given(built)
+    def test(value):
+        assert is_valid(value), len(value)
+
+    test()
 
 
 def test_short_strings_keep_their_variety():

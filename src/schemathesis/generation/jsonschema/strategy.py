@@ -45,6 +45,7 @@ from schemathesis.core.jsonschema.patterns import (
     normalize_regex,
     pattern_length_bounds,
     python_pattern,
+    shorten_long_repeats,
     update_quantifier,
 )
 from schemathesis.core.output import truncate_json
@@ -1968,6 +1969,9 @@ def _content_check(ctx: StrategyContext, keywords: dict[str, str]) -> Callable[[
 
 def _from_pattern(pattern: str, compiled: re.Pattern[str], ctx: StrategyContext) -> SearchStrategy[str]:
     """Values the pattern matches, using as much of the alphabet as the pattern allows."""
+    shortened = shorten_long_repeats(compiled)
+    if shortened.missing:
+        return _from_pattern(pattern, shortened.compiled, ctx).map(shortened.lengthen)
     negated = negated_properties(pattern)
     if negated is not None:
         narrowed = replace(ctx.alphabet, negated=negated).as_strategy()

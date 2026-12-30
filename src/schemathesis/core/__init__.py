@@ -11,7 +11,8 @@ SCHEMATHESIS_TEST_CASE_HEADER = "X-Schemathesis-TestCaseId"
 HYPOTHESIS_IN_MEMORY_DATABASE_IDENTIFIER = ":memory:"
 INTERNAL_BUFFER_SIZE = 32 * 1024
 # Generation gives up on a value that outgrows half the buffer, spending one unit per array item and
-# two per character matched against a `pattern`. Past these sizes it never returns a value.
+# two per character matched against a `pattern`. Past these sizes it never returns a value, unless the
+# pattern repeats something that many times itself: most of such a value is copied, not drawn.
 MAX_GENERATED_ITEMS = INTERNAL_BUFFER_SIZE // 2
 MAX_GENERATED_PATTERN_MATCH_LENGTH = INTERNAL_BUFFER_SIZE // 4
 # Longest array still drawn element by element; a pattern-matched element spends budget per

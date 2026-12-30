@@ -39,6 +39,7 @@
 
 - Aborted runs, errors and missing test cases on schemas containing lone Unicode surrogates.
 - Runtime error in the coverage phase on Python dates and times in `from_dict` schemas.
+- Hangs and `Failed Health Check` errors on strings with `pattern` and `minLength` above 5000.
 - Fuzzing phase ending after about 30 requests on operations with varied XML responses.
 - `Cannot generate test data` errors after the API rejects an enum value inside a nested object.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.

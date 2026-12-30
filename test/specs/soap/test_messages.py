@@ -452,6 +452,8 @@ RESTRICTED_TYPES = {
     "least-binary-length": (restriction("xs:hexBinary", ("minLength", 2)), ""),
     "unreachable-binary-length": (restriction("xs:hexBinary", ("maxLength", 2**31 - 1)), ""),
     "long-token": (restriction("xs:token", ("minLength", 100)), ""),
+    "token-too-long-to-draw": (restriction("xs:token", ("minLength", 12_000)), ""),
+    "address-too-long-to-draw": (restriction("xs:anyURI", ("minLength", 12_000), ("maxLength", 12_008)), ""),
     "unreachable-token-length": (restriction("xs:token", ("minLength", 1), ("maxLength", 2**32)), ""),
     "integer-range": (restriction("xs:int", ("minExclusive", 1), ("maxInclusive", 3)), ""),
     "integer-digits": (restriction("xs:integer", ("totalDigits", 2)), ""),

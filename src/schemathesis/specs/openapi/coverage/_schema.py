@@ -66,6 +66,7 @@ from schemathesis.core.jsonschema.patterns import (
     pattern_requires_literal,
     pin_pattern_length,
     python_pattern,
+    shorten_long_repeats,
     without_lookaheads,
 )
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
@@ -504,6 +505,8 @@ def _pattern_strategy(
     if compiled is None:
         session.pattern_strategies[key] = None
         return None
+    shortened = shorten_long_repeats(compiled)
+    compiled = shortened.compiled
     negated = None if declared is None else negated_properties(declared)
     if negated is not None:
         narrowed = replace(alphabet, negated=negated)
@@ -512,7 +515,7 @@ def _pattern_strategy(
             alphabet = narrowed
 
     def refine(strategy: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
-        strategy = strategy.filter(matches_pattern(pattern))
+        strategy = strategy.map(shortened.lengthen).filter(matches_pattern(pattern))
         if declared is not None:
             strategy = strategy.filter(matches_pattern(declared))
         if min_length is not None and max_length is not None:
@@ -1118,7 +1121,11 @@ class CoverageContext:
                     updated = pinned
                     length_is_pinned = True
             pattern = updated
-        if min_length is not None and min_length > MAX_GENERATED_PATTERN_MATCH_LENGTH:
+        if (
+            min_length is not None
+            and min_length > MAX_GENERATED_PATTERN_MATCH_LENGTH
+            and pattern_length_bounds(pattern)[0] < min_length
+        ):
             return self._long_string_matching(schema, min_length)
         validated = fmt if fmt in STANDARD_FORMATS else None
         # A pinned length fixes every match's shape, so one format check replaces a filtered search.
@@ -4067,7 +4074,9 @@ def _negative_pattern_properties(
         compiled = compile_ecma_pattern(pattern)
         if compiled is None:
             continue
-        key = ctx.generate_from(st.from_regex(compiled).filter(matches_pattern(pattern)))
+        shortened = shorten_long_repeats(compiled)
+        names = st.from_regex(shortened.compiled).map(shortened.lengthen)
+        key = ctx.generate_from(names.filter(matches_pattern(pattern)))
         for value in cover_schema_iter(negative_ctx.at(pattern), sub_schema):
             yield NegativeValue(
                 {**template, key: value.value},

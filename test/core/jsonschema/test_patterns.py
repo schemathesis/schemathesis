@@ -1,5 +1,6 @@
 import re
 import string
+import sys
 import warnings
 from itertools import product
 
@@ -31,8 +32,10 @@ from schemathesis.core.jsonschema.patterns import (
     pattern_requires_char_outside,
     pattern_requires_literal,
     pin_pattern_length,
+    shorten_long_repeats,
     update_quantifier,
 )
+from test.utils import run_given
 
 
 @pytest.mark.parametrize(
@@ -529,6 +532,39 @@ def test_pin_pattern_length_rewrite(pattern, min_length, max_length, expected):
 )
 def test_character_rules(pattern, expected):
     assert character_rules(pattern) == expected
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "^[a-z]{1000,}$",
+        "^(a{30000}){30000}$",
+        r"^([a-z]{2000})\1$",
+        pytest.param(
+            "^(?!)[a-z]{2000,}$",
+            marks=pytest.mark.skipif(sys.version_info < (3, 13), reason="`(?!)` is an ordinary lookahead there"),
+        ),
+    ],
+    ids=["ordinary-length", "longer-than-any-string", "back-reference", "matches-nothing"],
+)
+def test_shorten_long_repeats_leaves_other_patterns_alone(pattern):
+    compiled = re.compile(pattern)
+    assert shorten_long_repeats(compiled) == (compiled, [])
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    ["^[A-Z]{12000,12008}$", "^(?:[A-Z]{12000,}|[0-9])-[a-z]{12000,}-END$"],
+    ids=["narrow-range", "repeat-after-an-alternative"],
+)
+def test_lengthened_values_match_the_original_pattern(pattern):
+    compiled = re.compile(pattern)
+    shortened = shorten_long_repeats(compiled)
+
+    @run_given(st.from_regex(shortened.compiled, fullmatch=True), max_examples=30)
+    def test(value):
+        assert len(value) < 200
+        assert compiled.search(shortened.lengthen(value)) is not None
 
 
 def test_pin_pattern_length_leaves_possessive_repeats_alone():
