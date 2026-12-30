@@ -331,10 +331,11 @@ def test_replay_attempt_with_nothing_to_compare_does_not_count_as_a_pass(
     ("check", "method", "recorded", "current", "accepted", "expected"),
     [
         ("unsupported_method", "DELETE", 200, 429, ["2xx"], "ERROR"),
+        ("not_a_server_error", "GET", 500, 429, ["2xx"], "ERROR"),
         ("not_a_server_error", "DELETE", 500, 405, ["2xx"], "FIXED"),
         ("positive_data_acceptance", "GET", 401, 401, ["2xx", "401"], "FIXED"),
     ],
-    ids=["rate-limited", "undeclared-method-refused", "status-accepted-in-config"],
+    ids=["rate-limited", "server-error-rate-limited", "undeclared-method-refused", "status-accepted-in-config"],
 )
 def test_replay_counts_only_responses_that_show_a_fix(
     cli, app_runner, ctx, tmp_path, check, method, recorded, current, accepted, expected

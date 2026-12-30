@@ -401,6 +401,10 @@ def _fail():
     return {}, 503
 
 
+def _limit_rate():
+    return {}, 429
+
+
 def _refuse_access():
     return {}, 403
 
@@ -443,6 +447,7 @@ def _allow_declared_method():
         ("not_a_server_error", _fail, _refuse_credentials, COVERAGE, True),
         ("not_a_server_error", _fail, _refuse_access, COVERAGE, True),
         ("not_a_server_error", _fail, _refuse_credentials_of_declared_method, COVERAGE, True),
+        ("not_a_server_error", _fail, _limit_rate, COVERAGE, True),
         ("not_a_server_error", _fail, _reject_everything, COVERAGE, False),
         (
             "not_a_server_error",
@@ -452,6 +457,8 @@ def _allow_declared_method():
             False,
         ),
         ("negative_data_rejection", _accept_everything, _refuse_credentials, COVERAGE, True),
+        ("negative_data_rejection", _accept_everything, _limit_rate, COVERAGE, True),
+        ("negative_data_rejection", _accept_everything, _fail, COVERAGE, True),
     ],
     ids=[
         "valid-data-unauthorized",
@@ -467,9 +474,12 @@ def _allow_declared_method():
         "server-error-hidden-by-unauthorized",
         "server-error-hidden-by-forbidden",
         "server-error-not-checked-by-undeclared-method",
+        "server-error-hidden-by-rate-limit",
         "server-error-fixed",
         "server-error-fixed-with-valid-credentials",
         "invalid-data-unauthorized",
+        "invalid-data-rate-limited",
+        "invalid-data-server-error",
     ],
 )
 def test_crash_file_is_kept_when_response_does_not_show_a_fix(
@@ -503,6 +513,17 @@ def test_crash_file_is_kept_when_response_does_not_show_a_fix(
     cli.main(arguments[0], url, f"--checks={check}", *arguments[1:])
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+def test_crash_file_is_removed_when_config_accepts_the_server_error(cli, ctx, tmp_path):
+    api = ctx.openapi.apps.failure()
+    arguments = (api.schema_url, "--checks=not_a_server_error", "--phases=fuzzing", "--max-examples=1")
+    cli.run(*arguments)
+    assert _crash_files(crash_cache_dir(tmp_path))
+
+    cli.run(*arguments, config={"checks": {"not_a_server_error": {"expected-statuses": ["2xx", "500"]}}})
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == []
 
 
 def test_crash_file_is_kept_when_hook_reports_missing_resource(cli, ctx, app_runner, tmp_path):
@@ -561,18 +582,60 @@ def _refuse_credentials_in_graphql_error():
     return {"data": None, "errors": [{"message": "Log in", "extensions": {"code": "UNAUTHENTICATED"}}]}, 200
 
 
+def _reject_graphql_query():
+    return {"errors": [{"message": "Cannot query field"}]}, 200
+
+
+def _fail_in_graphql_error():
+    return {"data": None, "errors": [{"message": "Failed", "path": ["getBooks"]}]}, 200
+
+
+def _return_wrong_graphql_data():
+    return {"data": {"getBooks": 1}}, 200
+
+
+def _return_graphql_null():
+    return {"data": None}, 200
+
+
 def _return_graphql_data():
     return {"data": {"getBooks": []}}, 200
 
 
 @pytest.mark.parametrize(
-    ("server", "is_kept"),
-    [(_refuse_credentials, True), (_refuse_credentials_in_graphql_error, True), (_return_graphql_data, False)],
-    ids=["unauthorized", "unauthorized-in-body", "fixed"],
+    ("check", "broken", "server", "is_kept"),
+    [
+        ("not_a_server_error", _fail, _refuse_credentials, True),
+        ("not_a_server_error", _fail, _refuse_credentials_in_graphql_error, True),
+        ("not_a_server_error", _fail, _limit_rate, True),
+        ("not_a_server_error", _fail, _return_graphql_data, False),
+        ("positive_data_acceptance", _reject_graphql_query, _refuse_credentials_in_graphql_error, True),
+        ("positive_data_acceptance", _reject_graphql_query, _fail, True),
+        ("positive_data_acceptance", _reject_graphql_query, _return_graphql_data, False),
+        ("response_schema_conformance", _return_wrong_graphql_data, _fail, True),
+        ("response_schema_conformance", _return_wrong_graphql_data, _fail_in_graphql_error, True),
+        ("response_schema_conformance", _return_wrong_graphql_data, _return_graphql_null, True),
+        ("response_schema_conformance", _return_wrong_graphql_data, _return_graphql_data, False),
+    ],
+    ids=[
+        "server-error-hidden-by-unauthorized",
+        "server-error-hidden-by-unauthorized-in-body",
+        "server-error-hidden-by-rate-limit",
+        "server-error-fixed",
+        "valid-data-unauthorized-in-body",
+        "valid-data-server-error",
+        "valid-data-accepted",
+        "wrong-data-hidden-by-server-error",
+        "wrong-data-hidden-by-error-in-body",
+        "wrong-data-replaced-by-null",
+        "wrong-data-fixed",
+    ],
 )
-def test_graphql_crash_file_is_kept_when_credentials_are_refused(cli, ctx, tmp_path, server, is_kept):
+def test_graphql_crash_file_is_kept_when_response_does_not_show_a_fix(
+    cli, ctx, tmp_path, check, broken, server, is_kept
+):
     api = bookstore.books()
-    servers = [_fail]
+    servers = [broken]
 
     @api.server.before_request
     def respond():
@@ -581,7 +644,7 @@ def test_graphql_crash_file_is_kept_when_credentials_are_refused(cli, ctx, tmp_p
 
     arguments = [
         ctx.graphql.serve(api).schema_url,
-        "--checks=not_a_server_error",
+        f"--checks={check}",
         "--include-name=Query.getBooks",
         *POSITIVE_FUZZING[1:],
     ]
