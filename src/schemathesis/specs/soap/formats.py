@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import string
 from base64 import b64encode
 from dataclasses import replace
@@ -11,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import jsonschema_rs
 
-from schemathesis.core.jsonschema.patterns import update_quantifier
+from schemathesis.core.jsonschema.patterns import shorten_long_repeats, update_quantifier
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
@@ -203,7 +204,9 @@ def _lengths() -> dict[str, FormatLengths]:
     def text_of(first: str, rest: str, shortest: int) -> FormatLengths:
         def within(low: int, high: float) -> SearchStrategy[str]:
             longest = None if high == float("inf") else int(high)
-            return st.from_regex(update_quantifier(f"^[{first}][{rest}]*$", max(low, 1), longest), fullmatch=True)
+            pattern = update_quantifier(f"^[{first}][{rest}]*$", max(low, 1), longest)
+            shortened = shorten_long_repeats(re.compile(pattern))
+            return st.from_regex(shortened.compiled, fullmatch=True).map(shortened.lengthen)
 
         return FormatLengths(shortest=shortest, longest=10**9, within=within)
 

@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, NamedTuple, TypeAlias
 
+from schemathesis.core import INTERNAL_BUFFER_SIZE, MAX_STRING_LENGTH
 from schemathesis.core.errors import InternalError
 from schemathesis.core.jsonschema import pattern_matcher
 
@@ -488,7 +489,7 @@ _Node: TypeAlias = tuple[int, Any]
 
 # Specific value shapes for opcodes that hold structured data
 _RepeatValue: TypeAlias = tuple[int, int, list[_Node]]
-_SubpatternValue: TypeAlias = tuple[int | None, int, int, list[_Node]]
+_SubpatternValue: TypeAlias = tuple[int | str | None, int, int, list[_Node]]
 _BranchValue: TypeAlias = tuple[None, list[list[_Node]]]
 
 
@@ -860,7 +861,7 @@ def _serialize_subpattern(value: _SubpatternValue) -> str:
     flags = _serialize_flags(add_flags, del_flags)
     if group_id is None or group_id == 0:
         return f"(?{flags}:{inner})" if flags else f"(?:{inner})"
-    return f"({inner})"
+    return f"(?P<{group_id}>{inner})" if isinstance(group_id, str) else f"({inner})"
 
 
 _FLAG_LETTERS: tuple[tuple[int, str], ...] = (
@@ -1757,6 +1758,103 @@ def pin_pattern_length(pattern: str, min_length: int | None, max_length: int | N
         return updated
     except (re.error, InternalError):
         return pattern
+
+
+# Drawing a repeat costs up to three units of the generation buffer per character, for twice its minimum on average when
+# it has no upper bound. From this length on, one repeat could use a fifth of the buffer.
+_LONG_REPEAT_LENGTH = INTERNAL_BUFFER_SIZE // 32
+# How many characters of a long repeat are drawn, at least and at most. Text drawn for a lookahead takes some of them.
+_DRAWN_REPEAT_LENGTH = 16
+_MAX_DRAWN_REPEAT_LENGTH = 48
+_BACK_REFERENCE = re.compile(r"\\[1-9]")
+
+
+class _MissingCopies(NamedTuple):
+    """Repetitions cut from the long repeats of a pattern."""
+
+    # The pattern with a group around each shortened repetition.
+    compiled: re.Pattern[str]
+    # Group, from left to right -> how many copies of it are missing.
+    counts: dict[str, int]
+
+    def add_to(self, value: str) -> str:
+        match = self.compiled.search(value)
+        if match is None:
+            return value
+        parts = []
+        position = 0
+        for group, count in self.counts.items():
+            start, end = match.span(group)
+            # Negative when the match took another alternative.
+            if start >= 0:
+                parts += [value[position:end], value[start:end] * count]
+                position = end
+        return "".join([*parts, value[position:]])
+
+
+class ShortenedPattern(NamedTuple):
+    """A pattern with its long repeats cut short, and what makes its matches as long as the original asks for."""
+
+    compiled: re.Pattern[str]
+    # Repeats inside another long repeat come first.
+    missing: list[_MissingCopies]
+
+    def lengthen(self, value: str) -> str:
+        """The value with every shortened repeat brought back to its length by copies of its last repetition."""
+        for missing in self.missing:
+            value = missing.add_to(value)
+        return value
+
+
+def shorten_long_repeats(compiled: re.Pattern[str]) -> ShortenedPattern:
+    """The pattern with only a few repetitions left in each long repeat; other patterns stay as they are."""
+    unchanged = ShortenedPattern(compiled, [])
+    # A back-reference repeats the text of a group, so copies added to only one of them would break the match.
+    if _BACK_REFERENCE.search(compiled.pattern) is not None:
+        return unchanged
+    counts: dict[str, int] = {}
+    nodes = _shorten_nodes(list(sre_parse.parse(compiled.pattern, compiled.flags)), counts)
+    if not counts:
+        return unchanged
+    try:
+        # A serialized pattern is never in the verbose form, where a literal space means nothing.
+        shortened = re.compile(anchor_end_of_string(_serialize(nodes)), compiled.flags & ~re.VERBOSE)
+    except InternalError:
+        return unchanged
+    # The repetition left of a long repeat may contain another one.
+    inner = shorten_long_repeats(shortened)
+    return ShortenedPattern(inner.compiled, [*inner.missing, _MissingCopies(shortened, counts)])
+
+
+def _shorten_nodes(nodes: list[_Node], counts: dict[str, int]) -> list[_Node]:
+    """Shorten the long repeats that occur at most once in a match, and count the repetitions cut."""
+    result: list[_Node] = []
+    for op, value in nodes:
+        if op == sre.SUBPATTERN:
+            *group, inner = value
+            value = (*group, _shorten_nodes(list(inner), counts))
+        elif op == sre.BRANCH:
+            value = (value[0], [_shorten_nodes(list(alternative), counts) for alternative in value[1]])
+        elif op in REPEATS:
+            value = _shorten_repeat(value, counts)
+        result.append((op, value))
+    return result
+
+
+def _shorten_repeat(value: _RepeatValue, counts: dict[str, int]) -> _RepeatValue:
+    min_repeat, max_repeat, subpattern = value
+    body = list(subpattern)
+    if max_repeat == 1:
+        return (min_repeat, max_repeat, _shorten_nodes(body, counts))
+    body_length = _shortest_match_length(body)
+    # Lengthening builds the whole string in memory, which needs a limit.
+    if min_repeat < 2 or not _LONG_REPEAT_LENGTH <= min_repeat * body_length <= MAX_STRING_LENGTH:
+        return value
+    fewest = max(_DRAWN_REPEAT_LENGTH // body_length, 1)
+    most = max(_MAX_DRAWN_REPEAT_LENGTH // body_length, 1)
+    group = f"repeat{len(counts)}"
+    counts[group] = min_repeat - fewest
+    return (fewest, min(most, fewest + max_repeat - min_repeat), [(sre.SUBPATTERN, (group, 0, 0, body))])
 
 
 _ANY_TEXT: _Node = (sre.MAX_REPEAT, (0, MAXREPEAT, [(sre.ANY, None)]))

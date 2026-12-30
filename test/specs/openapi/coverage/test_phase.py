@@ -9171,15 +9171,46 @@ def test_form_body_with_a_false_any_of_branch(ctx):
     assert coverage_bodies(operation, GenerationMode.NEGATIVE) == [{}, {"a": 6}, {"a": "AAA"}, {"a": True}, {"a": 0.5}]
 
 
-def test_positive_body_string_longer_than_a_pattern_can_draw(ctx):
-    body = {
-        "type": "object",
-        "properties": {"a": {"type": "string", "pattern": "^[a-z]+$", "minLength": 9000}},
-        "required": ["a"],
-    }
+@pytest.mark.parametrize(
+    ("schema", "lengths"),
+    [
+        ({"pattern": "^[a-z]+$", "minLength": 9000}, [9000, 9001]),
+        ({"pattern": "^[A-Z]+$", "minLength": 12000}, [12000, 12001]),
+        ({"pattern": "^[A-Z]{12000,}$"}, [12000]),
+        ({"pattern": "^[A-Z]+$", "minLength": 17000, "maxLength": 17000}, [17000]),
+        ({"pattern": r"^\p{L}+$", "minLength": 9000}, [9000, 9001]),
+        ({"pattern": "^(?=.*[0-9])[a-z0-9]+$", "minLength": 9000}, [9000, 9001]),
+        ({"pattern": "^(?=[a-z])[a-z0-9]+$", "minLength": 9000, "maxLength": 9000}, [9000]),
+        ({"pattern": "^([A-Z]{12000,}){2}$"}, [24000]),
+        ({"pattern": "^([A-Z]+|[0-9]+)$", "minLength": 9000}, [9000, 9001]),
+    ],
+    ids=[
+        "min-length",
+        "longer-min-length",
+        "repeat-in-pattern",
+        "exact-length",
+        "unicode-property",
+        "lookahead",
+        "lookahead-at-the-start",
+        "long-repeat-in-long-repeat",
+        "alternatives",
+    ],
+)
+def test_positive_body_string_with_long_pattern_match(ctx, schema, lengths):
+    body = {"type": "object", "properties": {"a": {"type": "string", **schema}}, "required": ["a"]}
     operation = body_operation(ctx, body)
-    assert [len(body["a"]) for body in coverage_bodies(operation, GenerationMode.POSITIVE)] == [9000]
+    assert [len(body["a"]) for body in coverage_bodies(operation, GenerationMode.POSITIVE)] == lengths
     assert_bodies(operation, GenerationMode.POSITIVE, valid=True, source=collect_cases)
+
+
+def test_negative_value_under_long_pattern_property(ctx):
+    body = {"type": "object", "patternProperties": {"^[A-Z]{12000,}$": {"type": "integer", "maximum": 5}}}
+    objects = [
+        {len(name): value for name, value in body.items()}
+        for body in coverage_bodies(body_operation(ctx, body), GenerationMode.NEGATIVE)
+        if isinstance(body, dict)
+    ]
+    assert {12000: 6} in objects, objects
 
 
 def test_negative_body_below_min_properties_past_the_drawn_limit(ctx):
