@@ -23,7 +23,7 @@ from xmlschema.validators import XsdElement, XsdType
 from schemathesis.core.errors import LoaderError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from xml.etree.ElementTree import Element
 
 WSDL_NAMESPACE = "http://schemas.xmlsoap.org/wsdl/"
@@ -41,6 +41,10 @@ _SCHEMA_REFERENCES = tuple(f"{XSD}{name}" for name in ("import", "include", "red
 _ENCODING_DECLARATION = re.compile(
     rb"""(?P<start><\?xml\s[^>]*?)\s+encoding\s*=\s*["'](?P<encoding>[A-Za-z][A-Za-z0-9._-]*)["']"""
 )
+# Other kinds of spaces can be a part of a URI.
+_WHITESPACE = re.compile("[ \t\r\n]+")
+# Attributes of schema elements where whitespace is a part of the value.
+_TEXT_ATTRIBUTES = frozenset({"value", "default", "fixed"})
 SOAP_BINDINGS = {
     "{http://schemas.xmlsoap.org/wsdl/soap/}": "1.1",
     "{http://schemas.xmlsoap.org/wsdl/soap12/}": "1.2",
@@ -139,6 +143,18 @@ def namespace_of(qualified: str) -> str:
     return qualified[1:].partition("}")[0] if qualified.startswith("{") else ""
 
 
+def _collapse_whitespace(value: str) -> str:
+    return _WHITESPACE.sub(" ", value).strip(" ")
+
+
+def _collapse_attributes(nodes: Iterable[Element]) -> None:
+    """Remove the whitespace that names and URIs in attributes can have around them."""
+    for node in nodes:
+        for name, value in node.attrib.items():
+            if name not in _TEXT_ATTRIBUTES:
+                node.set(name, _collapse_whitespace(value))
+
+
 def to_utf8(content: bytes) -> bytes:
     """The document in UTF-8 if its declaration names another encoding, as the parser reads only some of them."""
     match = _ENCODING_DECLARATION.match(content)
@@ -213,6 +229,7 @@ class _DocumentOpener(OpenerDirector):
 
     def resolve_schema_locations(self, schema: Element, document_url: str | None) -> None:
         """Replace locations in a downloaded schema with full URLs, and drop the ones that cannot be loaded."""
+        _collapse_attributes(node for node in schema.iter() if node.tag.startswith(XSD))
         _include_own_namespace(schema)
         # The library resolves locations against the directory of the document, not its URL.
         for node in list(schema):
@@ -353,6 +370,7 @@ class _Reader:
         self.documents.append(document)
         if document.root.tag == f"{WSDL}definitions":
             self.opener.wsdl_addresses.add(address)
+            _collapse_attributes(node for node in document.root.iter() if node.tag.startswith((WSDL, *SOAP_BINDINGS)))
         for node in document.root.iterfind(f"{WSDL}import"):
             location = node.get("location")
             if location:
@@ -415,7 +433,9 @@ class _Reader:
         if value is None:
             return None
         prefix, _, local = value.rpartition(":")
-        return f"{{{(document.get_nsmap(node) or {}).get(prefix, '')}}}{local}"
+        # Declarations of a namespace keep the whitespace that `targetNamespace` loses.
+        namespace = _collapse_whitespace((document.get_nsmap(node) or {}).get(prefix, ""))
+        return f"{{{namespace}}}{local}"
 
     def _parts(self, name: str | None) -> list[Part]:
         if name is None or name not in self.messages:

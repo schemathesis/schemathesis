@@ -987,8 +987,15 @@ def test_encoded_array_that_is_not_a_list():
         + '<xs:complexType name="Rows"><xs:complexContent><xs:restriction base="tns:Values"/></xs:complexContent>'
         "</xs:complexType>",
         f'<xs:import namespace="{tickets.ENCODING}"/>{tickets.array_type("Values", "xs:int[]")}',
+        tickets.array_type("Values", " xs:int[] "),
     ],
-    ids=["array-of-arrays", "derived-from-another-array", "base-of-another-array", "imported-encoding"],
+    ids=[
+        "array-of-arrays",
+        "derived-from-another-array",
+        "base-of-another-array",
+        "imported-encoding",
+        "whitespace-around-the-type-of-items",
+    ],
 )
 def test_encoded_arrays_are_generated(types):
     cases = generate_many(load_encoded(part("tns:Values"), types).as_strategy(), 20)
