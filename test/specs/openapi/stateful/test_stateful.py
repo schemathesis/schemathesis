@@ -2034,6 +2034,12 @@ def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferre
         ("query", {"style": "spaceDelimited", "explode": False}, "string", ["b,c", "d"]),
         ("header", {}, "string", ["b", "d e"]),
         ("header", {}, "integer", [1, 20]),
+        (
+            "header",
+            {"schema": {"type": "array", "items": [{"type": "integer"}, {"type": "string"}], "enum": [[1, "2"]]}},
+            None,
+            [1, "2"],
+        ),
     ],
 )
 def test_link_sends_array_parameter_as_array_in_body(

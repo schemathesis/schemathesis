@@ -246,10 +246,10 @@ def array_items_from_wire(parameter: OpenApiParameter, value: object) -> list | 
         items = [unquote(item) for item in value.encoded.split(WIRE_DELIMITERS.get(separator, quote(separator)))]
     else:
         items = [unquote(item) if is_path else item for item in str(value).removeprefix(prefix).split(separator)]
-    item_types = parameter_types(array_item_schema(schema))
-    if "string" in item_types:
-        return items
-    coerced = [coerce_wire_string(item, item_types) if isinstance(item, str) else item for item in items]
+    coerced = [
+        coerce_wire_string(item, types) if isinstance(item, str) and "string" not in types else item
+        for item, types in zip(items, _array_item_types(schema, len(items)), strict=True)
+    ]
     return [item if number is None else number for item, number in zip(items, coerced, strict=True)]
 
 
@@ -259,26 +259,49 @@ def wire_items_are_valid(
     """Whether a server reading array items off the wire, split again on `inner_separator`, gets a valid array."""
     if inner_separator is None and is_valid(items):
         return True
-    # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
-    item_schema = array_item_schema(schema)
     if inner_separator is not None:
-        return _inner_arrays_are_valid(
-            [item.split(inner_separator) for item in items], is_valid, parameter_types(array_item_schema(item_schema))
-        )
-    item_types = parameter_types(item_schema)
-    coerced = [coerce_wire_string(item, item_types) for item in items]
+        return _inner_arrays_are_valid([item.split(inner_separator) for item in items], is_valid, schema)
+    # Items arrive as text, so `18` is the wire form of `[18]` for an integer array.
+    coerced = _coerce_items(items, schema)
     return None not in coerced and numeric_wire_value_is_valid(coerced, is_valid)
 
 
-def array_item_schema(schema: JsonSchema) -> JsonSchema:
+def _coerce_items(items: list[str], schema: JsonSchema) -> list[object]:
+    """Array items as the types at their positions read them, `None` for those that do not fit."""
+    coerced: list[object] = []
+    for item, types in zip(items, _array_item_types(schema, len(items)), strict=True):
+        value = coerce_wire_string(item, types)
+        coerced.append(item if value is None and "string" in types else value)
+    return coerced
+
+
+def array_item_schemas(schema: JsonSchema, count: int) -> list[JsonSchema]:
+    """The schema of each of the first `count` array items; a list under `items` gives each position its own."""
     resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    return schema_with_bundle(resolved.get("items", {}), resolved)
+    items = resolved.get("items", {})
+    if not isinstance(items, list):
+        return [schema_with_bundle(items, resolved)] * count
+    rest = resolved.get("additionalItems", {})
+    return [
+        schema_with_bundle(items[position] if position < len(items) else rest, resolved) for position in range(count)
+    ]
 
 
-def _inner_arrays_are_valid(arrays: list[list[str]], is_valid: Callable[[object], bool], item_types: list[str]) -> bool:
+def _array_item_types(schema: JsonSchema, count: int) -> list[list[str]]:
+    """Types allowed for each of the first `count` array items."""
+    schemas = array_item_schemas(schema, count)
+    # Items usually share one schema, so its types are read once.
+    types = {key: parameter_types(item) for key, item in {id(item): item for item in schemas}.items()}
+    return [types[id(item)] for item in schemas]
+
+
+def _inner_arrays_are_valid(arrays: list[list[str]], is_valid: Callable[[object], bool], schema: JsonSchema) -> bool:
+    array_schemas = array_item_schemas(schema, len(arrays))
     # An empty text is an array of one blank item or of none.
     for reading in (arrays, [[] if array == [""] else array for array in arrays]):
-        coerced = [[coerce_wire_string(item, item_types) for item in array] for array in reading]
+        coerced = [
+            _coerce_items(array, array_schema) for array, array_schema in zip(reading, array_schemas, strict=True)
+        ]
         if is_valid(reading) or (
             not any(None in array for array in coerced) and numeric_wire_value_is_valid(coerced, is_valid)
         ):
