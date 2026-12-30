@@ -486,8 +486,7 @@ class GraphQLSchema(BaseSchema):
         if isinstance(failure, (MalformedJson, UnexpectedGraphQLResponse, GraphQLSchemaViolation)):
             raise failure
         # Only this check reports `data` mismatches, so the walk over `data` runs once per response.
-        validate_data(case, response)
-        return True
+        return validate_data(case, response)
 
 
 def _response_value(body: str | bytes, pointer: object) -> object:

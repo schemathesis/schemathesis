@@ -13,7 +13,7 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 
 import schemathesis
 from schemathesis.auths import without_credentials
-from schemathesis.checks import CheckContext, CheckFunction, Inconclusive, mark_refused_credentials
+from schemathesis.checks import CheckContext, CheckFunction, Inconclusive, mark_unhandled_data
 from schemathesis.core import NOT_SET, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
@@ -801,7 +801,7 @@ def negative_data_rejection(ctx: CheckContext, response: Response, case: Case) -
     # Reading `Case.meta` would revalidate the case.
     if case._meta is not None and not case._meta.generation.mode.is_negative:
         ctx.internals.inconclusive = Inconclusive.REQUEST
-    mark_refused_credentials(ctx, response, case)
+    mark_unhandled_data(ctx, response, case, include_server_errors=True)
     return case.operation.schema.evaluate_negative_data(ctx, response, case)
 
 
@@ -1103,6 +1103,7 @@ def positive_data_acceptance(ctx: CheckContext, response: Response, case: Case) 
     # Reading `Case.meta` would revalidate the case.
     if case._meta is not None and not case._meta.generation.mode.is_positive:
         ctx.internals.inconclusive = Inconclusive.REQUEST
+    mark_unhandled_data(ctx, response, case, include_server_errors=True)
     return case.operation.schema.evaluate_positive_data(ctx, response, case)
 
 
@@ -1114,9 +1115,6 @@ def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, cas
 
     config = ctx.config.positive_data_acceptance
 
-    # Such responses are sent before the data is validated, or instead of validating it.
-    if response.status_code in AUTH_REJECTION_STATUSES or response.status_code == 429 or response.status_code >= 500:
-        ctx.internals.inconclusive = Inconclusive.RESPONSE
     if meta.generation.mode.is_positive and not case.operation.schema.is_response_status_expected(
         response, config.expected_statuses or []
     ):

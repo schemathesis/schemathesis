@@ -258,14 +258,17 @@ def _not_an_object(path: Path, value: object) -> Mismatch:
     return Mismatch("NotAnObject", path, f"expected an object, got {to_json_type_name(value)}")
 
 
-def validate_data(case: Case, response: Response) -> None:
-    """Check the `data` of an error-free response against the selection set of the query that produced it."""
+def validate_data(case: Case, response: Response) -> bool:
+    """Check the `data` of an error-free response against the selection set of the query that produced it.
+
+    `False` if there is no `data` to check.
+    """
     # Other statuses may come from a proxy or a framework that sends no GraphQL response at all.
     if not is_success_status(response.status_code):
-        return
+        return False
     payload = parse_payload(response)
     if not isinstance(payload, dict) or payload.get("errors"):
-        return
+        return False
     if "data" not in payload:
         raise GraphQLDataMismatch(
             operation=case.operation.label,
@@ -275,12 +278,13 @@ def validate_data(case: Case, response: Response) -> None:
     data = payload["data"]
     # `null` means nothing was returned, which the missing test data warning reports.
     if data is None:
-        return
+        return False
     if not isinstance(data, dict):
         _raise(case, [_not_an_object((), data)])
     mismatches = _check_against_query(case, data)
     if mismatches:
         _raise(case, mismatches)
+    return True
 
 
 def _check_against_query(case: Case, data: JsonObject) -> list[Mismatch]:
