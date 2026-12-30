@@ -109,7 +109,7 @@ class DependencyGraph:
         # String work for the bare `{id}` scope guard happens once here, outside the hot loop.
         path_resource_names, stripped_paths, id_collection_paths = _scope_guard_paths(self.operations.values())
         qualifiers = _collection_qualifiers(list(self.operations.values()))
-        item_keys = _item_keys(self.operations.values(), stripped_paths)
+        collections = _collection_lookup(self.operations.values(), stripped_paths)
 
         consumers_by_resource: dict[int, dict[int, tuple[OperationNode, list[InputSlot]]]] = defaultdict(dict)
         for consumer in self.operations.values():
@@ -162,7 +162,7 @@ class DependencyGraph:
                             or output_slot.is_primitive_identifier
                         ):
                             continue
-                        if not _keys_same_collection(input_slot, producer, consumer, stripped_paths, item_keys):
+                        if not _keys_same_collection(input_slot, producer, consumer, collections):
                             continue
                         # Skip a bare `{id}` from another namespace when the resource is named after the producer path.
                         if (
@@ -1360,8 +1360,7 @@ def _keys_same_collection(
     input_slot: InputSlot,
     producer: OperationNode,
     consumer: OperationNode,
-    stripped_paths: Mapping[int, str],
-    item_keys: Mapping[int, list[tuple[str, InputSlot]]],
+    collections: CollectionLookup,
 ) -> bool:
     """Whether a producer may hold the item a key identifies, when only paths name that item's resource.
 
@@ -1373,22 +1372,21 @@ def _keys_same_collection(
         (input_slot.parameter_location == ParameterLocation.BODY and input_slot.item_schemas is None)
         or input_slot.resource_field is None
         or resource.source != DefinitionSource.PARAMETER_INFERENCE
-        or id(resource) not in item_keys
+        or id(resource) not in collections.keys
     ):
         return True
-    consumer_collection = named_collection(stripped_paths[id(consumer)], resource.name)
+    consumer_collection = named_collection(collections.paths[id(consumer)], resource.name)
     if consumer_collection is None:
         return True
+    items = collections.items_in(resource, consumer_collection)
     if input_slot.item_schemas is not None:
-        keys = [input_slot]
+        schemas = {input_slot.body_path: input_slot.item_schemas}
     else:
         # Only body keys of the collection's items tell which items a parameter identifies
-        keys = [
-            slot for collection, slot in item_keys[id(resource)] if _same_collection(collection, consumer_collection)
-        ]
-        if not keys:
+        schemas = items.schemas
+        if not schemas:
             return True
-    producer_path = stripped_paths[id(producer)]
+    producer_path = collections.paths[id(producer)]
     producer_collection = named_collection(producer_path, resource.name)
     if producer_collection is not None:
         if _same_collection(producer_collection, consumer_collection):
@@ -1396,34 +1394,64 @@ def _keys_same_collection(
     else:
         # Only a parameter refers to the item: it fits when one collection holds such items or under that one's parent
         parent = consumer_collection.rsplit("/", 1)[0]
-        if f"{path_shape(producer_path)}/".startswith(f"{parent}/") or all(
-            other is None or _same_collection(other, consumer_collection)
-            for other in (named_collection(path, resource.name) for path in stripped_paths.values())
-        ):
+        if f"{path_shape(producer_path)}/".startswith(f"{parent}/") or items.is_only_collection:
             return True
     # Collections elsewhere hold the same items when the producer writes an object of the same schema
     return any(
-        slot.body_path == key.body_path
-        and slot.item_schemas
-        and key.item_schemas
-        and not slot.item_schemas.isdisjoint(key.item_schemas)
-        for key in keys
+        slot.item_schemas and not slot.item_schemas.isdisjoint(schemas.get(slot.body_path, ()))
         for slot in producer.inputs
     )
 
 
-def _item_keys(
-    operations: Iterable[OperationNode], stripped_paths: Mapping[int, str]
-) -> dict[int, list[tuple[str, InputSlot]]]:
-    """Body keys inside an object named after their resource, by resource, with the collection their operation names."""
-    keys: dict[int, list[tuple[str, InputSlot]]] = {}
+@dataclass(slots=True)
+class CollectionItems:
+    """Items of one collection."""
+
+    # Schemas of the objects request bodies hold for such items, by where their key is
+    schemas: dict[BodyPath, frozenset[str]]
+    # Whether no path names another collection of the same resource
+    is_only_collection: bool
+
+
+@dataclass(slots=True)
+class CollectionLookup:
+    """Collections that paths name for each resource."""
+
+    # Paths without their version prefix, by operation
+    paths: Mapping[int, str]
+    # Body keys inside an object named after their resource, by resource: the collection their operation names,
+    # where the key is, and schemas of that object
+    keys: dict[int, list[tuple[str, BodyPath, frozenset[str]]]]
+    # Every producer of a resource is compared with the same few collections
+    found: dict[tuple[int, str], CollectionItems]
+
+    def items_in(self, resource: ResourceDefinition, collection: str) -> CollectionItems:
+        """Items of `collection`, collected once."""
+        items = self.found.get((id(resource), collection))
+        if items is None:
+            schemas: dict[BodyPath, frozenset[str]] = {}
+            for other, body_path, item_schemas in self.keys[id(resource)]:
+                if _same_collection(other, collection):
+                    schemas[body_path] = schemas.get(body_path, frozenset()) | item_schemas
+            items = self.found[(id(resource), collection)] = CollectionItems(
+                schemas=schemas,
+                is_only_collection=all(
+                    other is None or _same_collection(other, collection)
+                    for other in (named_collection(path, resource.name) for path in self.paths.values())
+                ),
+            )
+        return items
+
+
+def _collection_lookup(operations: Iterable[OperationNode], stripped_paths: Mapping[int, str]) -> CollectionLookup:
+    keys: dict[int, list[tuple[str, BodyPath, frozenset[str]]]] = {}
     for operation in operations:
         for slot in operation.inputs:
             if slot.item_schemas is not None:
                 collection = named_collection(stripped_paths[id(operation)], slot.resource.name)
                 if collection is not None:
-                    keys.setdefault(id(slot.resource), []).append((collection, slot))
-    return keys
+                    keys.setdefault(id(slot.resource), []).append((collection, slot.body_path, slot.item_schemas))
+    return CollectionLookup(paths=stripped_paths, keys=keys, found={})
 
 
 def _same_collection(left: str, right: str) -> bool:
