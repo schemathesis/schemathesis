@@ -12,6 +12,7 @@ import schemathesis
 import schemathesis.soap
 from schemathesis.core.errors import IncorrectUsage, OperationNotFound
 from schemathesis.errors import LoaderError
+from schemathesis.generation.hypothesis.examples import generate_one
 from test.apps.catalog.soap import orders
 
 IMPORTING_WSDL = """<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xs="http://www.w3.org/2001/XMLSchema"
@@ -225,6 +226,23 @@ def test_schema_that_imports_its_own_namespace(tmp_path, location):
     types = wsdl[wsdl.index("<xs:schema") : wsdl.index("</types>")]
     path = tmp_path / "service.wsdl"
     path.write_text(wsdl.replace(types, schema))
+    assert labels(schemathesis.soap.from_path(path)) == ["Remote.Ping"]
+
+
+@pytest.mark.parametrize(
+    ("target", "imported"),
+    [("urn:holder", " urn:remote "), ("urn:remote", " urn:remote "), (" urn:remote ", "urn:remote")],
+    ids=["other-namespace", "own-namespace", "own-namespace-in-the-schema"],
+)
+def test_whitespace_around_namespaces_of_schemas_is_ignored(tmp_path, target, imported):
+    (tmp_path / "types.xsd").write_text(REMOTE_TYPES)
+    document = (
+        IMPORTING_WSDL.format(location="types.xsd", address=ADDRESS)
+        .replace('targetNamespace="urn:holder"', f'targetNamespace="{target}"')
+        .replace('<xs:import namespace="urn:remote"', f'<xs:import namespace="{imported}"')
+    )
+    path = tmp_path / "service.wsdl"
+    path.write_text(document)
     assert labels(schemathesis.soap.from_path(path)) == ["Remote.Ping"]
 
 
@@ -800,6 +818,68 @@ def test_undeclared_request_is_an_operation_error(old, new, reason):
     schema = schemathesis.soap.from_file(document.replace(old, new)).include(name="Orders.GetOrder")
     (result,) = schema.get_all_operations()
     assert result.err().message == f"The WSDL does not describe the request of `Orders.GetOrder`: {reason}"
+
+
+SESSION_MESSAGE = '<wsdl:message name="Session"><wsdl:part name="session" element="tns:Session"/></wsdl:message>'
+SESSION_HEADER = '<soap:header message="tns:Session" part="session" use="literal"/>'
+
+
+def calculator_request(document):
+    operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
+    body = {"$header": {"Session": 1}, "pair": {"left": 2, "right": 3}, "scale": 4}
+    request = operation.Case(body=body).as_transport_kwargs()
+    return operation.label, request["url"], request["headers"]["SOAPAction"], request["data"]
+
+
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        "name",
+        "targetNamespace",
+        "targetNamespace|xmlns:tns",
+        "message",
+        "element",
+        "type",
+        "binding",
+        "part",
+        "transport",
+        "soapAction",
+        "namespace",
+        "style",
+        "use",
+    ],
+)
+def test_whitespace_around_attribute_values_is_ignored(attribute):
+    document = (
+        orders.calculator_wsdl(ADDRESS)
+        .replace("</xs:schema></wsdl:types>", '<xs:element name="Session" type="xs:int"/></xs:schema></wsdl:types>')
+        .replace("<wsdl:portType", f"{SESSION_MESSAGE}<wsdl:portType")
+        .replace("<wsdl:input><soap:body", f"<wsdl:input>{SESSION_HEADER}<soap:body")
+    )
+    padded = re.sub(
+        "<(wsdl|soap|xs):[^>]+>",
+        lambda tag: re.sub(rf'(\s(?:{attribute})=)"([^"]*)"', r'\1" \2&#10;"', tag[0]),
+        document,
+    )
+    assert padded != document
+    assert calculator_request(padded) == calculator_request(document)
+
+
+def test_whitespace_in_values_of_a_schema_is_kept():
+    types = """<xs:simpleType name="Level"><xs:restriction base="xs:string"><xs:enumeration value=" low "/>
+      </xs:restriction></xs:simpleType><xs:complexType name="Pair"><xs:sequence>
+      <xs:element name="left" type="tns:Level" default=" low "/><xs:element name="right" type="xs:string" fixed=" low "/>
+      </xs:sequence></xs:complexType></xs:schema>"""
+    document = re.sub("<xs:complexType.*</xs:schema>", types, orders.calculator_wsdl(ADDRESS), flags=re.DOTALL)
+    case = generate_one(schemathesis.soap.from_file(document)["Calculator"]["Add"].as_strategy())
+    assert case.body["pair"] == {"left": " low ", "right": " low "}
+
+
+def test_no_break_space_in_an_action_is_kept():
+    document = orders.calculator_wsdl(ADDRESS).replace("urn:calculator/Add", "urn:calculator/Add\xa0Pair")
+    operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
+    request = operation.Case(body={"pair": {"left": 2, "right": 3}, "scale": 4}).as_transport_kwargs()
+    assert request["headers"]["SOAPAction"] == '"urn:calculator/Add\xa0Pair"'
 
 
 INPUT = '<wsdl:input message="tns:AddIn"/>'
