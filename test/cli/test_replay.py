@@ -1238,6 +1238,33 @@ def test_soap_replay_is_fixed_only_when_the_response_shows_it(cli, ctx, tmp_path
     assert set(re.findall(r"the (\d+) response", result.stdout)) <= {str(replayed[1])}
 
 
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [(("Not found", 404), "ERROR"), (("OK", 200), "ERROR"), (_soap_fault("Client"), "FIXED")],
+    ids=["unknown-path", "no-envelope", "rejection"],
+)
+def test_soap_accepted_invalid_data_is_fixed_only_when_the_service_answers(cli, ctx, tmp_path, answer, expected):
+    answers = [(ORDER_CANCELLED, 200)]
+    server = ctx.soap.serve(orders.orders_with_response(lambda: answers[-1]))
+    run = (
+        server.wsdl_url,
+        "--mode=negative",
+        "--max-examples=1",
+        "--phases=fuzzing",
+        "--checks=negative_data_rejection",
+        "--include-name=Orders.CancelOrder",
+    )
+    cli.run(*run)
+    (crash_file,) = _list_crash_files(crash_cache_dir(tmp_path))
+    answers.append(answer)
+
+    result = cli.main("replay", "--keep")
+    cli.run(*run)
+
+    outcomes = re.findall(r"^  [+x!] ([A-Z]+)", result.stdout, re.MULTILINE)
+    assert (outcomes, crash_file.exists()) == ([expected], expected == "ERROR"), result.output
+
+
 @skip_on_windows
 @pytest.mark.parametrize(
     ("replayed", "path", "expected"),
