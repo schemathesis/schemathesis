@@ -93,14 +93,16 @@ def _read(group: XsdGroup, used: Counter[str], *, in_choice: bool) -> list[Parti
     if group.max_occurs == 0:
         return []
     is_choice = group.model == "choice"
+    # A reference has its own limits and contains only the group it refers to.
+    content = group if group.ref is None else group.ref
     # Order means nothing in a repeated choice of elements, so each of them can be a list. Other groups are sent once.
     has_lists = (
         is_choice
         and (group.max_occurs is None or group.max_occurs > 1)
-        and all(isinstance(particle, XsdElement) and particle.min_occurs <= 1 for particle in group)
+        and all(isinstance(particle, XsdElement) and particle.min_occurs <= 1 for particle in content)
     )
     particles: list[Particle] = []
-    for particle in group:
+    for particle in content:
         if isinstance(particle, XsdGroup):
             particles.extend(_read(particle, used, in_choice=is_choice))
         elif particle.max_occurs == 0:
