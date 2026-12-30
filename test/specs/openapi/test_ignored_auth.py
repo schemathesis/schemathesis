@@ -91,7 +91,7 @@ def test_no_failure(ctx):
     assert event.status == Status.SUCCESS
 
 
-def _https_api_stalling_without_auth(ctx, app_runner):
+def _https_api_stalling_without_auth(ctx, app_runner, *, stall):
     # Untrusted certificate: only unverified clients connect. Requests without auth stall, so only the
     # check's unauthenticated retries are slow.
     app = ctx.openapi.make_flask_app(
@@ -104,7 +104,7 @@ def _https_api_stalling_without_auth(ctx, app_runner):
     def endpoint():
         received.append("Authorization" in request.headers)
         if "Authorization" not in request.headers:
-            time.sleep(1)
+            time.sleep(stall)
         return jsonify({"has_auth": "Authorization" in request.headers})
 
     port = app_runner.run_https_flask_app(app)
@@ -112,13 +112,13 @@ def _https_api_stalling_without_auth(ctx, app_runner):
 
 
 @pytest.mark.parametrize(
-    ("request_timeout", "expected"),
-    [(5, Status.FAILURE), (0.3, Status.ERROR)],
+    ("stall", "request_timeout", "expected"),
+    [(1, 30, Status.FAILURE), (5, 3, Status.ERROR)],
     ids=["retry-completes", "retry-times-out"],
 )
-def test_keep_tls_verification(ctx, app_runner, request_timeout, expected):
+def test_keep_tls_verification(ctx, app_runner, stall, request_timeout, expected):
     # See GH-2613: the check's unauthenticated retries keep `verify` and `timeout`.
-    schema, received = _https_api_stalling_without_auth(ctx, app_runner)
+    schema, received = _https_api_stalling_without_auth(ctx, app_runner, stall=stall)
     event = run(
         schema,
         max_examples=1,
@@ -131,12 +131,12 @@ def test_keep_tls_verification(ctx, app_runner, request_timeout, expected):
 
 
 def test_keep_tls_verification_in_call_and_validate(ctx, app_runner):
-    schema, received = _https_api_stalling_without_auth(ctx, app_runner)
+    schema, received = _https_api_stalling_without_auth(ctx, app_runner, stall=5)
 
     @run_given(schema["/api/ignored_auth"]["GET"].as_strategy(), max_examples=1)
     def test(case):
         with pytest.raises(requests.exceptions.ReadTimeout):
-            case.call_and_validate(verify=False, timeout=0.3, headers={"Authorization": "Basic dGVzdDp0ZXN0"})
+            case.call_and_validate(verify=False, timeout=3, headers={"Authorization": "Basic dGVzdDp0ZXN0"})
 
     assert received[:2] == [True, False]
 

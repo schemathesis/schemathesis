@@ -2336,7 +2336,7 @@ def test_envelope_of_a_response_left_open(call_over_socket):
         connection.sendall(CHUNKED_HEAD + http_chunk(ENVELOPE[:40]))
         connection.sendall(http_chunk(ENVELOPE[40:]))
         # Stays open until the client leaves. The first call leaves after its timeout.
-        connection.settimeout(3)
+        connection.settimeout(10)
         try:
             connection.recv(1)
         except TimeoutError:
@@ -2344,7 +2344,7 @@ def test_envelope_of_a_response_left_open(call_over_socket):
 
     call, accepted = call_over_socket(handle)
     with requests.Session() as session:
-        assert [call(session, timeout).content for timeout in (0.5, 30, 30)] == [ENVELOPE] * 3
+        assert [call(session, timeout).content for timeout in (3, 30, 30)] == [ENVELOPE] * 3
     assert len(accepted) == 3
 
 

@@ -4,6 +4,7 @@ import pytest
 from flask import jsonify, make_response
 
 from schemathesis.core.rate_limit import RATE_LIMIT_AUTO_MAX_RETRIES
+from schemathesis.engine import _rate_limit_retry
 
 
 def _users_app(ctx, handler):
@@ -40,7 +41,7 @@ def test_auto_retries_persistent_429(ctx, cli, headers, expected_calls):
 
 def test_auto_reports_long_wait(ctx, cli, monkeypatch):
     # Drop the report threshold so a zero-second wait still surfaces, avoiding a real sleep.
-    monkeypatch.setattr("schemathesis.engine._rate_limit_retry.RATE_LIMIT_AUTO_REPORT_THRESHOLD", 0.0)
+    monkeypatch.setattr(_rate_limit_retry, "RATE_LIMIT_AUTO_REPORT_THRESHOLD", 0.0)
     calls = {"n": 0}
 
     def users():

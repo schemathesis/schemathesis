@@ -856,12 +856,13 @@ def test_max_time(ctx):
     [(False, StopReason.MAX_TIME), (True, StopReason.COMPLETED)],
     ids=["repeated-inputs", "unique-inputs"],
 )
-def test_max_time_ends_once_unique_inputs_run_out(ctx, unique_inputs, stop_reason):
+def test_max_time_ends_once_unique_inputs_run_out(ctx, run_clock, unique_inputs, stop_reason):
     # An operation without parameters has one input; once sent, unique inputs leave later cycles nothing to send.
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)
     schema.config.generation.update(unique_inputs=unique_inputs)
-    stream = EventStream(schema, max_time=2, max_examples=10, phases=[PhaseName.FUZZING]).execute()
+    run_clock.advance_on_responses(seconds=1)
+    stream = EventStream(schema, max_time=60, max_examples=10, phases=[PhaseName.FUZZING]).execute()
 
     assert stream.finished.stop_reason == stop_reason
 
@@ -917,9 +918,10 @@ def _authorization_header_schema(ctx):
     return ctx.openapi.load_app_schema(app)
 
 
-def _fuzzing_cycles(schema, **options):
+def _fuzzing_cycles(schema, run_clock, **options):
+    run_clock.advance_on_responses(seconds=1)
     stream = EventStream(
-        schema, max_examples=10, max_time=2, modes=[GenerationMode.POSITIVE], phases=[PhaseName.FUZZING], **options
+        schema, max_examples=10, max_time=60, modes=[GenerationMode.POSITIVE], phases=[PhaseName.FUZZING], **options
     ).execute()
     # A cycle that holds the operation back sends nothing by design.
     cycles = [
@@ -933,7 +935,7 @@ def _fuzzing_cycles(schema, **options):
 
 
 @pytest.mark.parametrize("auth_kind", ["basic", "hook"])
-def test_header_set_by_auth_is_not_generated_in_later_cycles(ctx, auth_kind):
+def test_header_set_by_auth_is_not_generated_in_later_cycles(ctx, run_clock, auth_kind):
     # Configured auth replaces the generated value, so drawing it repeats one request until max examples.
     schema = _authorization_header_schema(ctx)
     if auth_kind == "hook":
@@ -947,10 +949,10 @@ def test_header_set_by_auth_is_not_generated_in_later_cycles(ctx, auth_kind):
                 case.headers = case.headers or {}
                 case.headers["Authorization"] = f"Bearer {data}"
 
-    assert set(_fuzzing_cycles(schema, auth=("user", "pass") if auth_kind == "basic" else None)) == {1}
+    assert set(_fuzzing_cycles(schema, run_clock, auth=("user", "pass") if auth_kind == "basic" else None)) == {1}
 
 
-def test_header_auth_sets_only_sometimes_is_still_generated(ctx):
+def test_header_auth_sets_only_sometimes_is_still_generated(ctx, run_clock):
     schema = _authorization_header_schema(ctx)
 
     @schema.auth()
@@ -962,7 +964,7 @@ def test_header_auth_sets_only_sometimes_is_still_generated(ctx):
             case.headers = case.headers or {}
             case.headers.setdefault("Authorization", f"Bearer {data}")
 
-    assert max(_fuzzing_cycles(schema)) > 1
+    assert max(_fuzzing_cycles(schema, run_clock)) > 1
 
 
 def test_max_time_in_unit_phase_is_not_an_interrupt(ctx):
@@ -2155,19 +2157,21 @@ def _fuzzing_cycle_cases(stream) -> list[set[str]]:
 def _cases_per_fuzzing_cycle(api, seed):
     schema = schemathesis.openapi.from_url(api.schema_url)
     return _fuzzing_cycle_cases(
-        EventStream(schema, max_time=2, max_examples=20, seed=seed, phases=[PhaseName.FUZZING]).execute()
+        EventStream(schema, max_time=60, max_examples=20, seed=seed, phases=[PhaseName.FUZZING]).execute()
     )
 
 
-def test_max_time_cycles_do_not_repeat_the_same_cases(ctx):
+def test_max_time_cycles_do_not_repeat_the_same_cases(ctx, run_clock):
     # Repeating a phase is only worth the time if each cycle explores somewhere the last one did not.
+    run_clock.advance_on_responses(seconds=1)
     cycles = _cases_per_fuzzing_cycle(ctx.openapi.apps.path_variable(), seed=1)
 
     assert cycles[1] - cycles[0], "cycle 2 generated nothing cycle 1 had not"
 
 
-def test_max_time_cycles_differ_between_consecutive_seeds(ctx):
+def test_max_time_cycles_differ_between_consecutive_seeds(ctx, run_clock):
     api = ctx.openapi.apps.path_variable()
+    run_clock.advance_on_responses(seconds=1)
 
     assert _cases_per_fuzzing_cycle(api, seed=1)[1] != _cases_per_fuzzing_cycle(api, seed=2)[0]
 
@@ -2190,7 +2194,7 @@ def _keyed_items_app(ctx):
     [(False, False), (True, False), (False, True)],
     ids=["database-off", "database-on", "unique-inputs"],
 )
-def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, tmp_path, database, unique_inputs):
+def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, run_clock, tmp_path, database, unique_inputs):
     # Each cycle restarts generation, which begins with the input that already failed.
     app = _keyed_items_app(ctx)
 
@@ -2203,8 +2207,9 @@ def test_max_time_cycles_keep_exploring_an_operation_that_failed(ctx, tmp_path, 
     schema.config.generation.update(
         database=str(tmp_path) if database else "none", deterministic=False, unique_inputs=unique_inputs
     )
+    run_clock.advance_on_responses(seconds=1)
     cycles = _fuzzing_cycle_cases(
-        EventStream(schema, max_time=2, max_examples=20, seed=1, phases=[PhaseName.FUZZING]).execute()
+        EventStream(schema, max_time=60, max_examples=20, seed=1, phases=[PhaseName.FUZZING]).execute()
     )
 
     assert cycles[1] - cycles[0], f"cycle 2 sent nothing new: {cycles[1]}"
@@ -2246,9 +2251,10 @@ def test_explicit_seed_repeats_requests_after_a_failure(ctx, app_runner, tmp_pat
     assert runs[0] == runs[1]
 
 
-def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runner, tmp_path):
+def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runner, run_clock, tmp_path):
     # Later cycles move past a known failure; replaying it there without failing would delete it from the database.
     app, runs = _keyed_items_app_recording_runs(ctx)
+    run_clock.advance_on_responses(seconds=1)
 
     url = app_runner.openapi_url(app)
     for index in range(2):
@@ -2257,7 +2263,7 @@ def test_max_time_cycles_keep_the_stored_failure_for_the_next_run(ctx, app_runne
         schema.config.generation.update(database=str(tmp_path), deterministic=False)
         EventStream(
             schema,
-            max_time=2,
+            max_time=60,
             max_examples=20,
             seed=1,
             phases=[PhaseName.FUZZING],
@@ -2292,7 +2298,7 @@ def test_max_time_stops_reserving_for_a_phase_that_only_skips(ctx):
     assert [event.status for event in stateful].count(Status.SKIP) <= 1, len(stateful)
 
 
-def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx):
+def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx, run_clock):
     # Workers finish moments apart; the one that lands after the deadline is still work that happened.
     app = ctx.openapi.make_flask_app(
         {
@@ -2309,14 +2315,18 @@ def test_max_time_keeps_results_that_landed_as_the_budget_ran_out(ctx):
     def second():
         return "", 500
 
+    both_arrived = threading.Barrier(2)
+
     @schemathesis.check
     def slow_check(ctx, response, case):
-        time.sleep(2.6 if response.status_code == 500 else 2.2)
+        # The clock moves only once both responses arrived.
+        both_arrived.wait(timeout=30)
+        run_clock.advance(30)
         assert response.status_code < 500
 
     schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(
-        schema, checks=(slow_check,), max_time=2, max_examples=1, workers=2, phases=[PhaseName.FUZZING]
+        schema, checks=(slow_check,), max_time=30, max_examples=1, workers=2, phases=[PhaseName.FUZZING]
     ).execute()
 
     assert {(event.label, event.status) for event in stream.find_all(events.ScenarioFinished)} == {
@@ -2367,11 +2377,11 @@ def test_max_failures_counts_a_repeated_failure_once(ctx):
     assert stream.finished.stop_reason == StopReason.MAX_TIME
 
 
-def test_user_interrupt_after_the_deadline_is_not_a_clean_finish(ctx):
+def test_user_interrupt_after_the_deadline_is_not_a_clean_finish(ctx, run_clock):
     # Ctrl-C and a spent budget both stop the run; only the budget is a planned finish.
     @schemathesis.check
     def interrupt_after_the_deadline(ctx, response, case):
-        time.sleep(1.2)
+        run_clock.advance(30)
         raise KeyboardInterrupt
 
     api = ctx.openapi.apps.success()
@@ -2379,7 +2389,7 @@ def test_user_interrupt_after_the_deadline_is_not_a_clean_finish(ctx):
     stream = EventStream(
         schema,
         checks=[interrupt_after_the_deadline],
-        max_time=1,
+        max_time=30,
         max_examples=5,
         phases=[PhaseName.FUZZING],
     ).execute()
@@ -2769,7 +2779,7 @@ def test_max_time_stops_reserving_once_stateful_proves_idle(ctx):
     assert len(stateful) == 1, len(stateful)
 
 
-def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx):
+def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx, run_clock):
     # A retry that starts with the budget already gone issues no request, so it proves nothing.
     app = ctx.openapi.make_flask_app(linked_users())
     handlers.register_linked_users_create(app)
@@ -2782,14 +2792,14 @@ def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx):
     def slow_check(ctx, response, case):
         if response.status_code == 500:
             # Outlasts the budget, so the retry the failure schedules starts with nothing left to spend.
-            time.sleep(2.5)
+            run_clock.advance(30)
             raise AssertionError("Server error")
 
     schema = ctx.openapi.load_app_schema(app)
     stream = EventStream(
         schema,
         checks=(slow_check,),
-        max_time=2,
+        max_time=30,
         max_examples=100_000,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.STATEFUL_TESTING],
@@ -2798,7 +2808,7 @@ def test_max_time_stateful_suite_with_no_time_left_is_not_a_pass(ctx):
     assert [event.status for event in stream.find_all(events.SuiteFinished)] == [Status.FAILURE, Status.SKIP]
 
 
-def test_stateful_does_not_restart_suites_on_failures_from_earlier_turns(ctx):
+def test_stateful_does_not_restart_suites_on_failures_from_earlier_turns(ctx, run_clock):
     app = ctx.openapi.make_flask_app(linked_users())
     handlers.register_linked_users_create(app)
 
@@ -2807,10 +2817,11 @@ def test_stateful_does_not_restart_suites_on_failures_from_earlier_turns(ctx):
         return "", 500
 
     schema = ctx.openapi.load_app_schema(app)
+    run_clock.advance_on_responses(seconds=1)
     stream = EventStream(
         schema,
         checks=(not_a_server_error,),
-        max_time=2,
+        max_time=60,
         max_examples=10,
         modes=[GenerationMode.POSITIVE],
         phases=[PhaseName.STATEFUL_TESTING],

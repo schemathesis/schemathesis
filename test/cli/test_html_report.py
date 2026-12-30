@@ -450,9 +450,9 @@ def test_html_report_operations_errored_after_cases(ctx, cli, app_runner, report
         report_dir,
         app_runner.openapi_url(app),
         "--checks=not_a_server_error",
-        "--request-timeout=0.1",
         phases="coverage,fuzzing",
         exit_code=ExitCode.FAILURES,
+        config={"operations": [{"include-name": "GET /api/slow", "request-timeout": 0.1}]},
     )
     release.set()
     groups = re.findall(r'<span class="group-title">(\w+)</span><span class="group-count">(\d+)</span>', html)
@@ -1855,6 +1855,7 @@ def test_html_report_handler_stops_run_during_phase(
     assert html == snapshot_html
 
 
+@pytest.mark.usefixtures("run_clock")
 def test_html_report_fuzz_handler_error_before_any_case(ctx, cli, report_dir, snapshot_html):
     raise_on_event(events.FuzzScenarioStarted, RuntimeError("broken handler"))
     api = ctx.openapi.apps.success()

@@ -43,6 +43,7 @@ pytest_plugins = [
     "test.fixtures.app_runner",
     "test.fixtures.snapshots",
     "test.fixtures.reset",
+    "test.fixtures.run_clock",
     "test.fixtures.markers",
     "test.fixtures.cli",
 ]
@@ -96,6 +97,18 @@ def book_id_scalar():
 def short_restart_timeout(monkeypatch):
     """Give up on a crashed server right away, for tests where it never comes back."""
     monkeypatch.setattr("schemathesis.engine.outage.RESTART_TIMEOUT", 0)
+
+
+@pytest.fixture
+def long_outage_confirmation(monkeypatch):
+    """Keep checking a server that went away, for tests where it comes back, however late."""
+    monkeypatch.setattr("schemathesis.engine.outage.CONFIRMATION_ATTEMPTS", 20)
+
+
+@pytest.fixture
+def long_outage_check(monkeypatch):
+    """Wait long for the reset that a port proxy answers a check of a crashed server with."""
+    monkeypatch.setattr("schemathesis.engine.outage.CONFIRMATION_TIMEOUT", 10.0)
 
 
 @pytest.fixture(autouse=True)

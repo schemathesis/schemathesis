@@ -5,6 +5,7 @@ import secrets
 import socket
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable
 from concurrent import futures
@@ -455,10 +456,15 @@ def users(
 
 
 def serve_crashing_users(how: str) -> None:
-    """Serve `users` until a call with id 500 exits the process or stops the server; prints the port, then each id."""
+    """Serve `users` until a call with id 500 exits the process or stops the server; prints the port, then each id.
+
+    A call with id 13 never gets a response.
+    """
 
     def on_get_user(user_id: int, server: grpc.Server) -> None:
         print(user_id, flush=True)  # noqa: T201
+        if user_id == 13:
+            threading.Event().wait()
         if user_id == 500:
             if how == "exit":
                 os._exit(1)

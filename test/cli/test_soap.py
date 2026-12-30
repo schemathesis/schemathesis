@@ -712,13 +712,16 @@ def test_soap_calls_without_credentials_are_sent_if_the_check_is_on(
         ("run", "--phases=fuzzing", "--max-examples=10", "--continue-on-failure"),
         ("run", "--phases=stateful", "--max-examples=10"),
         ("run", "--phases=fuzzing,stateful", "--max-examples=10", "--workers=2"),
-        ("fuzz", "--max-time=2", "--continue-on-failure"),
-        ("fuzz", "--max-time=20"),
+        ("fuzz", "--max-time=60", "--continue-on-failure"),
+        ("fuzz", "--max-time=60"),
     ],
     ids=["fuzzing", "continue-on-failure", "stateful", "both-phases", "fuzz-continue-on-failure", "fuzz"],
 )
-def test_soap_call_without_credentials_is_sent_once_for_each_operation(cli, service_with_public_calls, command):
+def test_soap_call_without_credentials_is_sent_once_for_each_operation(
+    cli, service_with_public_calls, command, run_clock
+):
     server, calls = service_with_public_calls
+    run_clock.advance_on_responses(seconds=1)
     name, *options = command
     result = cli.main(
         name, server.wsdl_url, *options, "--checks=ignored_auth", "--mode=positive", "--seed=1", AUTHORIZATION
@@ -733,10 +736,11 @@ def test_soap_call_without_credentials_is_sent_once_for_each_operation(cli, serv
 
 
 @pytest.mark.parametrize(
-    "command", [("run", "--phases=fuzzing", "--max-examples=10"), ("fuzz", "--max-time=2")], ids=["run", "fuzz"]
+    "command", [("run", "--phases=fuzzing", "--max-examples=10"), ("fuzz", "--max-time=60")], ids=["run", "fuzz"]
 )
-def test_soap_public_operation(cli, service_with_public_calls, command):
+def test_soap_public_operation(cli, service_with_public_calls, command, run_clock):
     server, calls = service_with_public_calls
+    run_clock.advance_on_responses(seconds=1)
     config = {
         "checks": REPORT_IGNORED_AUTH,
         "operations": [{"include-name": "Tickets.OpenTicket", "checks": {"ignored_auth": {"enabled": False}}}],
