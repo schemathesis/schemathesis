@@ -391,21 +391,28 @@ def test_credentials_are_not_tried_on_another_host_that_rejects_requests_without
 
 
 @pytest.mark.parametrize(
-    ("config", "security", "expression"),
+    ("config", "security", "expression", "query"),
     [
-        ({"headers": {"X-Custom": "secret"}}, "Token", "$request.header.X-Custom"),
+        ({"headers": {"X-Custom": "secret"}}, "Token", "$request.header.X-Custom", None),
         (
             {"operations": [{"include-method": "GET", "headers": {"X-Custom": "secret"}}]},
             "Token",
             "$request.header.X-Custom",
+            None,
         ),
-        ({"auth": {"openapi": {"Token": {"api_key": "secret"}}}}, "Token", "$request.header.X-Token"),
-        ({"auth": {"openapi": {"QueryToken": {"api_key": "secret"}}}}, "QueryToken", "$request.query.token"),
+        ({"auth": {"openapi": {"Token": {"api_key": "secret"}}}}, "Token", "$request.header.X-Token", None),
+        ({"auth": {"openapi": {"QueryToken": {"api_key": "secret"}}}}, "QueryToken", "$request.query.token", None),
+        (
+            {"auth": {"openapi": {"QueryToken": {"api_key": "secret"}}}, "headers": {"X-Custom": "secret"}},
+            "QueryToken",
+            "$request.header.X-Custom",
+            "page=1&token=secret",
+        ),
     ],
-    ids=["headers", "operation-headers", "auth-header", "auth-query"],
+    ids=["headers", "operation-headers", "auth-header", "auth-query", "query-string"],
 )
 def test_links_pass_credentials_only_within_the_host_of_the_schema(
-    serve_two_hosts, response_factory, config, security, expression
+    serve_two_hosts, response_factory, config, security, expression, query
 ):
     value = {"name": "value", "in": "query", "schema": {"type": "string"}}
     custom = {"name": "X-Custom", "in": "header", "schema": {"type": "string"}}
@@ -422,6 +429,8 @@ def test_links_pass_credentials_only_within_the_host_of_the_schema(
     schema = schemathesis.openapi.from_url(own.schema_url, config=SchemathesisConfig.from_dict(config))
     source, target = schema["/own"]["GET"], schema["/other"]["GET"]
     [case] = generate_many(source.as_strategy(), 1)
+    if query is not None:
+        case.query = query
     output = StepOutput(response_factory.core(), case)
     passed = {}
     for link in collect_transitions([source, target]).operations[source.label].outgoing:

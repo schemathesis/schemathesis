@@ -16,6 +16,7 @@ from schemathesis.specs.openapi.extra_data_source import declared_response_schem
 from schemathesis.specs.openapi.semantic_pool import resolve_combinator
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import Cardinality
+from schemathesis.transport.prepare import params_by_name, query_by_name
 from schemathesis.wfc.escalation import EscalatingAuthProvider, escalating_provider
 
 if TYPE_CHECKING:
@@ -167,7 +168,8 @@ def _is_declared_public(operation: APIOperation) -> bool:
 
 def _apply(case: Case, provider: AuthProvider) -> None:
     context = AuthContext(operation=case.operation, app=case.operation.app)
-    provider.set(case, provider.get(case, context), context)
+    with query_by_name(case):
+        provider.set(case, provider.get(case, context), context)
 
 
 def owner_provider(case: Case) -> AuthProvider:
@@ -182,13 +184,15 @@ def strip_credentials(case: Case, provider: AuthProvider) -> Case:
     # Applying the provider to an empty request reveals which keys it owns, whatever their names.
     probe = case.derive()
     probe.headers.clear()
-    probe.query.clear()
+    if probe.query:
+        probe.query = {}
     probe.cookies.clear()
     _apply(probe, provider)
     for name in probe.headers:
         stripped.headers.pop(name, None)
-    for name in probe.query:
-        stripped.query.pop(name, None)
+    with query_by_name(stripped):
+        for name in params_by_name(probe.query):
+            stripped.query.pop(name, None)
     for name in probe.cookies:
         stripped.cookies.pop(name, None)
         remove_auth_from_cookie_header(stripped.headers, name)

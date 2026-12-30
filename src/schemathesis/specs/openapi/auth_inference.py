@@ -18,6 +18,7 @@ from schemathesis.core.transport import AUTH_REJECTION_STATUSES, is_success_stat
 from schemathesis.specs.openapi._auth_retry import build_retry_transport_kwargs
 from schemathesis.specs.openapi.adapter.security import declares_security
 from schemathesis.specs.openapi.schemas import OpenApiSchema
+from schemathesis.transport.prepare import query_by_name
 
 if TYPE_CHECKING:
     from schemathesis.core.transport import Response
@@ -68,8 +69,9 @@ def _send_with_scheme(
 
     try:
         provider = schema.security.auth_provider_for(scheme_name, config)
-        data = provider.get(retry_case, context)
-        provider.set(retry_case, data, context)
+        with query_by_name(retry_case):
+            data = provider.get(retry_case, context)
+            provider.set(retry_case, data, context)
         retry_case.settle_metadata()
         response = schema.transport.send(retry_case, **kwargs)
     except (Exception, BudgetExpired):  # noqa: BLE001 - the response that led here still needs its checks.

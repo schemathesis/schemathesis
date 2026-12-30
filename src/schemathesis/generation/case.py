@@ -40,6 +40,7 @@ from schemathesis.core.failures import (
 from schemathesis.core.jsonschema import make_validator
 from schemathesis.core.output.sanitization import sanitize_cookies, sanitize_headers, sanitize_query, sanitized_copy
 from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation, ValueSource, plain_str_values
+from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import HttpMethod, Response, prepare_urlencoded
 from schemathesis.core.validation import has_invalid_characters, is_latin_1_encodable
 from schemathesis.engine.run import PhaseName
@@ -480,7 +481,7 @@ class Case(Generic[OperationT]):
     ) -> Case[OperationT]:
         """Copy this case's request data under a fresh id.
 
-        Containers not passed are shallow-copied. Auth stays behind unless `keep_auth` is set, so a request
+        Containers not passed are copied. Auth stays behind unless `keep_auth` is set, so a request
         derived to probe the API never inherits the original's credentials by accident.
         """
         meta = self.meta
@@ -491,7 +492,7 @@ class Case(Generic[OperationT]):
             path_parameters=self.path_parameters.copy(),
             headers=headers if headers is not None else self.headers.copy(),
             cookies=cookies if cookies is not None else self.cookies.copy(),
-            query=query if query is not None else self.query.copy(),
+            query=query if query is not None else deepclone(self.query),
             body=self.body.copy() if isinstance(self.body, (list, dict)) else self.body,
             media_type=self.media_type,
             multipart_content_types=self.multipart_content_types,

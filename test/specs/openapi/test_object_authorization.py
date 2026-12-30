@@ -299,6 +299,15 @@ def test_replay_with_recorded_identity_not_configured(cli, ctx, tmp_path, snapsh
         ),
         pytest.param(
             None,
+            READ,
+            _draw(),
+            {"path_parameters": {"order_id": 1}, "query": "page=1"},
+            True,
+            True,
+            id="query-string",
+        ),
+        pytest.param(
+            None,
             "POST /api/orders",
             _draw(location="body", parameter="item"),
             {"body": {"item": "book"}},

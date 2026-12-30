@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping
+from contextlib import contextmanager
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, quote, urlencode, urlsplit, urlunsplit
+from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import parse_qs, quote, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from schemathesis.config import SanitizationConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
@@ -60,8 +61,9 @@ def normalize_params(params: QueryParameters | None) -> Mapping[str, Any] | str 
     return normalized
 
 
-def params_by_name(params: Mapping[str, Any] | str | None) -> Mapping[str, Any]:
+def params_by_name(params: QueryParameters | None) -> Mapping[str, Any]:
     """Query parameters by their decoded names."""
+    params = normalize_params(params)
     if isinstance(params, str):
         return parse_qs(params.lstrip("?"), keep_blank_values=True)
     return params or {}
@@ -221,6 +223,39 @@ def merge_params(params: Mapping[str, Any] | str | None, added: Mapping[str, Any
     if isinstance(params, str) or isinstance(added, str):
         return _merge_query_components(params, added)
     return {**(params or {}), **added}
+
+
+def without_query_parameters(query: QueryParameters, names: Collection[str]) -> dict[str, Any] | str:
+    """Copy of `query` without the named parameters, leaving the rest of a query string as written."""
+    if isinstance(query, Mapping):
+        return {name: value for name, value in query.items() if name not in names}
+    text = _normalize_query_component(normalize_params(query))
+    return "&".join(part for part in text.split("&") if unquote_plus(part.partition("=")[0]) not in names)
+
+
+@contextmanager
+def query_by_name(case: Case) -> Generator[None, None, None]:
+    """Make `case.query` a dictionary inside the block, even if a hook replaced it with a query string or pairs.
+
+    Only parameters changed in the block are written back.
+    """
+    query: object = case.query
+    if not isinstance(query, (str, bytes, list, tuple)):
+        yield
+        return
+    text = _normalize_query_component(normalize_params(query))
+    before = {name: values[0] if len(values) == 1 else values for name, values in params_by_name(text).items()}
+    # Set directly, so that reading parameters does not count as an edit.
+    object.__setattr__(case, "query", dict(before))
+    try:
+        yield
+        after = case.query
+    finally:
+        object.__setattr__(case, "query", query)
+    added = {name: value for name, value in after.items() if name not in before or value != before[name]}
+    replaced = added.keys() | (before.keys() - after.keys())
+    if replaced:
+        case.query = cast("dict[str, Any]", merge_params(without_query_parameters(text, replaced), added))
 
 
 def prepend_query(url_query: str, params: Any) -> str:

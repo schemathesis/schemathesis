@@ -816,14 +816,16 @@ def replaceable_login_cookies(case: Case) -> list[str]:
 
 def set_on_case(case: Case, context: AuthContext, auth_storage: AuthStorage | None) -> None:
     """Set authentication data on this case from the highest-priority auth source that is defined."""
+    from schemathesis.transport.prepare import query_by_name
+
     __tracebackhide__ = True
     meta = case._meta
     left_out = meta.left_out_header if meta is not None else None
-    if meta is None or left_out is None:
+    before = case._get_header(left_out) if left_out is not None else None
+    with query_by_name(case):
         _set_on_case(case, context, auth_storage)
+    if meta is None or left_out is None:
         return
-    before = case._get_header(left_out)
-    _set_on_case(case, context, auth_storage)
     after = case._get_header(left_out)
     if after != before:
         meta._left_out_value = after
@@ -868,17 +870,20 @@ def set_learned_on_case(case: Case) -> None:
 
     Values already on the case win: if the credentials would replace any of them, the case is left unchanged.
     """
+    from schemathesis.transport.prepare import query_by_name
+
     if case._has_explicit_auth or case.operation.is_on_another_host:
         return
     schema = case.operation.schema
     # These sources take precedence over the schema's security and were already applied at generation time.
     if schema.config.auth_for(operation=case.operation) is not None or schema.auth.is_defined:
         return
-    before = credential_containers(case)
-    if not schema.apply_auth(case, AuthContext(operation=case.operation, app=case.operation.app)):
-        return
-    if not _keep_applied_credentials(case, original=before, kept=before):
-        case._has_explicit_auth = False
+    with query_by_name(case):
+        before = credential_containers(case)
+        if not schema.apply_auth(case, AuthContext(operation=case.operation, app=case.operation.app)):
+            return
+        if not _keep_applied_credentials(case, original=before, kept=before):
+            case._has_explicit_auth = False
 
 
 def switch_to_assigned_user(case: Case) -> None:
@@ -989,34 +994,41 @@ def apply_configured_auth(case: Case) -> None:
 
 def without_credentials(case: Case) -> Case:
     """Copy `case` without the credentials it carries, including configured ones the schema does not declare."""
+    from schemathesis.transport.prepare import params_by_name, query_by_name
+
     stripped = case.operation.schema.without_credentials(case)
     if not case._has_explicit_auth:
         return stripped
     configured = _configured_credentials(case)
-    containers = [
-        (configured.headers, case.headers, stripped.headers),
-        (configured.query, case.query, stripped.query),
-        (configured.cookies, case.cookies, stripped.cookies),
-    ]
-    # Values set next to a declared credential, like a tenant header, may be required to reach the auth check.
-    if any(name in sent and name not in left for names, sent, left in containers for name in names):
-        return stripped
-    for names, _, left in containers:
-        for name in names:
-            left.pop(name, None)
+    with query_by_name(stripped):
+        containers = [
+            (configured.headers, case.headers, stripped.headers),
+            (params_by_name(configured.query), params_by_name(case.query), stripped.query),
+            (configured.cookies, case.cookies, stripped.cookies),
+        ]
+        # Values set next to a declared credential, like a tenant header, may be required to reach the auth check.
+        if any(name in sent and name not in left for names, sent, left in containers for name in names):
+            return stripped
+        for names, _, left in containers:
+            for name in names:
+                left.pop(name, None)
     return stripped
 
 
 def without_configured_values(case: Case) -> Case:
     """Copy `case` without the header and query values that configured headers and auth set on it."""
+    from schemathesis.transport.prepare import params_by_name, query_by_name
+
     stripped = case.derive()
     for name in case.operation.schema.config.headers_for(operation=case.operation):
         stripped.headers.pop(name, None)
     if case._has_explicit_auth:
         configured = _configured_credentials(case)
-        for names, container in ((configured.headers, stripped.headers), (configured.query, stripped.query)):
-            for name in names:
-                container.pop(name, None)
+        for name in configured.headers:
+            stripped.headers.pop(name, None)
+        with query_by_name(stripped):
+            for name in params_by_name(configured.query):
+                stripped.query.pop(name, None)
     return stripped
 
 
@@ -1025,8 +1037,10 @@ def _configured_credentials(case: Case) -> Case:
     from schemathesis.wfc.escalation import escalating_provider
 
     empty = case.derive()
-    for container in (empty.headers, empty.query, empty.cookies):
-        container.clear()
+    empty.headers.clear()
+    empty.cookies.clear()
+    if empty.query:
+        empty.query = {}
     if case.auth_identity is None:
         empty._auth_storage = case._auth_storage
         apply_configured_auth(empty)

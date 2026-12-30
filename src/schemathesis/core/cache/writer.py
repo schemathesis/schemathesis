@@ -68,11 +68,13 @@ class CacheWriter:
 
 
 def request_from_case(case: Case) -> Request:
+    from schemathesis.transport.prepare import params_by_name
+
     body = case.body if case.body is not NOT_SET else None
     return Request(
         method=case.method,
         path_parameters=dict(case.path_parameters or {}),
-        query=dict(case.query or {}),
+        query=dict(params_by_name(case.query)),
         headers={str(k): str(v) for k, v in dict(case.headers or {}).items()},
         cookies=dict(case.cookies or {}),
         body=body,
