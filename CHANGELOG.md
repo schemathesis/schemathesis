@@ -129,6 +129,7 @@
 - Internal error on Open API 3.1 response schemas with a `type` list under `anyOf` or `oneOf`.
 - False positive `response_schema_conformance` and `positive_data_acceptance` for patterns with Unicode properties like `\p{L}`.
 - Runtime error on GraphQL responses with malformed `errors`, like a list of strings.
+- False positive and missed `negative_data_rejection` failures for object fields in `application/x-www-form-urlencoded` bodies.
 - Runtime error in `ignored_auth` and `object_level_authorization` for WSGI apps passed via `--app`.
 - Runtime error on array parameters or response headers with a list of schemas under `items`.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for `410` responses to requests for deleted resources.

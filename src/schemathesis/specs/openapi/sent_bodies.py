@@ -6,16 +6,30 @@ import json
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from email.parser import BytesParser
 from email.policy import HTTP
+from itertools import chain
 from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs
 
 from schemathesis.core import NOT_SET, media_types
-from schemathesis.core.jsonschema import make_validator, resolve_ref_in_own_bundle, resolve_ref_keeping_bundle
+from schemathesis.core.jsonschema import (
+    make_validator,
+    resolve_ref_in_own_bundle,
+    resolve_ref_keeping_bundle,
+)
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, declared_types
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import to_wire_text
-from schemathesis.specs.openapi.sent_parameters import deep_object_member, merge_bracketed_names, property_rules
-from schemathesis.specs.openapi.serialization import inner_array_separator, urlencoded_field_style
+from schemathesis.specs.openapi.sent_parameters import (
+    deep_object_member,
+    merge_bracketed_names,
+    names_of_members,
+    property_rules,
+    read_object,
+    sends_undeclared_members_apart,
+    sent_parameter_reads_as_valid,
+    without_property_rules,
+)
+from schemathesis.specs.openapi.serialization import inner_array_separator
 from schemathesis.specs.openapi.utils import (
     array_separator,
     is_binary_format,
@@ -60,7 +74,11 @@ def sent_body_reads_as_valid(
     elif is_urlencoded and isinstance(value, str):
         value = {}
     fields = parse_form_fields(content, media_type, content_type)
-    return isinstance(value, dict) and fields is not None and _form_reads_as_valid(body, value, media_type, fields)
+    if not isinstance(value, dict) or fields is None:
+        return False
+    if is_urlencoded:
+        return _urlencoded_form_reads_as_valid(body, cast("Mapping[str, Sequence[str]]", fields))
+    return _multipart_form_reads_as_valid(body, value, fields)
 
 
 def body_readings(value: JsonValue, schema: JsonSchema, media_type: tuple[str, str] | None) -> Iterator[JsonValue]:
@@ -151,6 +169,14 @@ def form_array_reads_as_valid(
     )
 
 
+def _may_be_valid_form_array(
+    parameter: JsonSchemaObject, texts: Sequence[str | None], validator: jsonschema_rs.Validator
+) -> bool:
+    name = parameter["name"]
+    # A blank text may also be read as an empty array.
+    return form_array_reads_as_valid(parameter, texts, validator) or (texts == [""] and validator.is_valid({name: []}))
+
+
 def _accepts(body: OpenApiBody, value: object) -> bool:
     try:
         return body.is_valid(value)
@@ -182,12 +208,10 @@ def _has_no_parts(content: object, content_type: str) -> bool:
     return isinstance(content, bytes) and content.strip() == f"--{boundary}--".encode()
 
 
-def _form_reads_as_valid(
-    body: OpenApiBody, value: dict[str, object], media_type: str, fields: Mapping[str, Sequence[str | None]]
+def _multipart_form_reads_as_valid(
+    body: OpenApiBody, value: dict[str, object], fields: Mapping[str, Sequence[str | None]]
 ) -> bool:
-    """Whether a form body satisfies its schema as the server reads the fields sent."""
-    # Urlencoded names round-trip exactly, while multipart escapes some characters in part names.
-    is_urlencoded = media_types.is_form_urlencoded(media_type)
+    """Whether a multipart form satisfies its schema as the server reads the fields sent."""
     try:
         validator_cls = body.adapter.jsonschema_validator_cls
         schema = as_object_schema(body.optimized_schema)
@@ -195,10 +219,11 @@ def _form_reads_as_valid(
         properties = resolve_ref_in_own_bundle(schema).get("properties", {})
         arrays = body.form_arrays
         # A field missing from the wire was never received; empty lists and objects send nothing at all.
+        # Multipart escapes some characters in part names, so a field may be sent under another name.
         sent: dict[str, object] = {
             name: item
             for name, item in value.items()
-            if name not in fields and name not in arrays and not is_urlencoded and item not in ([], {})
+            if name not in fields and name not in arrays and item not in ([], {})
         }
         for name, texts in fields.items():
             if None in texts:
@@ -207,10 +232,7 @@ def _form_reads_as_valid(
                     sent[name] = value[name]
                 continue
             if name in arrays:
-                # A blank text may also be read as an empty array.
-                if not form_array_reads_as_valid(arrays[name], texts, fields_validator) and (
-                    texts != [""] or not fields_validator.is_valid({name: []})
-                ):
+                if not _may_be_valid_form_array(arrays[name], texts, fields_validator):
                     return False
                 sent[name] = texts
                 continue
@@ -218,32 +240,77 @@ def _form_reads_as_valid(
                 # Object members are read as in a query: the text sent, or the repeated value that fits the member.
                 sent[name] = texts[0] if len(texts) == 1 else list(texts)
                 continue
-            style = urlencoded_field_style(body.definition.get("encoding"), name) if is_urlencoded else None
-            readings = _field_readings(cast("Sequence[str]", texts), style)
-            # Servers read one of the repeated values and may parse it into the declared type.
-            sent[name] = next(
-                (reading for reading in readings if fields_validator.is_valid({name: reading})),
-                readings[0],
-            )
+            parts = [_text_readings(text) for text in cast("Sequence[str]", texts)]
+            # Each array item is sent as its own part.
+            arrays_read: list[object] = [[part[0] for part in parts], [part[-1] for part in parts]]
+            sent[name] = _fitting_reading([*arrays_read, *chain.from_iterable(parts)], name, fields_validator)
         instance = merge_bracketed_names(sent, properties, validator_cls, schema)
-        if arrays:
-            # Arrays are already checked as split text.
-            schema = {**schema, "properties": {**properties, **dict.fromkeys(arrays, {})}}
-        return make_validator(schema, validator_cls).is_valid(instance)
+        # Arrays are already checked as split text.
+        return make_validator(without_property_rules(schema, arrays), validator_cls).is_valid(instance)
     except Exception:
         # Schemas the validator cannot read - can't tell whether the sent body is valid
         return False
 
 
-def _field_readings(texts: Sequence[str], style: JsonSchemaObject | None) -> list[object]:
-    """Values a server may read from the texts of a field; `style` tells how an urlencoded form writes it."""
+def _urlencoded_form_reads_as_valid(body: OpenApiBody, fields: Mapping[str, Sequence[str]]) -> bool:
+    """Whether an urlencoded form satisfies its schema, with each declared field read like a query parameter."""
+    try:
+        validator_cls = body.adapter.jsonschema_validator_cls
+        schema = as_object_schema(body.optimized_schema)
+        fields_validator = make_validator(property_rules(schema), validator_cls)
+        declared, arrays = body.urlencoded_fields, body.form_arrays
+        texts = {name: items[0] if len(items) == 1 else list(items) for name, items in fields.items()}
+        sent: dict[str, object] = {}
+        valid = arrays.keys() & fields.keys()
+        for name in valid:
+            if not _may_be_valid_form_array(arrays[name], fields[name], fields_validator):
+                return False
+            sent[name] = fields[name]
+        others = fields.keys() - declared.keys() - valid
+        for name, field in declared.items():
+            members = names_of_members(field, others)
+            field_texts = {key: texts[key] for key in (name, *members) if key in texts}
+            if not field_texts:
+                continue
+            reads_as_valid = sent_parameter_reads_as_valid(field, field_texts)
+            if reads_as_valid is False:
+                return False
+            if reads_as_valid:
+                valid.add(name)
+            others -= members
+            if name in fields:
+                sent[name] = _fitting_reading(_field_readings(fields[name]), name, fields_validator)
+            else:
+                sent[name] = read_object(field, field_texts)
+        forms = [
+            {
+                **sent,
+                **{name: _fitting_reading(_field_readings(fields[name]), name, fields_validator) for name in others},
+            }
+        ]
+        if others:
+            # An object that allows undeclared members sends them under their own names, like fields of the form.
+            undeclared = {name: texts[name] for name in others}
+            forms += [
+                {**sent, name: read_object(field, texts, undeclared)}
+                for name, field in declared.items()
+                if sends_undeclared_members_apart(field)
+            ]
+        validator = make_validator(without_property_rules(schema, valid), validator_cls)
+        return any(validator.is_valid(form) for form in forms)
+    except Exception:
+        # Schemas the validator cannot read - can't tell whether the sent body is valid
+        return False
+
+
+def _fitting_reading(readings: list[object], name: str, validator: jsonschema_rs.Validator) -> object:
+    """The first reading of a field its schema accepts: servers read one of them, parsed into the declared type."""
+    return next((item for item in readings if validator.is_valid({name: item})), readings[0])
+
+
+def _field_readings(texts: Sequence[str]) -> list[object]:
     readings = [reading for text in texts for reading in _text_readings(text)]
-    separator = None if style is None else array_separator(style, ParameterLocation.QUERY)
-    # An array is sent as one text per item, unless its style joins them.
-    item_texts = texts if separator is None else [item for text in texts for item in text.split(separator)]
-    items = [_text_readings(text) for text in item_texts]
-    arrays: list[object] = [[item[0] for item in items], [item[-1] for item in items]]
-    return [*arrays, *readings] if style is None else [*readings, *arrays]
+    return [*readings, list(texts)] if len(texts) > 1 else readings
 
 
 def _text_readings(text: str) -> list[object]:

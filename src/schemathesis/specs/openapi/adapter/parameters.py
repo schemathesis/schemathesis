@@ -78,7 +78,7 @@ from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
 from schemathesis.specs.openapi.sent_bodies import readings_of_any_body
 from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent, readings_of_any_text
-from schemathesis.specs.openapi.serialization import name_as_written
+from schemathesis.specs.openapi.serialization import name_as_written, urlencoded_field_definitions
 from schemathesis.specs.openapi.utils import parameter_types
 from schemathesis.transport.multipart import FormField, default_field_content_type
 from schemathesis.transport.serialization import Binary, encode_generated_cookies, quote_all, quote_generated
@@ -1683,10 +1683,12 @@ class OpenApiBody(OpenApiComponent):
         "_captured_strategy_cache",
         "_is_negatable",
         "_form_fields",
+        "_urlencoded_fields",
     )
 
     def __post_init__(self) -> None:
         super().__post_init__()
+        self._urlencoded_fields: dict[str, OpenApiParameter] | NotSet = NOT_SET
         # Not part of the body's value: bodies that declare the same schema share converted copies through it.
         self.schema_cache: RequestBodySchemaCache | None = None
         self._strategy_cache: dict[GenerationMode, tuple[StrategyCacheKey, st.SearchStrategy]] = {}
@@ -1851,6 +1853,29 @@ class OpenApiBody(OpenApiComponent):
             if parameter.get("type") == "array" and not holds_files:
                 arrays[name_as_written(parameter["name"])] = parameter
         return arrays
+
+    @property
+    def urlencoded_fields(self) -> dict[str, OpenApiParameter]:
+        """Declared fields of an urlencoded form as optional query parameters, without Swagger 2.0 arrays."""
+        if self._urlencoded_fields is NOT_SET:
+            schema = resolve_ref_keeping_bundle(as_object_schema(self.optimized_schema))
+            properties = collect_object_properties(schema)[0]
+            fields = {}
+            definitions = urlencoded_field_definitions(
+                self.definition, ref_siblings_apply=self.adapter.ref_siblings_apply
+            )
+            for definition in definitions:
+                name = definition["name"]
+                if name not in self.form_arrays and name in properties:
+                    field = OpenApiParameter.from_definition(
+                        definition=definition, name_to_uri=self.name_to_uri, adapter=self.adapter
+                    )
+                    # The form's own schema forbids read-only fields and `null`, unlike the declaration.
+                    field._validation_schema = schema_with_bundle(properties[name], schema)
+                    fields[name] = field
+            self._urlencoded_fields = fields
+        assert not isinstance(self._urlencoded_fields, NotSet)
+        return self._urlencoded_fields
 
     def serialize_form_arrays(self, body: dict[str, Any]) -> dict[str, Any]:
         serialize = self.adapter.get_parameter_serializer(list(self.form_arrays.values()))

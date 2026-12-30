@@ -3738,7 +3738,14 @@ URLENCODED = "application/x-www-form-urlencoded"
 
 
 def _load_form_operation(
-    ctx, media_type, properties=None, encoding=None, version="3.0.2", components=None, schema=None
+    ctx,
+    media_type,
+    properties=None,
+    encoding=None,
+    version="3.0.2",
+    components=None,
+    schema=None,
+    required=("reason",),
 ):
     definition = {
         "schema": schema
@@ -3749,7 +3756,7 @@ def _load_form_operation(
                 "description": {"type": "string", "nullable": True},
                 **(properties or {}),
             },
-            "required": ["reason"],
+            "required": list(required),
         }
     }
     if encoding is not None:
@@ -4137,6 +4144,96 @@ def test_negative_data_rejection_reads_forms_with_fields_next_to_shared_referenc
         media_type=media_type,
     )
     _assert_rejection(case, case.call(), reported=False)
+
+
+ADDRESS = {
+    "type": "object",
+    "properties": {
+        "zip": {"type": "integer"},
+        "city": {"type": "string"},
+        "geo": {"type": "object", "properties": {"lat": {"type": "integer"}}},
+    },
+    "required": ["zip"],
+}
+
+
+@pytest.mark.parametrize("required", [("reason",), ("reason", "address")], ids=["optional", "required"])
+@pytest.mark.parametrize(
+    ("schema", "encoding", "address", "reported"),
+    [
+        (ADDRESS, None, {"zip": 5, "city": 7}, False),
+        (ADDRESS, DEEP_OBJECT, {"zip": 5, "city": 7}, False),
+        (ADDRESS, JOINED, {"zip": 5, "city": 7}, False),
+        (ADDRESS, None, {"zip": "x"}, True),
+        (ADDRESS, DEEP_OBJECT, {"zip": "x"}, True),
+        (ADDRESS, JOINED, {"zip": "x"}, True),
+        (ADDRESS, None, {"city": "Prague"}, True),
+        (ADDRESS, DEEP_OBJECT, {"zip": 5, "geo": {"lat": 50}}, False),
+        (ADDRESS, None, {"zip": 5, "geo": {"lat": "x"}}, True),
+        (ADDRESS, DEEP_OBJECT, {"zip": 5, "geo": {"lat": "x"}}, True),
+        ({"type": "object", "additionalProperties": {"type": "string"}}, None, {"city": 7}, False),
+        ({"allOf": [ADDRESS]}, None, {"zip": 5, "city": 7}, False),
+        ({"allOf": [ADDRESS]}, None, {"zip": "x"}, True),
+    ],
+    ids=[
+        "members-apart",
+        "deep-object",
+        "joined",
+        "members-apart-wrong-member",
+        "deep-object-wrong-member",
+        "joined-wrong-member",
+        "missing-member",
+        "deep-object-nested",
+        "members-apart-wrong-nested-member",
+        "deep-object-wrong-nested-member",
+        "any-members",
+        "all-of",
+        "all-of-wrong-member",
+    ],
+)
+def test_negative_data_rejection_reads_form_objects_as_sent(ctx, required, schema, encoding, address, reported):
+    operation = _load_form_operation(
+        ctx, URLENCODED, {"address": schema}, encoding and {"address": encoding}, required=required
+    )
+    case = operation.Case(
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        body={"reason": "dmca", "address": address},
+        media_type=URLENCODED,
+    )
+    _assert_rejection(case, case.call(), reported=reported)
+
+
+@pytest.mark.parametrize(
+    ("schema", "reported"),
+    [
+        ({"allOf": [{"$ref": "#/components/schemas/Contact"}], "unevaluatedProperties": False}, False),
+        ({"$ref": "#/components/schemas/Contact", "required": ["name"]}, True),
+        ({"$ref": "#/components/schemas/Contact", "properties": {"address": ADDRESS}}, False),
+        ({"allOf": [{"$ref": "#/components/schemas/Contact", "properties": {"address": ADDRESS}}]}, False),
+        ({"$ref": "#/components/schemas/Name", "properties": {"address": ADDRESS}}, False),
+    ],
+    ids=["closed", "missing-required", "next-to-reference", "next-to-reference-in-branch", "only-next-to-reference"],
+)
+def test_negative_data_rejection_reads_objects_of_extended_forms(ctx, schema, reported):
+    contact = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "address": ADDRESS},
+        "required": ["address"],
+    }
+    operation = _load_form_operation(
+        ctx,
+        URLENCODED,
+        schema=schema,
+        encoding={"address": JOINED},
+        version="3.1.0",
+        components={"schemas": {"Contact": contact, "Name": {"properties": {"name": {"type": "string"}}}}},
+    )
+    case = operation.Case(
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        body={"address": {"zip": 5, "city": 7}},
+        media_type=URLENCODED,
+    )
+    _assert_rejection(case, case.call(), reported=reported)
 
 
 @pytest.mark.parametrize(

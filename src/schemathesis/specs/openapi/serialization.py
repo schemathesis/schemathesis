@@ -241,6 +241,13 @@ def _serialize_querystring_other_media_type(name: str, media_type: str) -> Calla
 def _build_urlencoded_serializer(
     media_type_object: Any, *, ref_siblings_apply: bool
 ) -> Callable[[ParameterValues], ParameterValues]:
+    definitions = urlencoded_field_definitions(media_type_object, ref_siblings_apply=ref_siblings_apply)
+    serializer = (serialize_openapi31_parameters if ref_siblings_apply else serialize_openapi3_parameters)(definitions)
+    return serializer or (lambda x: x)
+
+
+def urlencoded_field_definitions(media_type_object: Any, *, ref_siblings_apply: bool) -> list[dict[str, Any]]:
+    """Properties of an urlencoded form as the query parameters they are written like."""
     schema = media_type_object.get("schema", {}) if isinstance(media_type_object, Mapping) else {}
     properties = (
         collect_object_properties(schema, ref_siblings_apply=ref_siblings_apply)[0] if isinstance(schema, dict) else {}
@@ -256,8 +263,7 @@ def _build_urlencoded_serializer(
             }
             definition.update(urlencoded_field_style(encoding, property_name))
             definitions.append(definition)
-    serializer = (serialize_openapi31_parameters if ref_siblings_apply else serialize_openapi3_parameters)(definitions)
-    return serializer or (lambda x: x)
+    return definitions
 
 
 def urlencoded_field_style(encoding: object, name: str) -> dict[str, Any]:
