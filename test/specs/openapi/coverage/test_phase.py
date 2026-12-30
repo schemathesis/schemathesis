@@ -4074,8 +4074,7 @@ def test_positive_binary_length_boundaries_are_distinct_requests(ctx):
         for case in cases
         if case.meta.phase.data.scenario == CoverageScenario.VALID_OBJECT
     ] == [
-        ("Valid object", 3),
-        ("Object with valid 'f' value: Minimum length string", 2),
+        ("Valid object", 2),
         ("Object with valid 'f' value: Near-boundary length string", 3),
         ("Object with valid 'f' value: Maximum length string", 10),
         ("Object with valid 'f' value: Near-boundary length string", 9),

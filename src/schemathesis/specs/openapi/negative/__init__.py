@@ -397,7 +397,7 @@ def negative_strategy(
         custom_formats = {name: strategy for name, strategy in custom_formats.items() if name != HEADER_FORMAT}
 
     if format_lengths is None:
-        format_lengths = format_lengths_for(custom_formats)
+        format_lengths = format_lengths_for(custom_formats, alphabet)
 
     def generate_value_with_metadata(value: tuple[dict, MutationMetadata]) -> st.SearchStrategy:
         schema, metadata = value

@@ -147,17 +147,17 @@ def duration_values() -> st.SearchStrategy[str]:
 
 
 # Lower case only: host names are case-insensitive, so mixed case exercises nothing.
-_LABEL_CHARACTERS = string.ascii_lowercase + string.digits
+LABEL_CHARACTERS = string.ascii_lowercase + string.digits
 _TOP_LEVEL_DOMAINS = ("com", "org", "net", "io", "dev", "info", "example", "test")
 # RFC 5322 dot-atom characters; the punctuation trips naive parsers, case does not.
-_LOCAL_PART_CHARACTERS = string.ascii_lowercase + string.digits + "!#$%&'*+-/=?^_`{|}~"
+LOCAL_PART_CHARACTERS = string.ascii_lowercase + string.digits + "!#$%&'*+-/=?^_`{|}~"
 
 
 def domain_values() -> st.SearchStrategy[str]:
     from hypothesis import strategies as st
 
     # One flat draw per label: `provisional.domains` is slow and emits the mixed-case ACE prefix validators reject.
-    label = st.text(alphabet=_LABEL_CHARACTERS, min_size=1, max_size=8)
+    label = st.text(alphabet=LABEL_CHARACTERS, min_size=1, max_size=8)
     # At least two labels: a dotless domain is well-formed, yet stricter checkers reject it.
     return st.builds(
         lambda labels, top_level: ".".join([*labels, top_level]),
@@ -170,7 +170,7 @@ def email_values() -> st.SearchStrategy[str]:
     from hypothesis import strategies as st
 
     # The alphabet lacks `.`, so no leading, trailing or doubled dot can appear.
-    local = st.text(alphabet=_LOCAL_PART_CHARACTERS, min_size=1, max_size=10)
+    local = st.text(alphabet=LOCAL_PART_CHARACTERS, min_size=1, max_size=10)
     return st.builds("{}@{}".format, local, domain_values())
 
 
@@ -235,7 +235,7 @@ def rfc3339_values(name: str) -> st.SearchStrategy[str]:
 
 
 # The names `webcolors` accepts, which is what validators check `color` against.
-_CSS21_COLOR_NAMES = (
+CSS21_COLOR_NAMES = (
     "aqua",
     "black",
     "blue",
@@ -266,14 +266,14 @@ def color_values() -> st.SearchStrategy[str]:
 
     short = st.builds(render, st.integers(0, 0xFFF), st.just(3), st.booleans())
     long = st.builds(render, st.integers(0, 0xFFFFFF), st.just(6), st.booleans())
-    return short | long | st.sampled_from(_CSS21_COLOR_NAMES)
+    return short | long | st.sampled_from(CSS21_COLOR_NAMES)
 
 
 # Sampled, as `st.from_regex` is costly; no anchors or backreferences, since a quantifier cannot follow them.
-_REGEX_ATOMS = (".", *(f"\\{character}" for character in "dDsSwW"))
+REGEX_ATOMS = (".", *(f"\\{character}" for character in "dDsSwW"))
 # Short, optional counts: `{99999999999}` overflows the regex compiler instead of raising a syntax error.
-_REGEX_QUANTIFIERS = ("", "+", "*", "?", "+?", "*?", "??", "{0}", "{1}", "{2}", "{1,}", "{1,3}", "{2,4}", "{1,3}?")
-_REGEX_METACHARACTERS = "\\^$.[]|()?*+{}"
+REGEX_QUANTIFIERS = ("", "+", "*", "?", "+?", "*?", "??", "{0}", "{1}", "{2}", "{1,}", "{1,3}", "{2,4}", "{1,3}?")
+REGEX_METACHARACTERS = "\\^$.[]|()?*+{}"
 
 
 def _compiles(pattern: str) -> bool:
@@ -288,9 +288,9 @@ def regex_values(alphabet: st.SearchStrategy[str]) -> st.SearchStrategy[str]:
     from hypothesis import strategies as st
 
     # An atom plus an optional quantifier compiles by construction; independent fragments mostly would not.
-    literal = alphabet.filter(lambda character: character not in _REGEX_METACHARACTERS)
-    atom = st.sampled_from(_REGEX_ATOMS) | st.text(alphabet=literal, min_size=1, max_size=3)
-    piece = st.builds(operator.add, atom, st.sampled_from(_REGEX_QUANTIFIERS))
+    literal = alphabet.filter(lambda character: character not in REGEX_METACHARACTERS)
+    atom = st.sampled_from(REGEX_ATOMS) | st.text(alphabet=literal, min_size=1, max_size=3)
+    piece = st.builds(operator.add, atom, st.sampled_from(REGEX_QUANTIFIERS))
     return st.builds(
         "{}{}{}".format,
         st.sampled_from(("", "^")),
@@ -329,6 +329,10 @@ def get_alphabet_format_strategies() -> dict[str, Callable[[st.SearchStrategy[st
     }
 
 
+def base64_text(value: bytes) -> str:
+    return b64encode(value).decode()
+
+
 # Length range of each built-in generator; callers skip the search for a length window outside it.
 FORMAT_LENGTHS: dict[str, tuple[int, int]] = {
     "date": (10, 10),
@@ -361,155 +365,35 @@ FORMAT_LENGTHS: dict[str, tuple[int, int]] = {
     "uuid": (36, 36),
     # Counted in bytes, not characters.
     "binary": (0, MAX_STRING_LENGTH),
+    "byte": (0, MAX_STRING_LENGTH),
+    "color": (3, 7),
+    "regex": (0, 47),
+    "json-pointer": (0, 51),
+    "relative-json-pointer": (1, MAX_STRING_LENGTH),
 }
 
 
-def format_length_bounds(name: str, strategy: st.SearchStrategy | None) -> tuple[int, int] | None:
-    """Lengths `strategy` is held to, or `None` when it is not the built-in one or can be pointed elsewhere."""
-    if get_default_format_strategies().get(name) is not strategy or name in FORMAT_NARROWERS:
-        return None
-    return FORMAT_LENGTHS.get(name)
-
-
-# "YYYY-MM-DDThh:mm:ss", before the fractional second and the offset.
-_DATE_TIME_BASE_LENGTH = 19
-
-
-def date_time_values_within(min_length: int, max_length: float) -> st.SearchStrategy[str] | None:
-    """`date-time` values whose length lands inside the window, or `None` when no shape fits it."""
-    from hypothesis import strategies as st
-
-    date = rfc3339_values("full-date")
-    hour = rfc3339_values("time-hour")
-    minute = rfc3339_values("time-minute")
-    second = rfc3339_values("time-second")
-    numoffset = rfc3339_values("time-numoffset")
-    branches = []
-    for digits in range(7):
-        fraction = (
-            st.just("")
-            if digits == 0
-            else st.text(alphabet=string.digits, min_size=digits, max_size=digits).map(".".__add__)
-        )
-        fraction_length = digits + 1 if digits else 0
-        for offset, offset_length in ((st.just("Z"), 1), (numoffset, 6)):
-            if not min_length <= _DATE_TIME_BASE_LENGTH + fraction_length + offset_length <= max_length:
-                continue
-            branches.append(st.builds("{}T{}:{}:{}{}{}".format, date, hour, minute, second, fraction, offset))
-    return st.one_of(branches) if branches else None
-
-
-# RFC 1035, Section 2.3.4 - one label of a domain name.
-_MAX_DOMAIN_LABEL_LENGTH = 63
-# The shortest domain a dot fits in, as "a.b".
-_MIN_DOMAIN_LENGTH = 3
-# The shortest and longest address the format checkers accept: "a@b.c" up to RFC 5321's path limit.
-_EMAIL_LENGTHS = (_MIN_DOMAIN_LENGTH + 2, 255)
-_URI_SCHEME = "https://"
-# "https://" plus the shortest domain, up to the longest string this engine builds at all.
-_URI_LENGTHS = (len(_URI_SCHEME) + _MIN_DOMAIN_LENGTH, MAX_STRING_LENGTH)
-
-
-def _domain_label_lengths(total: int) -> list[int]:
-    """Label lengths that render as a `total`-character domain with a dot, each inside the label cap."""
-    lengths = []
-    remaining = total
-    while remaining > _MAX_DOMAIN_LABEL_LENGTH:
-        # Leave room for one more label and the dot before it.
-        lengths.append(min(_MAX_DOMAIN_LABEL_LENGTH, remaining - 2))
-        remaining -= lengths[-1] + 1
-    lengths.append(remaining)
-    # A dotless domain is well-formed, yet the stricter checkers real services run reject it.
-    if len(lengths) == 1:
-        lengths = [lengths[0] - 2, 1]
-    return lengths
-
-
-def _domain_of_length(total: int) -> st.SearchStrategy[str]:
-    from hypothesis import strategies as st
-
-    lengths = _domain_label_lengths(total)
-    head = st.text(alphabet=_LABEL_CHARACTERS, min_size=lengths[0], max_size=lengths[0])
-    # Only the first label is drawn: a long domain would outgrow the generation buffer, and only its length matters.
-    filler = ".".join("a" * length for length in lengths[1:])
-    return head.map(lambda label: f"{label}.{filler}")
-
-
-def _length_targets(name: str, min_length: int, max_length: float, renderable: tuple[int, int]) -> list[int]:
-    """The lengths to build for, at the ends of what the window and the format share."""
-    shortest, longest = renderable
-    bottom = max(min_length, shortest)
-    # Build values longer than the plain generator reaches only when `minLength` requires them.
-    drawn_longest = FORMAT_LENGTHS[name][1]
-    top = min(max_length, longest if bottom > drawn_longest else drawn_longest)
-    if bottom > top:
-        return []
-    return sorted({bottom, int(top)})
-
-
-def email_values_within(min_length: int, max_length: float) -> st.SearchStrategy[str] | None:
-    """Email addresses whose length lands inside the window, or `None` when none can."""
-    from hypothesis import strategies as st
-
-    # The domain makes up the length: a local part is capped at 64 characters, a domain is not.
-    branches = [
-        st.builds(
-            "{}@{}".format,
-            st.text(alphabet=_LOCAL_PART_CHARACTERS, min_size=1, max_size=1),
-            _domain_of_length(target - 2),
-        )
-        for target in _length_targets("email", min_length, max_length, _EMAIL_LENGTHS)
-    ]
-    return st.one_of(branches) if branches else None
-
-
-def uri_values_within(min_length: int, max_length: float) -> st.SearchStrategy[str] | None:
-    """URIs whose length lands inside the window, or `None` when none can."""
-    from hypothesis import strategies as st
-
-    branches = [
-        _domain_of_length(target - len(_URI_SCHEME)).map(_URI_SCHEME.__add__)
-        for target in _length_targets("uri", min_length, max_length, _URI_LENGTHS)
-    ]
-    return st.one_of(branches) if branches else None
-
-
-def binary_values_within(min_length: int, max_length: float) -> st.SearchStrategy[str]:
-    """Binary payloads whose byte count lands inside the window."""
-    from hypothesis import strategies as st
-
-    max_size = None if max_length == float("inf") else int(max_length)
-    samples = [sample for sample in FILE_SAMPLES.values() if min_length <= len(sample) <= max_length]
-    arbitrary = st.binary(min_size=min_length, max_size=max_size)
-    if samples:
-        return st.one_of(st.sampled_from(samples), arbitrary).map(Binary)
-    return arbitrary.map(Binary)
-
-
-# Generators that can be pointed at a narrower window instead of drawn from and filtered.
-FORMAT_NARROWERS: dict[str, Callable[[int, float], st.SearchStrategy[str] | None]] = {
-    "date-time": date_time_values_within,
-    "email": email_values_within,
-    "idn-email": email_values_within,
-    "uri": uri_values_within,
-    "uri-reference": uri_values_within,
-    "iri": uri_values_within,
-    "iri-reference": uri_values_within,
-    "binary": binary_values_within,
-}
-
-
-def format_lengths_for(formats: dict[str, st.SearchStrategy]) -> dict[str, FormatLengths]:
+def format_lengths_for(formats: dict[str, st.SearchStrategy], alphabet: Alphabet) -> dict[str, FormatLengths]:
     """What is known about the lengths in `formats`, skipping every name with a caller-provided generator."""
     defaults = get_default_format_strategies()
-    return _format_lengths(frozenset(name for name in FORMAT_LENGTHS if formats.get(name) is defaults.get(name)))
+    names = [
+        name
+        for name, strategy in formats.items()
+        # Generators built from the alphabet have no default to compare with.
+        if name in FORMAT_LENGTHS and name not in STRING_FORMATS and defaults.get(name, strategy) is strategy
+    ]
+    return _format_lengths(frozenset(names), alphabet)
 
 
 @lru_cache
-def _format_lengths(names: frozenset[str]) -> dict[str, FormatLengths]:
+def _format_lengths(names: frozenset[str], alphabet: Alphabet) -> dict[str, FormatLengths]:
+    # Loads Hypothesis, which most commands do not need.
+    from schemathesis.specs.openapi.limited_formats import limited_formats
+
+    limited = limited_formats(alphabet.as_strategy())
     # Shared between callers, which only read it.
     return {
-        name: FormatLengths(shortest, longest, FORMAT_NARROWERS.get(name))
+        name: FormatLengths(shortest, longest, limited.get(name))
         for name, (shortest, longest) in FORMAT_LENGTHS.items()
         if name in names
     }
@@ -544,7 +428,7 @@ def get_default_format_strategies() -> dict[str, st.SearchStrategy]:
         "idn-email": email_strategy,
         # Real files come first, so a single draw yields one that upload handlers can parse.
         "binary": st.one_of(st.sampled_from(list(FILE_SAMPLES.values())), st.binary()).map(Binary),
-        "byte": st.binary().map(lambda x: b64encode(x).decode()),
+        "byte": st.binary().map(base64_text),
         "duration": duration_values(),
         # `st.uuids` provides the randomness; a drawn integer biases toward zero, so examples would show all zeros.
         "uuid": st.builds(

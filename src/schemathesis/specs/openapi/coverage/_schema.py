@@ -111,7 +111,7 @@ from schemathesis.specs.openapi.coverage._wire import (
     ensure_valid_headers_schema,
     ensure_valid_path_parameter_schema,
 )
-from schemathesis.specs.openapi.formats import format_length_bounds, format_lengths_for
+from schemathesis.specs.openapi.formats import format_lengths_for
 from schemathesis.specs.openapi.sent_bodies import body_readings
 from schemathesis.specs.openapi.utils import parameter_types, sent_text_is_valid
 from schemathesis.transport.serialization import Binary, contains_binary
@@ -773,7 +773,7 @@ class CoverageContext:
                 schema,
                 draft=draft,
                 formats=self.custom_formats,
-                format_lengths=format_lengths_for(self.custom_formats),
+                format_lengths=format_lengths_for(self.custom_formats, self.alphabet),
                 alphabet=self.alphabet,
             )
         except InvalidSchema:
@@ -975,18 +975,16 @@ class CoverageContext:
         min_items = schema.get("minItems")
         if isinstance(min_items, int) and min_items > INTERNAL_BUFFER_SIZE and "array" in get_types(schema):
             raise Unsatisfiable
-        # A format generator cannot target a length, so a window outside the lengths it reaches has no value.
+        # No draw helps when the format has no value of such a length.
         fmt = schema.get("format")
         if isinstance(fmt, str) and get_types(schema) == ["string"] and set(keys) <= _FORMAT_WITH_LENGTH_KEYS:
-            bounds = format_length_bounds(fmt, self.custom_formats.get(fmt))
-            if bounds is not None:
-                shortest, longest = bounds
-                min_length = schema.get("minLength")
-                max_length = schema.get("maxLength")
-                if (isinstance(min_length, int) and min_length > longest) or (
-                    isinstance(max_length, int) and max_length < shortest
-                ):
-                    raise Unsatisfiable
+            lengths = format_lengths_for(self.custom_formats, self.alphabet).get(fmt)
+            min_length = schema.get("minLength")
+            max_length = schema.get("maxLength")
+            if lengths is not None and not lengths.allows(
+                min_length if isinstance(min_length, int) else 0, max_length if isinstance(max_length, int) else inf
+            ):
+                raise Unsatisfiable
 
     def _try_large_array(self, schema: JsonSchemaObject) -> Any:
         min_items = schema.get("minItems")
@@ -1105,7 +1103,7 @@ class CoverageContext:
                     raise Unsatisfiable
                 pattern = extended
             # A length-aware format generator skips the rejection search; a candidate failing the schema falls through.
-            lengths = format_lengths_for(self.custom_formats).get(fmt or "")
+            lengths = format_lengths_for(self.custom_formats, self.alphabet).get(fmt or "")
             if lengths is not None and lengths.within is not None and fmt in STANDARD_FORMATS:
                 strategy = lengths.within(min_length or 0, max_length if max_length is not None else inf)
                 if strategy is not None:

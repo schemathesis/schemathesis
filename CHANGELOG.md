@@ -45,6 +45,7 @@
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Startup hangs on schemas where many `oneOf`, `anyOf` or `allOf` branches refer to the same schemas.
 - Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
+- `Failed Health Check` or no test cases for fields with both `format` and `minLength` or `maxLength`.
 - Runtime error in the examples phase on schemas with a boolean `required`, like `required: true`.
 - gRPC errors that do not name the message and field with contradictory validation rules.
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.

@@ -97,6 +97,12 @@ class FormatLengths:
     # A generator limited to a length range, when the format supports it.
     within: Callable[[int, float], SearchStrategy[str] | None] | None = None
 
+    def allows(self, low: int, high: float) -> bool:
+        """Whether some value has a length in the range."""
+        if self.within is not None:
+            return self.within(low, high) is not None
+        return low <= self.longest and high >= self.shortest
+
 
 @dataclass(slots=True)
 class StrategyContext:
