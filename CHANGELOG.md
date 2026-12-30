@@ -302,6 +302,7 @@
 - `${VAR}` placeholders left unsubstituted in some settings, like `[checks.<name>]`, `[generation]` and operation filters.
 - Unreported failures and test cases in `st run` runs stopped with Ctrl-C.
 - `Failed to load configuration file from None` shown for an unreadable `schemathesis.toml` in the current directory.
+- `[parameters]` not reaching body fields with names like `foo:bar` or `@odata.type`.
 - Missing `running without cache` message for unreadable cache directories on Python 3.14+.
 - `st replay` marking failures as fixed after sign-in redirects or undocumented responses.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.

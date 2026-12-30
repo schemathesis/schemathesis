@@ -155,7 +155,7 @@ values = ["sale", "featured", "archived"]
 "body.items[*].name" = { dictionary = "tag_words" }
 ```
 
-For a body that's itself a top-level array, use `body.[*]`. Recursive descent (`body..x`), positional indices (`body.x[3]`), filters, and slices are not supported.
+For a body that's itself a top-level array, use `body.[*]`. Quote names that contain a dot or brackets: `"body.'@odata.type'"`. Recursive descent (`body..x`), positional indices (`body.x[3]`), filters, and slices are not supported.
 
 ## Target Array Parameters
 

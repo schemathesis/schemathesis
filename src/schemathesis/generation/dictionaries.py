@@ -595,7 +595,8 @@ def resolve_body_bindings(
     resolved = []
     for key, binding in _bindings_under(operation, operation.schema.config, BODY_PREFIX):
         pointer = parse_body_path(key)
-        found = _resolve_pointer_binding(operation, body_schema, pointer, binding, "body", pointer.rsplit("/", 1)[-1])
+        name = split_body_path(pointer)[-1]
+        found = _resolve_pointer_binding(operation, body_schema, pointer, binding, "body", name)
         if found is not None:
             resolved.append(found)
     return resolved

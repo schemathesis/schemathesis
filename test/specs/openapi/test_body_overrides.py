@@ -39,6 +39,32 @@ def test_top_level_literal_substitutes_every_case(ctx):
 
 
 @pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("key", "name"),
+    [
+        ("foo:bar", "foo:bar"),
+        ("first name", "first name"),
+        ("\u0928\u093e\u092e", "\u0928\u093e\u092e"),
+        ("and/or", "and/or"),
+        ("~1", "~1"),
+        ("'@odata.type'", "@odata.type"),
+        ("'tags[]'", "tags[]"),
+    ],
+)
+def test_literal_for_a_field_with_any_characters_in_its_name(ctx, key, name):
+    body_schema = {
+        "type": "object",
+        "properties": {name: {"type": "string"}, "and": {"type": "object", "properties": {"or": {"type": "string"}}}},
+        "required": [name, "and"],
+        "additionalProperties": False,
+    }
+    schema = _load_schema(ctx, {"parameters": {f"body.{key}": "fixed"}}, _path_with_body(body_schema))
+    for case in generate_many(schema["/items"]["POST"].as_strategy(), 10):
+        assert case.body[name] == "fixed"
+        assert case.body["and"].get("or") != "fixed"
+
+
+@pytest.mark.hypothesis_nested
 def test_nested_literal_substitutes_every_case(ctx):
     schema = _load_schema(
         ctx,

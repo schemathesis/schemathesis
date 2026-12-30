@@ -147,7 +147,7 @@ values = ["test@example.com", "admin@example.com"]
 "body.items[*].name" = { dictionary = "emails", probability = 0.4 }
 ```
 
-Body keys support dotted names for object properties, `[*]` for "every array element", and `body.[*]` when the body itself is a top-level array. Recursive descent (`body..x`), positional indices (`body.x[3]`), filters, and slices are not supported.
+Body keys support dotted names for object properties, `[*]` for "every array element", and `body.[*]` when the body itself is a top-level array. Quote names that contain a dot or brackets: `"body.'@odata.type'"`. Recursive descent (`body..x`), positional indices (`body.x[3]`), filters, and slices are not supported.
 
 Query, header and cookie keys take `[*]` after the parameter name to fill every item of an array parameter, e.g. `"query.site_ids[*]" = { dictionary = "sites" }`.
 

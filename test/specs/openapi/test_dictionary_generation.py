@@ -1151,6 +1151,19 @@ def test_body_binding_draws_recorded_on_meta(ctx):
 
 
 @pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(("key", "name"), [("and/or", "and/or"), ("'a.b/c'", "a.b/c")], ids=["plain", "quoted"])
+def test_body_binding_field_with_a_slash_in_its_name(ctx, key, name):
+    schema = _load_schema_with_dictionaries(
+        ctx,
+        {"dictionaries": {"words": {"values": ["both"]}}, "parameters": {f"body.{key}": {"dictionary": "words"}}},
+        _path_with_body({"type": "object", "properties": {name: {"type": "string"}}, "required": [name]}),
+    )
+    for case in generate_many(schema["/items"]["POST"].as_strategy(), 5):
+        assert case.body[name] == "both"
+        assert [(draw.parameter_name, draw.value) for draw in case.meta.dictionary_draws] == [(name, "both")]
+
+
+@pytest.mark.hypothesis_nested
 def test_body_binding_true_subschema_accepts_entries(ctx):
     schema = _load_schema_with_dictionaries(
         ctx,
@@ -1842,7 +1855,7 @@ def test_suggest_needs_a_loaded_schema():
     [
         ("body.", "Body binding key has empty path: `body.`"),
         ("body..name", "Empty segment in path: `body..name`"),
-        ("body.na me", "Invalid segment `na me` in path: `body.na me`"),
+        ("body.na]me", "Invalid segment `na]me` in path: `body.na]me`"),
         ("form.name", "Parameter `form.name` uses unknown location prefix `form`"),
     ],
     ids=["empty-body-path", "empty-segment", "invalid-segment", "unknown-location"],
