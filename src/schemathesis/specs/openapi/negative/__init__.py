@@ -28,7 +28,7 @@ from schemathesis.core.jsonschema import (
     supplemental_formats,
 )
 from schemathesis.core.jsonschema.patterns import matches_every_string
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, iter_objects
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, iter_objects
 from schemathesis.core.media_types import is_json, is_json_sequence, is_xml_lenient
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
@@ -53,7 +53,6 @@ from schemathesis.specs.openapi.negative.value_channel import (
     collect_value_targets,
     has_value_targets,
 )
-from schemathesis.specs.openapi.sent_parameters import readings_of_any_text
 from schemathesis.specs.openapi.utils import xml_null_readings
 from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
 
@@ -63,7 +62,6 @@ VALUE_CHANNEL_PROBABILITY = 0.3
 SentValueCheck = Callable[[str, dict[str, Any], Sequence[Mutation], jsonschema_rs.Validator | None], bool]
 
 if TYPE_CHECKING:
-    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
     from schemathesis.specs.openapi.negative.types import Draw, Schema
 
 
@@ -223,9 +221,13 @@ def get_validator_rejecting_custom_formats(cache_key: CacheKey) -> jsonschema_rs
     )
 
 
-def accepts_any_text(parameter: OpenApiParameter, custom_format_names: frozenset[str]) -> bool:
-    """Whether servers read every text sent for a parameter as a valid value; `False` if that is unknown."""
-    validator_cls = parameter.adapter.jsonschema_validator_cls
+def accepts_every_value(
+    schema: JsonSchemaObject,
+    readings: list[JsonSchemaObject],
+    validator_cls: type[jsonschema_rs.Validator],
+    custom_format_names: frozenset[str],
+) -> bool:
+    """Whether a schema accepts all values of at least one of the `readings`; `False` if that is unknown."""
     canonicalize = partial(
         jsonschema_rs.canonicalize,
         draft=CANONICALIZE_DRAFT_BY_VALIDATOR[validator_cls],
@@ -238,15 +240,15 @@ def accepts_any_text(parameter: OpenApiParameter, custom_format_names: frozenset
 
     def accepts(schema: JsonSchema) -> bool:
         accepted = canonicalize(schema)
-        return any(accepted.covers(reading) is canonical.Containment.YES for reading in readings)
+        return any(accepted.covers(reading) is canonical.Containment.YES for reading in canonical_readings)
 
     try:
-        schema = resolve_ref_keeping_bundle(deepclone(as_object_schema(parameter.validation_schema)))
+        schema = resolve_ref_keeping_bundle(deepclone(schema))
         for node in iter_objects(schema):
             pattern = node.get("pattern")
             if isinstance(pattern, str) and matches_every_string(pattern):
                 del node["pattern"]
-        readings = [canonicalize(reading) for reading in readings_of_any_text(parameter)]
+        canonical_readings = [canonicalize(reading) for reading in readings]
         # Servers accept a text that fits several `oneOf` branches, so one branch open to any text is enough.
         branches = schema.get("oneOf")
         if isinstance(branches, list) and any(accepts(schema_with_bundle(branch, schema)) for branch in branches):

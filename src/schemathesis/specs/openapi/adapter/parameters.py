@@ -41,6 +41,7 @@ from schemathesis.core.jsonschema.types import (
     JsonSchemaObject,
     JsonValue,
     as_object_schema,
+    declared_types,
     get_types,
     iter_objects,
 )
@@ -76,7 +77,7 @@ from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.converter import permit_forbidden_properties, to_json_schema
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
-from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent
+from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent, readings_of_any_text
 from schemathesis.specs.openapi.serialization import name_as_written
 from schemathesis.specs.openapi.utils import parameter_types
 from schemathesis.transport.serialization import Binary, encode_generated_cookies, quote_all, quote_generated
@@ -1354,6 +1355,15 @@ class OpenApiComponent(ABC):
         """Whether `value`, in its parsed form, conforms to the schema."""
         return self.get_validator().is_valid(value)
 
+    def _accepts_every_value(self, schema: JsonSchema, readings: list[JsonSchemaObject]) -> bool:
+        from schemathesis.specs.openapi._hypothesis import _build_custom_formats
+        from schemathesis.specs.openapi.negative import accepts_every_value
+
+        custom_formats = _build_custom_formats(GenerationConfig(), GenerationMode.NEGATIVE)
+        return accepts_every_value(
+            as_object_schema(schema), readings, self.adapter.jsonschema_validator_cls, frozenset(custom_formats)
+        )
+
     @abstractmethod
     def _get_raw_schema(self) -> JsonSchema:
         raise NotImplementedError
@@ -1473,11 +1483,7 @@ class OpenApiParameter(OpenApiComponent):
     def is_negatable(self) -> bool:
         """Whether text sent for the parameter can be invalid; `True` if that is unknown."""
         if self._is_negatable is NOT_SET:
-            from schemathesis.specs.openapi._hypothesis import _build_custom_formats
-            from schemathesis.specs.openapi.negative import accepts_any_text
-
-            custom_formats = _build_custom_formats(GenerationConfig(), GenerationMode.NEGATIVE)
-            self._is_negatable = not accepts_any_text(self, frozenset(custom_formats))
+            self._is_negatable = not self._accepts_every_value(self.validation_schema, readings_of_any_text(self))
         assert not isinstance(self._is_negatable, NotSet)
         return self._is_negatable
 
@@ -1717,25 +1723,32 @@ class OpenApiBody(OpenApiComponent):
     @property
     def is_negatable(self) -> bool:
         if self._is_negatable is NOT_SET:
-            from schemathesis.specs.openapi.negative.utils import can_negate, is_binary_format
+            from schemathesis.specs.openapi.negative.utils import can_negate
 
             schema = self.optimized_schema
-            if is_binary_format(schema):
-                # Any bytes are a binary string, so only its other constraints can be violated on the wire.
-                schema = {key: value for key, value in schema.items() if key not in ("type", "format")}
-            elif isinstance(schema, dict) and schema.get("type") == "array" and is_json_sequence(self.media_type):
-                # A non-array value goes out as one record, which may read as a valid one-item array.
-                schema = {key: value for key, value in schema.items() if key != "type"}
-            elif isinstance(schema, dict) and (
-                media_types.is_form_urlencoded(self.media_type) or media_types.is_xml_lenient(self.media_type)
-            ):
-                resolved = resolve_ref_keeping_bundle(schema)
-                if "string" in get_types(resolved):
-                    # Any form or XML content is text, so only constraints other than `type` can be violated on the wire.
-                    schema = {key: value for key, value in resolved.items() if key != "type"}
-            self._is_negatable = isinstance(schema, dict) and can_negate(schema)
+            if isinstance(schema, dict):
+                readings = self._readings_of_any_content(schema)
+                self._is_negatable = not self._accepts_every_value(schema, readings) if readings else can_negate(schema)
+            else:
+                self._is_negatable = False
         assert not isinstance(self._is_negatable, NotSet)
         return self._is_negatable
+
+    def _readings_of_any_content(self, schema: JsonSchemaObject) -> list[JsonSchemaObject]:
+        """Values servers may read from any content of a media type that cannot carry every JSON value."""
+        from schemathesis.specs.openapi.negative.utils import is_binary_format
+
+        # A schema without a type accepts any text, but usually describes an object.
+        types = declared_types(resolve_ref_keeping_bundle(schema)) or ()
+        text: list[JsonSchemaObject] = [{"type": "string"}] if "string" in types else []
+        if is_binary_format(schema) or media_types.is_xml_lenient(self.media_type):
+            return text
+        if media_types.is_form_urlencoded(self.media_type):
+            return [*text, {"type": "object", "additionalProperties": {"type": "string"}}]
+        if is_json_sequence(self.media_type) and "array" in types:
+            # A non-array value goes out as one record, which may read as a one-item array.
+            return [{"type": "array"}]
+        return []
 
     @property
     def location(self) -> ParameterLocation:
