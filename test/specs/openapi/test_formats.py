@@ -2,11 +2,12 @@ from base64 import b64decode
 
 import jsonschema_rs
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, Phase, given, seed, settings
 from hypothesis import strategies as st
 
 from schemathesis.config import GenerationConfig
 from schemathesis.core.validation import check_header_name
+from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.specs.openapi._hypothesis import _build_custom_formats, _canonical_strategy
 from schemathesis.specs.openapi.coverage._schema import is_valid_header_value
@@ -133,10 +134,10 @@ def test_registering_a_format_invalidates_built_strategies():
         assert value.isdigit(), value
 
 
-def test_length_window_no_format_value_reaches_allows_nothing():
-    # The generator cannot be constrained to a length, so a window it never lands in has no values.
+@pytest.mark.parametrize(("name", "length"), [("uuid", 64), ("byte", 41), ("time-offset", 3)])
+def test_length_that_no_format_value_has_allows_nothing(name, length):
     built = _canonical_strategy(
-        {"type": "string", "format": "uuid", "minLength": 64, "maxLength": 64},
+        {"type": "string", "format": name, "minLength": length, "maxLength": length},
         GenerationConfig(),
         jsonschema_rs.Draft4Validator,
     )
@@ -166,6 +167,94 @@ def test_narrow_length_window_on_many_format_properties():
         for name in properties:
             assert len(value[name]) == 25, value[name]
             assert validator.is_valid(value[name]), value[name]
+
+
+# The shortest and longest value of each format, and a length in between that some values have.
+LIMITED_FORMATS = [
+    ("binary", 0, 30, 5000),
+    ("byte", 0, 40, 5000),
+    ("color", 3, 5, 7),
+    ("date-time", 20, 26, 60),
+    ("duration", 3, 15, 60),
+    ("email", 5, 20, 255),
+    ("full-time", 9, 15, 40),
+    ("hostname", 3, 20, 253),
+    ("idn-email", 5, 20, 255),
+    ("idn-hostname", 3, 20, 253),
+    ("ipv4", 7, 12, 15),
+    ("ipv6", 2, 20, 45),
+    ("iri", 11, 20, 5000),
+    ("iri-reference", 11, 20, 5000),
+    ("json-pointer", 0, 20, 5000),
+    ("partial-time", 8, 12, 40),
+    ("regex", 0, 20, 5000),
+    ("relative-json-pointer", 1, 20, 5000),
+    ("time", 9, 15, 40),
+    ("time-offset", 1, 6, 6),
+    ("time-secfrac", 2, 5, 40),
+    ("uri", 11, 20, 5000),
+    ("uri-reference", 11, 20, 5000),
+    ("uri-template", 16, 30, 5000),
+]
+
+
+@pytest.mark.parametrize("kind", ["shortest", "maximum", "exact", "minimum", "longest"])
+@pytest.mark.parametrize(
+    ("name", "shortest", "between", "longest"), LIMITED_FORMATS, ids=[name for name, *_ in LIMITED_FORMATS]
+)
+def test_length_limits_on_many_format_properties_take_few_attempts(name, shortest, between, longest, kind):
+    low, high = {
+        "shortest": (0, shortest),
+        "maximum": (0, between),
+        "exact": (between, between),
+        "minimum": (between, float("inf")),
+        "longest": (longest, float("inf")),
+    }[kind]
+    limits = {"minLength": low} if high == float("inf") else {"minLength": low, "maxLength": high}
+    schema = {"type": "string", "format": name, **limits}
+    properties = {f"f{index}": schema for index in range(6)}
+    built = _canonical_strategy(
+        {"type": "object", "properties": properties, "required": list(properties)},
+        GenerationConfig(),
+        jsonschema_rs.Draft202012Validator,
+    )
+    validator = jsonschema_rs.Draft202012Validator({"type": "string", "format": name}, validate_formats=True)
+
+    # The default limit on discarded examples applies.
+    @seed(1)
+    @settings(max_examples=5, database=None, deadline=None, phases=[Phase.generate])
+    @given(built)
+    def test(values):
+        for key in properties:
+            value = values[key]
+            assert low <= len(value.data if isinstance(value, Binary) else value) <= high, value
+            assert isinstance(value, Binary) or validator.is_valid(value), value
+
+    test()
+
+
+@pytest.mark.parametrize(
+    ("name", "limits", "distinct_values", "distinct_lengths"),
+    [
+        ("uri", {"minLength": 30}, 90, 4),
+        ("uri", {"maxLength": 30}, 90, 10),
+        ("uri", {"maxLength": 12}, 40, 1),
+        ("email", {"maxLength": 20}, 90, 10),
+        ("hostname", {"minLength": 40}, 90, 5),
+        ("duration", {"maxLength": 8}, 60, 5),
+        ("json-pointer", {"minLength": 20}, 90, 5),
+    ],
+    ids=["long-uri", "uri", "short-uri", "email", "long-hostname", "short-duration", "json-pointer"],
+)
+def test_format_values_with_length_limits_stay_varied(name, limits, distinct_values, distinct_lengths):
+    built = _canonical_strategy(
+        {"type": "string", "format": name, **limits}, GenerationConfig(), jsonschema_rs.Draft202012Validator
+    )
+    values = set(generate_many(built, 100))
+
+    # Repeated values waste requests.
+    assert len(values) > distinct_values
+    assert len({len(value) for value in values}) >= distinct_lengths
 
 
 def test_regex_format_respects_generation_alphabet():

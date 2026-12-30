@@ -2120,16 +2120,8 @@ def _format_values(
         return ctx.formats[name]
     # The length-limited generator handles the range, including when no value fits.
     if lengths.within is not None:
-        narrowed = lengths.within(low, high)
-        if narrowed is None or low == high:
-            return narrowed
-        # Several lengths are allowed, so the generator's own lengths are useful too.
-        if low <= lengths.longest and high >= lengths.shortest:
-            return st.one_of([ctx.formats[name], narrowed])
-        return narrowed
-    if low > lengths.longest or high < lengths.shortest:
-        return None
-    return ctx.formats[name]
+        return lengths.within(low, high)
+    return ctx.formats[name] if lengths.allows(low, high) else None
 
 
 # The validator checks the keyword, so `\p{L}` patterns and formats filter exactly; a format without a checker accepts

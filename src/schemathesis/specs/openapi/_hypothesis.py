@@ -1209,7 +1209,7 @@ def _canonical_strategy(
         schema,
         draft=CANONICALIZE_DRAFT_BY_VALIDATOR[validator_cls],
         formats=formats,
-        format_lengths=format_lengths_for(formats),
+        format_lengths=format_lengths_for(formats, alphabet),
         alphabet=alphabet,
         # Every other carrier renders the value as text, where `2.0` is a different string than `2`.
         whole_floats=generation_config.allow_whole_floats and media_types.is_json_lenient(media_type),

@@ -205,7 +205,8 @@ def _string(type_: XsdSimpleType, builtin: str, facets: dict[str, list[Any]]) ->
         builtin = "token"
     # A value matches one pattern of each type in the chain.
     patterns = [_pattern(facet) for facet in facets.get("pattern", ())]
-    if facets and builtin in formats.LEXICAL_PATTERNS:
+    # The generator for languages takes length limits, so it needs the pattern only next to other patterns.
+    if facets and builtin in formats.LEXICAL_PATTERNS and (patterns or builtin != "language"):
         patterns.append(formats.LEXICAL_PATTERNS[builtin])
     elif patterns and type_.white_space != "preserve":
         patterns.append(_COLLAPSED_PATTERN)

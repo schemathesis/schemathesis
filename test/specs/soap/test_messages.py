@@ -588,6 +588,37 @@ def test_generated_values_are_valid_for_restricted_text(types):
 
 
 @pytest.mark.parametrize(
+    ("base", "limits"),
+    [
+        ("anyURI", [("maxLength", 16)]),
+        ("anyURI", [("minLength", 40)]),
+        ("token", [("minLength", 1), ("maxLength", 2)]),
+        ("language", [("length", 12)]),
+        ("language", [("minLength", 60)]),
+    ],
+    ids=["short-address", "long-address", "short-token", "language", "long-language"],
+)
+def test_requests_with_length_limits_take_few_attempts(base, limits):
+    limited = simple_type("Limited", restriction(f"xs:{base}", *limits))
+    elements = [f'<xs:element name="{name}" type="tns:Limited"/>' for name in "abcdef"]
+
+    # The default limit on discarded examples applies.
+    @seed(1)
+    @settings(max_examples=20, database=None, deadline=None, phases=[Phase.generate])
+    @given(load_operation(request_with(sequence(*elements), limited)).as_strategy())
+    def test(case):
+        assert sorted(case.body) == list("abcdef")
+
+    test()
+
+
+def test_short_addresses_stay_varied():
+    operation = load_operation(request_with_value(restriction("xs:anyURI", ("maxLength", 16))))
+    # Repeated values waste requests.
+    assert len({case.body["value"] for case in generate_many(operation.as_strategy(), 100)}) > 70
+
+
+@pytest.mark.parametrize(
     "pattern",
     [
         r"\p{Lu}\P{L}{1,2}",
@@ -1252,7 +1283,11 @@ def test_characters_not_allowed_in_xml_are_removed():
 
 def test_configured_encoding_limits_every_string_type():
     types = request_with(
-        sequence(*(f'<xs:element name="{name}" type="xs:{name}"/>' for name in ("string", "token", "anySimpleType")))
+        sequence(
+            *(f'<xs:element name="{name}" type="xs:{name}"/>' for name in ("string", "token", "anySimpleType")),
+            '<xs:element name="limited" type="tns:Limited"/>',
+        ),
+        simple_type("Limited", restriction("xs:token", ("maxLength", 30))),
     )
     config = schemathesis.Config.from_dict({"generation": {"codec": "ascii"}})
     operation = schemathesis.soap.from_file(wsdl_with(types), config=config)["Probe"]["Call"]
