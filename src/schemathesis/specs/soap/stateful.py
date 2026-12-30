@@ -23,6 +23,7 @@ from schemathesis.specs.soap.content import ATTRIBUTE_PREFIX, Member, members_of
 from schemathesis.specs.soap.converter import TEXT_KEY
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.responses import MalformedEnvelope, read_message
+from schemathesis.specs.soap.validation import output_element
 from schemathesis.specs.soap.wsdl import UnsupportedMessage, local_name
 
 if TYPE_CHECKING:
@@ -228,22 +229,29 @@ def _type_children(type_: XsdType, *, in_groups: bool) -> list[_Child]:
     ]
 
 
+def _read_output(operation: Operation, response: Response) -> Element | None:
+    message = read_message(response)
+    return None if isinstance(message, MalformedEnvelope) else output_element(operation, message)
+
+
 def linked_items(
-    response: Response, fields: Mapping[str, str], types: Mapping[str, XsdType | XsdAttribute]
+    operation: Operation,
+    response: Response,
+    fields: Mapping[str, str],
+    types: Mapping[str, XsdType | XsdAttribute],
 ) -> list[dict[str, LinkedField]]:
     """Values of `fields` in the first items of a list, together with the other values in the same item.
 
     A response without lists reads as one item.
     """
-    message = read_message(response)
-    if isinstance(message, MalformedEnvelope):
+    output = _read_output(operation, response)
+    if output is None:
         return []
     places = {}
     for name, path in fields.items():
         elements, attribute = _split_path(path)
         places[name] = _Place(elements.split("/"), attribute, types[path])
-    items = [item for payload in message.payloads for item in _read_items(payload, places)]
-    return items[:MAX_LINKED_ITEMS]
+    return _read_items(output, places)[:MAX_LINKED_ITEMS]
 
 
 @dataclass(frozen=True, slots=True)
@@ -295,18 +303,20 @@ def _read_children(node: Element, element: str, places: Mapping[str, _Place]) ->
     return found
 
 
-def response_value(response: Response, path: str, types: Mapping[str, XsdType | XsdAttribute]) -> LinkValue | None:
+def response_value(
+    operation: Operation, response: Response, path: str, types: Mapping[str, XsdType | XsdAttribute]
+) -> LinkValue | None:
     """Value at `path` of a response as generated bodies have it; `None` if there is no such value.
 
     Without the position of a list item, the first one with a value counts. If a list is shorter than the position, its
     last item counts, as a repeated call can return fewer items.
     """
-    message = read_message(response)
     elements, _ = _split_path(path)
     declaration = types.get(re.sub(r"\[\d+\]", "", path))
-    if isinstance(message, MalformedEnvelope) or declaration is None:
+    # An operation without an output has no declarations.
+    if declaration is None or (output := _read_output(operation, response)) is None:
         return None
-    nodes = message.payloads
+    nodes = [output]
     for step in elements.split("/"):
         name, _, position = step.partition("[")
         nodes = [child for node in nodes for child in node if name in (local_name(child.tag), ANY_ELEMENT)]
