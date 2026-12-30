@@ -889,6 +889,15 @@ class BaseSchema(Mapping):
         """The status code describing what a response says, for specs that report failures in a successful response."""
         return response.status_code
 
+    def response_status_class(self, response: Response) -> StatusClass:
+        """What the status of a response says about the call."""
+        return self.classify_status(self.response_status_code(response))
+
+    def is_request_handled(self, response: Response) -> bool:
+        """Whether the operation answered; refused credentials, rate limits and server errors do not show it."""
+        status = self.response_status_class(response)
+        return not (status.is_auth_failure or status is StatusClass.RATE_LIMITED or status.is_server_error)
+
     def is_response_status_expected(self, response: Response, expected_statuses: list[str]) -> bool:
         """Whether the response has a status described by one of the specification's configured status entries."""
         invalid = _invalid_status_values(tuple(expected_statuses))

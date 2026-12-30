@@ -254,6 +254,9 @@ WRONG_CONTENT_TYPE = ("id", 200, {"Content-Type": "text/csv"})
 UNAUTHORIZED = ({}, 401)
 NOT_FOUND = ({}, 404)
 NO_CONTENT = ("", 204)
+UNDOCUMENTED_STATUS = ({"id": 1}, 202)
+RATE_LIMITED = ({"id": 1}, 429, {"X-Limit": "1"})
+DOCUMENTED_SERVER_ERROR = ({"id": 1}, 500, {"X-Limit": "1"})
 
 
 @pytest.mark.parametrize(
@@ -263,29 +266,37 @@ NO_CONTENT = ("", 204)
         ("response_schema_conformance", WRONG_BODY, UNAUTHORIZED, "fuzz", True),
         ("response_schema_conformance", WRONG_BODY, NOT_FOUND, "run", True),
         ("response_schema_conformance", WRONG_BODY, NO_CONTENT, "run", True),
+        ("response_schema_conformance", WRONG_BODY, RATE_LIMITED, "run", True),
         ("response_schema_conformance", WRONG_BODY, VALID_ITEM, "run", False),
         ("response_headers_conformance", WRONG_HEADER, UNAUTHORIZED, "run", True),
         ("response_headers_conformance", WRONG_HEADER, NOT_FOUND, "run", True),
+        ("response_headers_conformance", WRONG_HEADER, DOCUMENTED_SERVER_ERROR, "run", True),
         ("response_headers_conformance", WRONG_HEADER, VALID_ITEM, "run", False),
         ("content_type_conformance", WRONG_CONTENT_TYPE, UNAUTHORIZED, "run", True),
         ("content_type_conformance", WRONG_CONTENT_TYPE, NOT_FOUND, "run", True),
         ("content_type_conformance", WRONG_CONTENT_TYPE, VALID_ITEM, "run", False),
+        ("status_code_conformance", UNDOCUMENTED_STATUS, UNAUTHORIZED, "run", True),
+        ("status_code_conformance", UNDOCUMENTED_STATUS, VALID_ITEM, "run", False),
     ],
     ids=[
         "body-not-documented",
         "body-not-documented-in-fuzz",
         "body-of-undocumented-status",
         "status-without-body",
+        "body-of-documented-rate-limit",
         "body-fixed",
         "headers-not-documented",
         "headers-of-undocumented-status",
+        "headers-of-documented-server-error",
         "headers-fixed",
         "content-type-not-documented",
         "content-type-of-undocumented-status",
         "content-type-fixed",
+        "undocumented-status-hidden-by-documented-unauthorized",
+        "undocumented-status-fixed",
     ],
 )
-def test_crash_file_is_kept_when_response_has_nothing_to_compare(
+def test_crash_file_is_kept_when_response_does_not_show_a_conformance_fix(
     cli, ctx, app_runner, tmp_path, check, broken, response, command, is_kept
 ):
     item = {"type": "object", "properties": {"id": {"type": "integer"}}}
@@ -294,7 +305,10 @@ def test_crash_file_is_kept_when_response_has_nothing_to_compare(
         "headers": {"X-Limit": {"schema": {"type": "integer"}}},
         "content": {"application/json": {"schema": item}},
     }
-    responses = {"200": success, "204": success, "401": {"description": "Unauthorized"}}
+    responses = {
+        **dict.fromkeys(["200", "204", "429", "500"], success),
+        "401": {"description": "Unauthorized"},
+    }
     app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": responses}}})
     sent = [broken]
 
@@ -330,6 +344,10 @@ def _accept_valid():
     return {}, 400
 
 
+def _refuse_without_key():
+    return ({}, 200) if "X-Key" in request.headers else ({}, 401)
+
+
 COVERAGE = ("run", "--phases=coverage")
 POSITIVE_FUZZING = ("run", "--phases=fuzzing", "--mode=positive", "--max-examples=1")
 NEGATIVE_FUZZING = ("run", "--phases=fuzzing", "--mode=negative", "--max-examples=1")
@@ -352,6 +370,7 @@ ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRAC
         ("positive_data_acceptance", _reject_everything, _accept_valid, COVERAGE, False),
         ("missing_required_header", _accept_everything, _accept_everything, NEGATIVE_FUZZING, True),
         ("missing_required_header", _accept_everything, _accept_valid, COVERAGE, False),
+        ("missing_required_header", _accept_everything, _refuse_without_key, COVERAGE, False),
         ("unsupported_method", _accept_everything, _accept_everything, NEGATIVE_FUZZING, True),
         ("unsupported_method", _accept_everything, _accept_valid, COVERAGE, False),
     ],
@@ -363,6 +382,7 @@ ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRAC
         "valid-data-accepted",
         "header-not-omitted",
         "omitted-header-rejected",
+        "omitted-header-unauthorized",
         "undeclared-method-not-sent",
         "undeclared-method-rejected",
     ],

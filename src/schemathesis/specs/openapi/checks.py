@@ -11,7 +11,7 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 
 import schemathesis
 from schemathesis.auths import without_credentials
-from schemathesis.checks import CheckContext, CheckFunction, Inconclusive, mark_unhandled_data
+from schemathesis.checks import CheckContext, CheckFunction, Inconclusive
 from schemathesis.core import NOT_SET, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
@@ -607,7 +607,6 @@ def negative_data_rejection(ctx: CheckContext, response: Response, case: Case) -
     # Reading `Case.meta` would revalidate the case.
     if case._meta is not None and not case._meta.generation.mode.is_negative:
         ctx.internals.inconclusive = Inconclusive.REQUEST
-    mark_unhandled_data(ctx, response, case, include_server_errors=True)
     return case.operation.schema.evaluate_negative_data(ctx, response, case)
 
 
@@ -909,7 +908,6 @@ def positive_data_acceptance(ctx: CheckContext, response: Response, case: Case) 
     # Reading `Case.meta` would revalidate the case.
     if case._meta is not None and not case._meta.generation.mode.is_positive:
         ctx.internals.inconclusive = Inconclusive.REQUEST
-    mark_unhandled_data(ctx, response, case, include_server_errors=True)
     return case.operation.schema.evaluate_positive_data(ctx, response, case)
 
 
@@ -958,11 +956,12 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
     if meta is None:
         return None
     data = meta.phase.data
-    if (
-        coverage_scenario(case) != CoverageScenario.MISSING_PARAMETER
-        or data.parameter_location != ParameterLocation.HEADER
-    ):
-        ctx.internals.inconclusive = Inconclusive.REQUEST
+    is_header_missing = (
+        coverage_scenario(case) == CoverageScenario.MISSING_PARAMETER
+        and data.parameter_location == ParameterLocation.HEADER
+    )
+    # Refusing the request with any of the expected statuses, like 401, is the fix.
+    ctx.internals.inconclusive = None if is_header_missing else Inconclusive.REQUEST
     if not isinstance(data, CoveragePhaseData) or is_request_shape_probe(case):
         return None
     if (
@@ -1330,7 +1329,10 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
     if has_effective_optional_auth(operation, operation.schema.raw_schema):
         ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
         return True
-    if response.status_code >= 400 and response.status_code not in AUTH_REJECTION_STATUSES:
+    if response.status_code in AUTH_REJECTION_STATUSES:
+        # Refusing the request is the fix.
+        ctx.internals.inconclusive = None
+    elif response.status_code >= 400:
         ctx.internals.inconclusive = Inconclusive.RESPONSE
     # An invalid path parameter can miss the operation's route entirely, so the response says nothing about its auth.
     if case.meta is not None and case.meta.is_negative_at(ParameterLocation.PATH):
