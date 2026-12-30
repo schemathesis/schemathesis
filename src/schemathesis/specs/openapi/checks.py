@@ -83,6 +83,7 @@ from schemathesis.specs.openapi.sent_parameters import (
     changes_parameter,
     is_invalid_as_sent,
     items_read_as_valid,
+    property_rules,
     query_texts,
 )
 from schemathesis.specs.openapi.serialization import (
@@ -526,7 +527,8 @@ def _has_form_array_misread_by_splitting(response: Response, case: Case) -> bool
         return False
     request = response.request
     fields = parse_form_fields(request.body, body.media_type, request.headers.get("Content-Type", "")) or {}
-    validator = try_make_validator(body.optimized_schema, _get_openapi_schema(case).adapter.jsonschema_validator_cls)
+    rules = property_rules(as_object_schema(body.optimized_schema))
+    validator = try_make_validator(rules, _get_openapi_schema(case).adapter.jsonschema_validator_cls)
     return validator is not None and any(
         name in fields and not form_array_reads_as_valid(parameter, fields[name], validator)
         for name, parameter in body.form_arrays.items()

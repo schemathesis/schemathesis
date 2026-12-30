@@ -8,6 +8,8 @@ from urllib.parse import unquote
 
 from schemathesis.core import media_types
 from schemathesis.core.jsonschema import (
+    BUNDLE_STORAGE_KEY,
+    iter_composed,
     make_validator,
     property_schemas,
     resolve_ref_keeping_bundle,
@@ -545,10 +547,12 @@ def merge_bracketed_names(
             if isinstance(members, dict):
                 if isinstance(value, list):
                     # Servers read one of the repeated values.
-                    validator = make_validator(schema_with_bundle(properties[name], root_schema), validator_cls)
-                    # A value valid alone goes first: `anyOf` reports a bad member at the object, not at the member.
+                    schema = as_object_schema(schema_with_bundle(properties[name], root_schema))
+                    validator = make_validator(schema, validator_cls)
+                    members_validator = make_validator(property_rules(schema), validator_cls)
+                    # A value valid alone goes first: `anyOf` may reject members that fit their own schemas.
                     fitting = [item for item in value if validator.is_valid({key: item})] or [
-                        item for item in value if not has_errors_at(validator, {key: item}, key)
+                        item for item in value if members_validator.is_valid({key: item})
                     ]
                     value = fitting[0] if fitting else value
                 members[key] = value
@@ -565,5 +569,20 @@ def deep_object_member(wire_name: str, properties: Mapping[str, JsonSchema]) -> 
     return None
 
 
-def has_errors_at(validator: jsonschema_rs.Validator, instance: dict[str, object], name: str) -> bool:
-    return any(error.instance_path[:1] == [name] for error in validator.iter_errors(instance))
+def property_rules(schema: JsonSchemaObject) -> JsonSchemaObject:
+    """The part of an object schema that validates property values, whatever other properties are sent.
+
+    Each `allOf` branch is included once, even if many others refer to it.
+    """
+    bundled = schema.get(BUNDLE_STORAGE_KEY)
+    rules: JsonSchemaObject = {
+        "allOf": [
+            {
+                keyword: branch[keyword]
+                for keyword in ("properties", "patternProperties", "additionalProperties")
+                if keyword in branch
+            }
+            for branch in iter_composed(schema, bundled, ("allOf",))
+        ]
+    }
+    return rules if bundled is None else {**rules, BUNDLE_STORAGE_KEY: bundled}

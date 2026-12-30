@@ -14,7 +14,7 @@ from schemathesis.core.jsonschema import make_validator, resolve_ref_in_own_bund
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, declared_types
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import to_wire_text
-from schemathesis.specs.openapi.sent_parameters import deep_object_member, has_errors_at, merge_bracketed_names
+from schemathesis.specs.openapi.sent_parameters import deep_object_member, merge_bracketed_names, property_rules
 from schemathesis.specs.openapi.serialization import inner_array_separator
 from schemathesis.specs.openapi.utils import (
     array_separator,
@@ -135,13 +135,13 @@ def parse_form_fields(
 def form_array_reads_as_valid(
     parameter: JsonSchemaObject, texts: Sequence[str | None], validator: jsonschema_rs.Validator
 ) -> bool:
-    """Whether a Swagger 2.0 form array, split as its `collectionFormat` says, is valid."""
+    """Whether a Swagger 2.0 form array, split as its `collectionFormat` says, fits the `property_rules` of the form."""
     name = parameter["name"]
     # These arrays are never sent as typed parts.
     texts = cast("list[str]", texts)
 
     def is_valid(value: object) -> bool:
-        return not has_errors_at(validator, {name: value}, name)
+        return validator.is_valid({name: value})
 
     separator = array_separator(parameter, ParameterLocation.BODY)
     items = texts if separator is None else texts[0].split(separator)
@@ -190,8 +190,9 @@ def _form_reads_as_valid(
     is_urlencoded = media_types.is_form_urlencoded(media_type)
     try:
         validator_cls = body.adapter.jsonschema_validator_cls
-        validator = make_validator(body.optimized_schema, validator_cls)
-        properties = resolve_ref_in_own_bundle(as_object_schema(body.optimized_schema)).get("properties", {})
+        schema = as_object_schema(body.optimized_schema)
+        fields_validator = make_validator(property_rules(schema), validator_cls)
+        properties = resolve_ref_in_own_bundle(schema).get("properties", {})
         arrays = body.form_arrays
         # A field missing from the wire was never received; empty lists and objects send nothing at all.
         sent: dict[str, object] = {
@@ -207,8 +208,8 @@ def _form_reads_as_valid(
                 continue
             if name in arrays:
                 # A blank text may also be read as an empty array.
-                if not form_array_reads_as_valid(arrays[name], texts, validator) and (
-                    texts != [""] or has_errors_at(validator, {name: []}, name)
+                if not form_array_reads_as_valid(arrays[name], texts, fields_validator) and (
+                    texts != [""] or not fields_validator.is_valid({name: []})
                 ):
                     return False
                 sent[name] = texts
@@ -220,14 +221,14 @@ def _form_reads_as_valid(
             readings = _field_readings(cast("Sequence[str]", texts), is_urlencoded=is_urlencoded)
             # Servers read one of the repeated values and may parse it into the declared type.
             sent[name] = next(
-                (reading for reading in readings if not has_errors_at(validator, {**sent, name: reading}, name)),
+                (reading for reading in readings if fields_validator.is_valid({name: reading})),
                 readings[0],
             )
-        instance = merge_bracketed_names(sent, properties, validator_cls, body.optimized_schema)
-        # Arrays are already checked as split text.
-        return all(
-            error.instance_path and error.instance_path[0] in arrays for error in validator.iter_errors(instance)
-        )
+        instance = merge_bracketed_names(sent, properties, validator_cls, schema)
+        if arrays:
+            # Arrays are already checked as split text.
+            schema = {**schema, "properties": {**properties, **dict.fromkeys(arrays, {})}}
+        return make_validator(schema, validator_cls).is_valid(instance)
     except Exception:
         # Schemas the validator cannot read - can't tell whether the sent body is valid
         return False

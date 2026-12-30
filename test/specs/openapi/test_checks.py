@@ -3629,9 +3629,12 @@ MULTIPART = "multipart/form-data"
 URLENCODED = "application/x-www-form-urlencoded"
 
 
-def _load_form_operation(ctx, media_type, properties=None, encoding=None, version="3.0.2", components=None):
+def _load_form_operation(
+    ctx, media_type, properties=None, encoding=None, version="3.0.2", components=None, schema=None
+):
     definition = {
-        "schema": {
+        "schema": schema
+        or {
             "type": "object",
             "properties": {
                 "reason": {"type": "string", "enum": ["dmca", "mature", "other"]},
@@ -3972,6 +3975,21 @@ def test_negative_data_rejection_reports_form_fields_invalid_as_sent(
     )
     with pytest.raises(AcceptedNegativeData):
         negative_data_rejection(check_context(), case.call(), case)
+
+
+@pytest.mark.parametrize("media_type", [MULTIPART, URLENCODED])
+def test_negative_data_rejection_reads_forms_with_shared_branches(ctx, media_type):
+    counted = {"properties": {"count": {"type": "integer"}}, "required": ["count"]}
+    schema = {"allOf": [{"$ref": "#/components/schemas/Left0"}]}
+    operation = _load_form_operation(
+        ctx, media_type, schema=schema, components={"schemas": shared_branches("allOf", counted)}
+    )
+    case = operation.Case(
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        body={"count": "5"},
+        media_type=media_type,
+    )
+    _assert_rejection(case, case.call(), reported=False)
 
 
 @pytest.mark.parametrize(
