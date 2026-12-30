@@ -99,6 +99,8 @@
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `negative_data_rejection` for path parameters that accept both integers and booleans.
 - False positive `ignored_auth` for API keys passed to `case.call_and_validate` as a query string.
+- False positive `response_headers_conformance` for Open API 3.1 headers with `prefixItems`.
+- Missed `negative_data_rejection` and `positive_data_acceptance` failures for parameters with `prefixItems`.
 - False positive `negative_data_rejection` and `missing_required_header` for Open API 3 `Accept` and `Content-Type` header parameters.
 - False positive `missing_required_header` when a `before_call` hook sets the header.
 - False positive `negative_data_rejection` and `missing_required_header` for `User-Agent` or `Accept-Encoding` headers that were still sent.

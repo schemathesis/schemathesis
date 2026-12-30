@@ -289,7 +289,7 @@ def test_validation_schema_preserves_if_then_else():
         raw,
         converter.to_json_schema,
         nullable_keyword="x-nullable",
-        convert_if_then_else=False,
+        for_validation=True,
     )
     assert result == {
         "type": "object",
@@ -399,7 +399,7 @@ def test_upgrade_legacy_exclusive_bounds():
         schema,
         converter.to_json_schema,
         nullable_keyword="nullable",
-        upgrade_legacy_exclusive_bounds=True,
+        is_2020_12=True,
     )
 
     assert result == {
@@ -439,8 +439,7 @@ def test_upgrade_legacy_tuple_items(schema, expected):
             schema,
             converter.to_json_schema,
             nullable_keyword="nullable",
-            upgrade_legacy_exclusive_bounds=True,
-            convert_prefix_items=False,
+            is_2020_12=True,
         )
         == expected
     )

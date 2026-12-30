@@ -28,9 +28,8 @@ def to_json_schema(
     is_response_schema: bool = False,
     update_quantifiers: bool = True,
     clone: bool = True,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    convert_prefix_items: bool = True,
-    convert_if_then_else: bool = True,
+    is_2020_12: bool = False,
+    for_validation: bool = False,
     name_to_uri: dict[str, str] | None = None,
     merge_ref_siblings: bool = True,
 ) -> dict[str, Any]: ...  # pragma: no cover
@@ -43,9 +42,8 @@ def to_json_schema(
     is_response_schema: bool = False,
     update_quantifiers: bool = True,
     clone: bool = True,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    convert_prefix_items: bool = True,
-    convert_if_then_else: bool = True,
+    is_2020_12: bool = False,
+    for_validation: bool = False,
     name_to_uri: dict[str, str] | None = None,
     merge_ref_siblings: bool = True,
 ) -> bool: ...  # pragma: no cover
@@ -57,9 +55,8 @@ def to_json_schema(
     is_response_schema: bool = False,
     update_quantifiers: bool = True,
     clone: bool = True,
-    upgrade_legacy_exclusive_bounds: bool = False,
-    convert_prefix_items: bool = True,
-    convert_if_then_else: bool = True,
+    is_2020_12: bool = False,
+    for_validation: bool = False,
     name_to_uri: dict[str, str] | None = None,
     merge_ref_siblings: bool = True,
 ) -> dict[str, Any] | bool:
@@ -74,9 +71,8 @@ def to_json_schema(
         exact_definitions=_exact_definitions(schema)
         if update_quantifiers and isinstance(schema, dict)
         else frozenset(),
-        upgrade_legacy_exclusive_bounds=upgrade_legacy_exclusive_bounds,
-        convert_prefix_items=convert_prefix_items,
-        convert_if_then_else=convert_if_then_else,
+        is_2020_12=is_2020_12,
+        for_validation=for_validation,
         name_to_uri=name_to_uri,
         merge_ref_siblings=merge_ref_siblings,
     )
@@ -91,9 +87,8 @@ class _ConversionOptions:
     is_response_schema: bool
     update_quantifiers: bool
     exact_definitions: frozenset[str]
-    upgrade_legacy_exclusive_bounds: bool
-    convert_prefix_items: bool
-    convert_if_then_else: bool
+    is_2020_12: bool
+    for_validation: bool
     name_to_uri: dict[str, str] | None
     merge_ref_siblings: bool
 
@@ -128,7 +123,7 @@ def _to_json_schema(
 
     _repair_annotations(schema)
 
-    if options.upgrade_legacy_exclusive_bounds:
+    if options.is_2020_12:
         _upgrade_legacy_exclusive_bounds(schema)
         _upgrade_legacy_tuple_items(schema)
 
@@ -199,20 +194,19 @@ def _to_json_schema(
 
     declare_required_properties(schema)
 
-    # Generation reads Draft 4/7 tuples, `items: [...]`; Draft 2020-12 validators need `prefixItems` intact.
-    if options.convert_prefix_items and "prefixItems" in schema:
+    # Older drafts write tuples as `items: [...]`.
+    if not options.is_2020_12 and "prefixItems" in schema:
         prefix_items = schema.pop("prefixItems")
         if "items" in schema:
             # When both prefixItems and items exist, items becomes additionalItems
             schema["additionalItems"] = schema.pop("items")
         schema["items"] = prefix_items
 
-    # Rewrite `if`/`then`/`else` as `anyOf` for coverage; Draft 2020-12 validators need the originals.
-    if options.convert_if_then_else:
+    # Validators read these keywords as written; generation needs `anyOf` and positional items.
+    if not options.for_validation:
         _rewrite_if_then_else(schema)
-
-    if schema_type == "array" and options.convert_prefix_items:
-        _rewrite_allof_of_contains_consts(schema)
+        if schema_type == "array" and not options.is_2020_12:
+            _rewrite_allof_of_contains_consts(schema)
 
     if not options.is_response_schema:
         _pin_discriminator_property(schema, options.name_to_uri, bundle)

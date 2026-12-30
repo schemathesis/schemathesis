@@ -472,7 +472,6 @@ def extract_raw_response_schema_v3(
 
 
 def _build_prepared_schema(schema: JsonSchema, resolver: Resolver, adapter: ResponseAdapter) -> Bundle:
-    is_2020_12 = is_draft_2020_12(adapter)
     # `RefResolutionError` propagates: callers decide what an unassemblable response schema means.
     bundled = bundle(schema, resolver, ref_siblings_apply=adapter.ref_siblings_apply)
     # Bundling already cloned the schema
@@ -482,9 +481,7 @@ def _build_prepared_schema(schema: JsonSchema, resolver: Resolver, adapter: Resp
         is_response_schema=True,
         update_quantifiers=False,
         clone=False,
-        upgrade_legacy_exclusive_bounds=is_2020_12,
-        # Both follow from a Draft 2020-12 validator, which reads `prefixItems` and rejects array-form `items`
-        convert_prefix_items=not is_2020_12,
+        is_2020_12=is_draft_2020_12(adapter),
         merge_ref_siblings=adapter.ref_siblings_apply,
     )
     return Bundle(schema=converted, name_to_uri=bundled.name_to_uri)
