@@ -1455,7 +1455,7 @@ def calculator(old="", new=""):
 
 
 def answer(content, name="m:AddResponse"):
-    return envelope(f'<{name} xmlns:m="urn:calculator" {XSI}>{content}</{name}>')
+    return envelope(f'<{name} xmlns:m="urn:calculator" xmlns:xs="{tickets.XSD}" {XSI}>{content}</{name}>')
 
 
 @pytest.mark.parametrize(
@@ -1467,8 +1467,20 @@ def answer(content, name="m:AddResponse"):
         (answer(""), ["The response lacks the `result` part of the output message"]),
         (answer("<m:result>3</m:result>"), ["The response lacks the `result` part of the output message"]),
         (answer("<result>three</result>"), ["/result: "]),
+        (
+            answer("<result>3<other/></result>"),
+            ["- /result: a simple content element can't have child elements"],
+        ),
     ],
-    ids=["valid", "other-wrapper", "wrapper-without-a-namespace", "missing", "qualified", "invalid"],
+    ids=[
+        "valid",
+        "other-wrapper",
+        "wrapper-without-a-namespace",
+        "missing",
+        "qualified",
+        "invalid",
+        "elements-in-a-simple-type",
+    ],
 )
 def test_rpc_response(respond, content, expected):
     messages = violations(calculator(), respond(content))
@@ -1505,6 +1517,66 @@ def test_rpc_response_with_a_derived_type(respond):
     assert "Other" in message
     (message,) = validate(pair, "Unrelated")
     assert "- /result: type `tns:Unrelated` cannot substitute type `tns:Pair`" in message
+
+
+@pytest.mark.parametrize(
+    ("declared", "content", "expected"),
+    [
+        ("xs:int", '<result xsi:type="xs:short">3</result>', None),
+        ("xs:int", '<result xsi:type="m:Digit">3</result>', None),
+        ("xs:int", '<result xsi:type="m:Digit">30</result>', "got 30"),
+        ("xs:int", '<result xsi:type="m:Measure" unit="1">3</result>', None),
+        ("xs:int", '<result xsi:type="m:Measure" unit="m">3</result>', "attribute unit='m': "),
+        ("xs:int", '<result xsi:type="xs:string">3</result>', "string"),
+        ("xs:int", '<result xsi:type="m:Other">3</result>', "'{urn:calculator}Other' not found"),
+        ("xs:int", '<result xsi:nil="maybe">3</result>', "- /result: element is not nillable"),
+        ("xs:string", '<result xsi:nil="true"/>', "- /result: element is not nillable"),
+        (
+            "xs:int",
+            '<result app:x="1" xmlns:app="urn:app">3</result>',
+            "'{urn:app}x' attribute not allowed for element",
+        ),
+        ("tns:Either", '<result xsi:type="xs:int">3</result>', None),
+        ("xs:anyType", '<result xsi:type="xs:int">3</result>', None),
+        ("xs:anyType", '<result xsi:type="xs:int">three</result>', "invalid value 'three' for xs:int"),
+        ("xs:anyType", '<result xsi:type="m:Digit">3</result>', None),
+        ("xs:anyType", '<result xsi:type="m:Pair"><left>1</left><right>2</right></result>', None),
+        ("tns:Image", ICON.replace("icon", "result"), None),
+        ("xs:int", ICON.replace("icon", "result"), None),
+    ],
+    ids=[
+        "built-in",
+        "declared",
+        "invalid-for-the-derived-type",
+        "with-attributes",
+        "with-an-invalid-attribute",
+        "not-derived",
+        "unknown",
+        "malformed-nil",
+        "nil",
+        "attribute-of-another-namespace",
+        "union-member",
+        "any-type",
+        "invalid-any-type",
+        "any-type-declared",
+        "any-type-with-elements",
+        "attachment",
+        "attachment-in-another-type",
+    ],
+)
+def test_rpc_response_with_a_simple_part(respond, declared, content, expected):
+    types = """<xs:simpleType name="Digit"><xs:restriction base="xs:int"><xs:maxInclusive value="9"/></xs:restriction>
+        </xs:simpleType><xs:complexType name="Measure"><xs:simpleContent><xs:extension base="xs:int">
+        <xs:attribute name="unit" type="xs:int"/></xs:extension></xs:simpleContent></xs:complexType>
+        <xs:simpleType name="Either"><xs:union memberTypes="xs:int xs:date"/></xs:simpleType>
+        <xs:simpleType name="Image"><xs:restriction base="xs:base64Binary"><xs:minLength value="1"/></xs:restriction>
+        </xs:simpleType></xs:schema>"""
+    document = orders.calculator_wsdl("http://127.0.0.1:1/soap").replace("</xs:schema>", types)
+    document = document.replace('name="result" type="xs:long"', f'name="result" type="{declared}"')
+    operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
+    messages = violations(operation, respond(answer(content)))
+    assert len(messages) == (expected is not None)
+    assert all(expected in message for message in messages)
 
 
 ENCODED_TYPES = f"""{tickets.ENCODED_TYPES}{tickets.array_type("Matrix", "xs:int[,]")}

@@ -84,6 +84,8 @@ class Part:
     type: XsdType | None
     # Why neither is available.
     missing: str | None = None
+    # The element with a value of the type in rpc/literal messages.
+    declaration: XsdElement | None = None
 
 
 @dataclass(slots=True)
@@ -456,7 +458,13 @@ class _Reader:
                 missing = f"`{local_name(element_name or type_name or '')}` is not declared in the loaded schemas"
                 if self.failed_imports:
                     missing += "; imported schemas could not be loaded: " + "; ".join(self.failed_imports)
-            parts.append(Part(name=part.get("name", ""), element=element, type=type_, missing=missing))
+            name = part.get("name", "")
+            declaration = None
+            if type_ is not None:
+                # Another schema may not import the type. The schema of built-in types ignores `xsi:type`.
+                schema = self.schema if type_.schema.meta_schema is None else type_.schema
+                declaration = schema.create_element(name, type_, type=type_.name)
+            parts.append(Part(name=name, element=element, type=type_, missing=missing, declaration=declaration))
         return parts
 
     def _message(self, binding: _Binding, declared: Element | None, bound: Element | None) -> Message | None:
