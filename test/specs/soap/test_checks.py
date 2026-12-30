@@ -930,6 +930,10 @@ SHAPES = """<wsdl:definitions name="Shapes" targetNamespace="urn:shapes" xmlns:t
     xmlns:xs="http://www.w3.org/2001/XMLSchema"
     xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/">
   <wsdl:types><xs:schema targetNamespace="urn:shapes">
+    <xs:simpleType name="Color"><xs:restriction base="xs:QName">
+      <xs:enumeration value="tns:red"/><xs:enumeration value="tns:blue"/>
+    </xs:restriction></xs:simpleType>
+    <xs:attribute name="color" type="tns:Color" default="tns:blue"/>
     <xs:complexType name="Shape" abstract="true"><xs:sequence>
       <xs:element name="inside" type="tns:Shape" minOccurs="0"/>
     </xs:sequence></xs:complexType>
@@ -940,6 +944,13 @@ SHAPES = """<wsdl:definitions name="Shapes" targetNamespace="urn:shapes" xmlns:t
     <xs:element name="Got"><xs:complexType><xs:sequence>
       <xs:element name="shape" type="tns:Shape" minOccurs="0" maxOccurs="9"/>
       <xs:element name="kind" type="xs:QName" minOccurs="0"/>
+      <xs:element name="color" type="tns:Color" default="tns:red" minOccurs="0"/>
+      <xs:element name="unit" type="xs:QName" fixed="tns:meter" minOccurs="0"/>
+      <xs:element name="border" minOccurs="0"><xs:complexType>
+        <xs:attribute name="color" type="tns:Color" default="tns:red"/>
+        <xs:attribute ref="tns:color"/>
+        <xs:attribute name="unit" type="xs:QName" fixed="tns:meter"/>
+      </xs:complexType></xs:element>
       <xs:element name="icon" type="xs:base64Binary" minOccurs="0"/>
       <xs:element name="area" type="xs:decimal" minOccurs="0"/>
       <xs:element name="share" minOccurs="0"><xs:simpleType>
@@ -1002,6 +1013,13 @@ def violations(operation, response):
         # The same prefix has another meaning on the outer element.
         got('<shape xmlns:p="urn:shapes" xsi:type="p:Circle" radius="1"/>', 'xmlns:p="urn:other"'),
         got('<kind xmlns:own="urn:shapes">own:circle</kind>'),
+        # Prefixes in values of the schema mean nothing in a message.
+        got("<color/><unit/><border/>"),
+        got("<color/><unit/><border/>", 'xmlns:tns="urn:other"'),
+        got('<color>s:blue</color><border color="s:blue"/>'),
+        got('<border s:color="s:red"/>'),
+        got('<unit>s:meter</unit><border unit="s:meter"/>'),
+        got('<unit xmlns:own="urn:shapes">own:meter</unit><border xmlns:own="urn:shapes" unit="own:meter"/>'),
         got(ICON),
         got(f"<area>{LARGE}.5</area>"),
         got("<built>99999999999-01-01</built>"),
@@ -1015,6 +1033,12 @@ def violations(operation, response):
         "own-prefix",
         "redefined-prefix",
         "qualified-name",
+        "default-qualified-name",
+        "default-qualified-name-with-a-redefined-prefix",
+        "qualified-name-in-place-of-a-default",
+        "one-of-two-attributes-with-the-same-local-name",
+        "fixed-qualified-name-with-another-prefix",
+        "fixed-qualified-name-with-its-own-prefix",
         "attachment",
         "large-decimal",
         "large-year",
@@ -1042,6 +1066,16 @@ def test_response_that_follows_the_schema(respond, content):
         (got('<shape xsi:type="unbound:Circle"/>'), "'unbound:Circle' not found"),
         (got('<shape xsi:type="Circle"/>'), "'Circle' not found"),
         (got('<shape xsi:type=":"/>'), "/Got: "),
+        (got("<kind>own:circle</kind>"), "/Got/kind: unmapped prefix 'own' in a QName, got 'own:circle'"),
+        (got("<color>tns:red</color>"), "/Got/color: unmapped prefix 'tns' in a QName, got 'tns:red'"),
+        (got('<border color="tns:red"/>'), "/Got/border: attribute color='tns:red': unmapped prefix 'tns' in a QName"),
+        (got('<border unit="s:foot"/>'), "/Got/border: attribute 'unit' has a fixed value 'tns:meter'"),
+        (got("<unit>s:foot</unit>"), "/Got/unit: must have the fixed value 'tns:meter'"),
+        (
+            got('<unit xmlns:own="urn:other">own:meter</unit>'),
+            "/Got/unit: must have the fixed value 'tns:meter'",
+        ),
+        (got("<area/>"), "/Got/area: invalid value '' for xs:decimal"),
         (got("<shape/>"), "is abstract"),
         (got("<other/>"), "other"),
         (got('<any plain="1"/>'), "plain"),
@@ -1060,6 +1094,13 @@ def test_response_that_follows_the_schema(respond, content):
         "unbound-prefix",
         "type-without-a-prefix",
         "malformed-type",
+        "undeclared-prefix",
+        "undeclared-prefix-in-place-of-a-default",
+        "undeclared-prefix-in-an-attribute",
+        "another-value-in-place-of-a-fixed-one",
+        "another-element-value-in-place-of-a-fixed-one",
+        "fixed-name-in-another-namespace",
+        "empty-value-without-a-default",
         "abstract-type",
         "undeclared-element",
         "attribute-outside-of-wildcard",
