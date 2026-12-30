@@ -76,7 +76,6 @@ from schemathesis.specs.openapi.adapter.parameters import (
     build_constants_overlay_strategy,
     collect_object_properties,
 )
-from schemathesis.specs.openapi.coverage._schema import ANNOTATION_KEYWORDS
 from schemathesis.specs.openapi.diagnostics import build_unsatisfiable_schema_error
 from schemathesis.specs.openapi.formats import (
     DEFAULT_HEADER_EXCLUDE_CHARACTERS,
@@ -99,7 +98,6 @@ from schemathesis.specs.openapi.negative import (
     wrap_flatmap_hook_for_generated_value,
     wrap_map_hook_for_generated_value,
 )
-from schemathesis.specs.openapi.negative.mutations import can_negate_path_value
 from schemathesis.specs.openapi.negative.utils import is_binary_format
 from schemathesis.transport.serialization import Binary, quote_all
 
@@ -187,6 +185,7 @@ def openapi_cases(
             ParameterLocation.QUERY: query,
         },
         body_is_generated=body is NOT_SET,
+        allow_extra_parameters=generation_config.allow_extra_parameters,
         unnegated_locations=unnegated_locations,
     )
     if generation_mode.is_negative and negated is None and phase != TestPhase.STATEFUL:
@@ -861,9 +860,8 @@ def generate_parameter(
 ) -> ValueContainer:
     """Generate a parameter value, in positive mode when the location cannot be negated."""
     operation = run.operation
-    if generation_mode.is_negative and (
-        (location == ParameterLocation.PATH and not can_negate_path_parameters(operation))
-        or (location.is_in_header and not can_negate_headers(operation, location))
+    if generation_mode.is_negative and not can_negate_parameters(
+        operation, location, allow_extra_parameters=run.generation_config.allow_extra_parameters
     ):
         # Nothing here can be negated
         generation_mode = GenerationMode.POSITIVE
@@ -915,6 +913,7 @@ def _draw_negated_locations(
     *,
     explicit: dict[ParameterLocation, dict[str, Any] | None],
     body_is_generated: bool,
+    allow_extra_parameters: bool,
     unnegated_locations: frozenset[ParameterLocation],
 ) -> set[ParameterLocation] | None:
     """Pick which negatable locations a negative case breaks; `None` leaves every location negative."""
@@ -934,9 +933,7 @@ def _draw_negated_locations(
         given = {normalize_name(name) for name in explicit[location] or ()}
         if not properties or {normalize_name(name) for name in properties} <= given:
             continue
-        if location == ParameterLocation.PATH and not can_negate_path_parameters(operation):
-            continue
-        if location.is_in_header and not can_negate_headers(operation, location):
+        if not can_negate_parameters(operation, location, allow_extra_parameters=allow_extra_parameters):
             continue
         candidates.append(location)
     if body_is_generated and operation.body and any(item.is_negatable for item in operation.body.items):
@@ -949,44 +946,23 @@ def _draw_negated_locations(
     return negated or {draw(st.sampled_from(candidates))}
 
 
-def can_negate_path_parameters(operation: APIOperation) -> bool:
-    parameters = cast(OpenApiParameterSet, operation.path_parameters).schema["properties"]
-    if not parameters:
+def can_negate_parameters(
+    operation: APIOperation, location: ParameterLocation, *, allow_extra_parameters: bool
+) -> bool:
+    """Whether parameters in this location can be sent so that they violate the schema."""
+    parameters = cast(OpenApiParameterSet, operation.get_parameter_set(location)).items
+    if not parameters or any(parameter.is_negatable for parameter in parameters):
         return True
-    return any(can_negate_path_value(parameter) for parameter in parameters.values())
-
-
-def can_negate_headers(operation: APIOperation, location: ParameterLocation) -> bool:
-    container = cast(OpenApiParameterSet, operation.get_parameter_set(location))
-    headers = container.schema["properties"]
-    if not headers:
-        return True
-    required = container.schema.get("required", ())
-    # Omitting a required header always violates it; an optional one is negatable only through a constraint
-    # on its value, and any string passes a plain string schema.
-    return any(name in required or not _is_plain_header(header) for name, header in headers.items())
-
-
-_PLAIN_HEADERS = ({"type": "string"}, *({"type": "string", "format": f} for f in PLAIN_HEADER_FORMATS))
-_NULL_SCHEMA = {"type": "null"}
-
-
-def _is_plain_header(schema: JsonSchema) -> bool:
-    """Whether the header accepts any string, ignoring annotations and a `null` alternative."""
-    if not isinstance(schema, dict):
+    if location == ParameterLocation.PATH:
         return False
-    keywords = {
-        key: value
-        for key, value in schema.items()
-        if key not in ANNOTATION_KEYWORDS and key != "nullable" and not key.startswith("x-")
-    }
-    if len(keywords) == 1:
-        branches = keywords.get("anyOf", keywords.get("oneOf"))
-        if isinstance(branches, list):
-            return all(branch == _NULL_SCHEMA or _is_plain_header(branch) for branch in branches)
-    if isinstance(keywords.get("type"), list) and sorted(keywords["type"]) == ["null", "string"]:
-        keywords["type"] = "string"
-    return keywords in _PLAIN_HEADERS
+    if location == ParameterLocation.QUERY:
+        if allow_extra_parameters:
+            return True
+        # Negative cases never have an empty query, so its only parameter is always sent.
+        if len(parameters) == 1:
+            return False
+    # Omitting a required parameter always violates the schema.
+    return any(parameter.is_required for parameter in parameters)
 
 
 def get_parameters_strategy(

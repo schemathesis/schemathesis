@@ -407,7 +407,6 @@ TYPE_SPECIFIC_KEYS = {
         "propertyNames",
     ),
 }
-ALL_TYPE_SPECIFIC_KEYS = frozenset(keyword for keywords in TYPE_SPECIFIC_KEYS.values() for keyword in keywords)
 
 
 class MutationContext:
@@ -820,24 +819,6 @@ def is_negatable_keyword(key: str, value: Any, *, location: ParameterLocation, a
     return not (
         key in ("type", "properties", "items", "minItems") or (key == "additionalProperties" and location.is_in_header)
     )
-
-
-def can_negate_path_value(schema: JsonValue) -> bool:
-    """Whether some text in a path violates the schema."""
-    if not isinstance(schema, dict):
-        return schema is False
-    if "string" not in get_types(schema):
-        return True
-    for key, value in schema.items():
-        # Path values arrive as strings, so keywords of other types never apply to them.
-        if key in ALL_TYPE_SPECIFIC_KEYS and key not in TYPE_SPECIFIC_KEYS["string"]:
-            continue
-        if key in ("anyOf", "oneOf") and isinstance(value, list):
-            if all(can_negate_path_value(branch) for branch in value):
-                return True
-        elif is_negatable_keyword(key, value, location=ParameterLocation.PATH, allow_extra_parameters=False):
-            return True
-    return False
 
 
 def negate_constraints(ctx: MutationContext, draw: Draw, schema: Schema) -> Mutation | None:

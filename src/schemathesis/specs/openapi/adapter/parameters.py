@@ -1465,6 +1465,22 @@ def _allows_raising_minimum(schema: JsonSchemaObject, minimum_keyword: str, maxi
 
 @dataclass
 class OpenApiParameter(OpenApiComponent):
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        self._is_negatable: bool | NotSet = NOT_SET
+
+    @property
+    def is_negatable(self) -> bool:
+        """Whether text sent for the parameter can be invalid; `True` if that is unknown."""
+        if self._is_negatable is NOT_SET:
+            from schemathesis.specs.openapi._hypothesis import _build_custom_formats
+            from schemathesis.specs.openapi.negative import accepts_any_text
+
+            custom_formats = _build_custom_formats(GenerationConfig(), GenerationMode.NEGATIVE)
+            self._is_negatable = not accepts_any_text(self, frozenset(custom_formats))
+        assert not isinstance(self._is_negatable, NotSet)
+        return self._is_negatable
+
     @classmethod
     def from_definition(
         cls,
@@ -2792,6 +2808,7 @@ class OpenApiParameterSet(ParameterSet):
             validator_cls,
             self.name_to_uri,
             validation_schema=validation_schema,
+            target_descriptors=self._negatable_targets(schema) if generation_mode.is_negative else None,
             stays_invalid=self._sent_value_check(operation) if generation_mode.is_negative else None,
         )
         if strategy is EMPTY_STRATEGY or not generation_mode.is_positive:
@@ -2822,6 +2839,16 @@ class OpenApiParameterSet(ParameterSet):
             _semantic_index(request.feedback.extra_data_source),
             validator_cls,
             name_only=self.location == ParameterLocation.PATH,
+        )
+
+    def _negatable_targets(self, schema: JsonSchemaObject) -> tuple[MutationTargetDescriptor, ...]:
+        """Mutation targets in `schema`, without the parameters that accept any text."""
+        from schemathesis.specs.openapi.negative.mutations import compute_mutation_targets
+
+        targets = compute_mutation_targets(schema)
+        accepting_any_text = {item.name for item in self.items if not item.is_negatable}
+        return tuple(
+            target for target in targets if not target.walk or target.walk[0].selector not in accepting_any_text
         )
 
     def _sent_value_check(self, operation: OpenApiOperation) -> SentValueCheck:

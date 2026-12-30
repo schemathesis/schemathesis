@@ -104,6 +104,28 @@ def is_invalid_as_sent(
     )
 
 
+def readings_of_any_text(parameter: OpenApiParameter) -> list[JsonSchemaObject]:
+    """Values servers may read from any text sent for a parameter.
+
+    A schema that accepts all values of one reading accepts every text.
+    """
+    definition = parameter.definition
+    schema = parameter.validation_schema
+    has_type = "type" in resolve_ref_keeping_bundle(as_object_schema(schema))
+    if "content" in definition and not (has_type and "string" in parameter_types(schema)):
+        # Text in a media type may hold a value of any type; generation never replaces a declared `string` with another.
+        return [{}]
+    is_path = parameter.location == ParameterLocation.PATH
+    # An empty path parameter makes a URL of another operation.
+    readings: list[JsonSchemaObject] = [{"type": "string", "minLength": 1 if is_path else 0}]
+    separator = path_array_delimiters(definition)[1] if is_path else array_separator(definition, parameter.location)
+    # Query arrays without a separator repeat the parameter for each item, so at least one item is sent.
+    is_repeated = parameter.location == ParameterLocation.QUERY and separator is None
+    if has_type and (separator is not None or is_repeated) and inner_array_separator(definition) is None:
+        readings.append({"type": "array", "items": {"type": "string"}, "minItems": 1 if is_path or is_repeated else 0})
+    return readings
+
+
 def changes_parameter(mutation: Mutation, parameter: OpenApiParameter) -> bool:
     # Mutations of an object member are named after it, and their path starts at the parameter that holds it.
     name = mutation.path[0] if mutation.path else mutation.parameter
