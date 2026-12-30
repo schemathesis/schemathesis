@@ -631,6 +631,12 @@ class SoapSchema(BaseSchema):
         return response.status_code
 
     @override
+    def is_request_handled(self, response: Response) -> bool:
+        # Services report their own problems, like an unknown order, with the status of server errors.
+        is_own_fault = self._error_kind(response) is FaultKind.UNKNOWN and response.status_code not in ACCESS_STATUSES
+        return is_own_fault or super().is_request_handled(response)
+
+    @override
     def is_response_status_expected(self, response: Response, expected_statuses: list[str]) -> bool:
         is_expected = super().is_response_status_expected(response, expected_statuses)
         kind = self._error_kind(response)

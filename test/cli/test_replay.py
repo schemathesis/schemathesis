@@ -332,15 +332,28 @@ def test_replay_attempt_with_nothing_to_compare_does_not_count_as_a_pass(
     [
         ("unsupported_method", "DELETE", 200, 429, ["2xx"], "ERROR"),
         ("not_a_server_error", "GET", 500, 429, ["2xx"], "ERROR"),
+        ("status_code_conformance", "GET", 202, 429, ["2xx"], "ERROR"),
+        ("status_code_conformance", "GET", 202, 200, ["2xx"], "FIXED"),
+        ("not_a_server_error", "DELETE", 500, 429, ["2xx"], "ERROR"),
         ("not_a_server_error", "DELETE", 500, 405, ["2xx"], "FIXED"),
         ("positive_data_acceptance", "GET", 401, 401, ["2xx", "401"], "FIXED"),
     ],
-    ids=["rate-limited", "server-error-rate-limited", "undeclared-method-refused", "status-accepted-in-config"],
+    ids=[
+        "rate-limited",
+        "server-error-rate-limited",
+        "undocumented-status-rate-limited",
+        "undocumented-status-fixed",
+        "undeclared-method-rate-limited",
+        "undeclared-method-refused",
+        "status-accepted-in-config",
+    ],
 )
 def test_replay_counts_only_responses_that_show_a_fix(
     cli, app_runner, ctx, tmp_path, check, method, recorded, current, accepted, expected
 ):
-    app = ctx.openapi.make_flask_app({"/data": {"get": {}}})
+    app = ctx.openapi.make_flask_app(
+        {"/data": {"get": {"responses": {"200": {"description": "OK"}, "429": {"description": "Busy"}}}}}
+    )
     statuses = [recorded]
 
     @app.route("/data", methods=["GET", "DELETE"])
@@ -1201,6 +1214,7 @@ def _soap_fault(code, detail="", reason="Failed"):
         (_soap_fault("Server"), (ORDER_CANCELLED, 200), "FIXED"),
         (_soap_fault("Custom", reason="no such table: orders"), _soap_fault("Custom"), "ERROR"),
         ((INVALID_ORDER, 200), _soap_fault("Client"), "ERROR"),
+        ((INVALID_ORDER, 200), _soap_fault("Server", ORDER_NOT_FOUND), "FIXED"),
         ((INVALID_ORDER, 200), ("Not found", 404), "ERROR"),
         ((INVALID_ORDER, 200), (ORDER_CANCELLED, 200), "FIXED"),
         (("not XML", 200), ("Not found", 404), "ERROR"),
@@ -1215,6 +1229,7 @@ def _soap_fault(code, detail="", reason="Failed"):
         "server-fault-then-success",
         "database-error-then-fault-without-a-verdict",
         "invalid-message-then-rejection",
+        "invalid-message-then-declared-fault",
         "invalid-message-then-no-envelope",
         "invalid-message-then-valid-message",
         "malformed-envelope-then-no-envelope",

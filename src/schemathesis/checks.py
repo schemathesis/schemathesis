@@ -24,7 +24,7 @@ from schemathesis.core.failures import (
 )
 from schemathesis.core.registries import Registry
 from schemathesis.core.time_budget import BudgetExpired
-from schemathesis.core.transport import CallOutcome, Response, StatusClass, has_header
+from schemathesis.core.transport import CallOutcome, Response, has_header
 from schemathesis.engine import Status
 from schemathesis.generation.meta import MEDIA_TYPE_PROBES, REQUEST_SHAPE_PROBES, CoverageScenario, coverage_scenario
 from schemathesis.generation.overrides import Override
@@ -110,14 +110,14 @@ class CheckInternals:
     checks: list[CheckFunction]
     # Requests the running check sent with `CheckContext.send`, oldest first.
     sent: list[SentRequest] = field(default_factory=list)
-    # Set by the running check, `None` if its answer is conclusive.
+    # Set by the status of the response, then by the running check; `None` if its answer is conclusive.
     inconclusive: Inconclusive | None = None
 
     @contextmanager
-    def check_scope(self) -> Iterator[list[SentRequest]]:
+    def check_scope(self, inconclusive: Inconclusive | None = None) -> Iterator[list[SentRequest]]:
         """Collect the requests one check call sends, and whether its answer is conclusive."""
         self.sent = []
-        self.inconclusive = None
+        self.inconclusive = inconclusive
         try:
             yield self.sent
         finally:
@@ -617,10 +617,12 @@ def not_a_server_error(ctx: CheckContext, response: Response, case: Case) -> boo
 
     status_code = response.status_code
     scenario = coverage_scenario(case)
+    if case.operation.schema.response_status_class(response).is_server_error:
+        # The status itself is what the check judges.
+        ctx.internals.inconclusive = None
     if scenario in REQUEST_SHAPE_PROBES:
         # Refused methods and media types hide how the operation handles the data.
-        ctx.internals.inconclusive = Inconclusive.REQUEST
-    mark_unhandled_data(ctx, response, case)
+        ctx.internals.inconclusive = ctx.internals.inconclusive or Inconclusive.REQUEST
     if not case.operation.schema.is_response_status_expected(response, expected_statuses):
         if scenario in MEDIA_TYPE_PROBES:
             _check_media_type_probe(ctx, case, scenario, status_code, expected_statuses)
@@ -631,20 +633,6 @@ def not_a_server_error(ctx: CheckContext, response: Response, case: Case) -> boo
         raise case.operation.schema.server_error(case, response)
     case.operation.schema.evaluate_server_error(ctx, response, case)
     return None
-
-
-def mark_unhandled_data(
-    ctx: CheckContext, response: Response, case: Case, *, include_server_errors: bool = False
-) -> None:
-    """Refused credentials, rate limits and server errors hide how the operation handles the data."""
-    schema = case.operation.schema
-    status = schema.classify_status(schema.response_status_code(response))
-    if (
-        status.is_auth_failure
-        or status is StatusClass.RATE_LIMITED
-        or (include_server_errors and status.is_server_error)
-    ):
-        ctx.internals.inconclusive = Inconclusive.RESPONSE
 
 
 DEFAULT_MAX_RESPONSE_TIME = 10.0
@@ -711,10 +699,12 @@ def run_checks(
 ) -> set[Failure]:
     """Run checks against a response; in callbacks, `ctx.internals` still describes the check they are about."""
     collected: set[Failure] = set()
+    # Checks that look for such responses clear it.
+    inconclusive = None if case.operation.schema.is_request_handled(response) else Inconclusive.RESPONSE
 
     for check in checks:
         name = check.__name__
-        with ctx.internals.check_scope() as sent:
+        with ctx.internals.check_scope(inconclusive) as sent:
             try:
                 skip_check = check(ctx, response, case)
             except (Failure, AssertionError, FailureGroup) as exc:
