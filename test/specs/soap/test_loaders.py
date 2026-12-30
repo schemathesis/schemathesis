@@ -90,7 +90,7 @@ def test_wsdl_in_a_multi_byte_encoding(tmp_path):
     assert [labels(schema) for schema in schemas] == [["\u8ba1\u7b97.Add"]] * 2
 
 
-@pytest.mark.parametrize("encoding", [b"unknown", b"hex", b"shift_jis"])
+@pytest.mark.parametrize("encoding", [b"unknown", b"undefined", b"hex", b"shift_jis"])
 def test_wsdl_that_its_declared_encoding_cannot_read(encoding):
     with pytest.raises(LoaderError, match="valid WSDL"):
         schemathesis.soap.from_file(CHINESE_WSDL.replace(b"GB2312", encoding))
@@ -107,8 +107,13 @@ def test_from_file_with_a_declared_encoding(encoding, content_type):
 
 @pytest.mark.parametrize(
     "document",
-    ["<html/>", "not xml", '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"/>'],
-    ids=["other-xml", "not-xml", "no-bindings"],
+    [
+        "<html/>",
+        "not xml",
+        '<definitions xmlns="http://schemas.xmlsoap.org/wsdl/"/>',
+        b'<?xml version="1.0"\xa0 encoding="latin-1"?><definitions xmlns="http://schemas.xmlsoap.org/wsdl/"/>',
+    ],
+    ids=["other-xml", "not-xml", "no-bindings", "damaged-declaration"],
 )
 def test_invalid_document(document):
     with pytest.raises(LoaderError, match="WSDL"):
