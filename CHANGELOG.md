@@ -94,6 +94,7 @@
 - Missed `negative_data_rejection` failures for path parameters next to an array in the same path.
 - Missed `negative_data_rejection` failures for too short percent-encoded, `label` and `matrix` path values.
 - False positive `negative_data_rejection` for blank nullable header and cookie parameters with `minLength: 1`.
+- False positive `negative_data_rejection` for `null` in nullable path parameters.
 - False positive `positive_data_acceptance` and `negative_data_rejection` for XML strings with control characters or line breaks.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for nulls sent as `null` text in XML bodies.
 - False positive `negative_data_rejection` for path parameters that accept both integers and booleans.
