@@ -80,6 +80,7 @@ from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
 from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent, readings_of_any_text
 from schemathesis.specs.openapi.serialization import name_as_written
 from schemathesis.specs.openapi.utils import parameter_types
+from schemathesis.transport.multipart import FormField, default_field_content_type
 from schemathesis.transport.serialization import Binary, encode_generated_cookies, quote_all, quote_generated
 
 if TYPE_CHECKING:
@@ -1708,6 +1709,7 @@ class OpenApiBody(OpenApiComponent):
         "_base_strategy_cache",
         "_captured_strategy_cache",
         "_is_negatable",
+        "_form_fields",
     )
 
     def __post_init__(self) -> None:
@@ -1720,6 +1722,7 @@ class OpenApiBody(OpenApiComponent):
         # The latest strategy with captured variants on top, reused until the variants change.
         self._captured_strategy_cache: dict[GenerationMode, _CapturedStrategy] = {}
         self._is_negatable: bool | NotSet = NOT_SET
+        self._form_fields: dict[str, FormField] | NotSet = NOT_SET
 
     @property
     def is_negatable(self) -> bool:
@@ -1832,6 +1835,23 @@ class OpenApiBody(OpenApiComponent):
                         }
             resolved[name] = property_schema
         return resolved
+
+    @property
+    def form_fields(self) -> dict[str, FormField]:
+        """Fields of a multipart form that the schema or `encoding` declares, as they are written."""
+        if self._form_fields is NOT_SET:
+            schemas = self.form_properties
+            fields = {}
+            for name in {**self.definition.get("encoding", {}), **schemas}:
+                schema = schemas.get(name)
+                content_type = next(iter(self.get_property_content_types(name)), None)
+                # Swagger 2.0 arrays are joined into plain text.
+                if content_type is None and isinstance(schema, dict) and name not in self.form_arrays:
+                    content_type = default_field_content_type(schema)
+                fields[name] = FormField(schema if isinstance(schema, dict) else {}, content_type)
+            self._form_fields = fields
+        assert not isinstance(self._form_fields, NotSet)
+        return self._form_fields
 
     @property
     def form_array_item_counts(self) -> dict[str, int]:
