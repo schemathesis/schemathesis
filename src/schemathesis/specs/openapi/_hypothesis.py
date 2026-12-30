@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Container
+from collections.abc import Callable, Collection, Container
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
@@ -1187,6 +1187,7 @@ def make_positive_strategy(
     validation_schema: JsonSchema | None = None,
     target_descriptors: tuple | None = None,
     stays_invalid: SentValueCheck | None = None,
+    reads_as_valid: Callable[[object], bool] | None = None,
 ) -> st.SearchStrategy:
     """Strategy for generating values that fit the schema."""
     schema = snapped_float32_clone(schema)
@@ -1258,6 +1259,7 @@ def make_negative_strategy(
     validation_schema: JsonSchema | None = None,
     target_descriptors: tuple | None = None,
     stays_invalid: SentValueCheck | None = None,
+    reads_as_valid: Callable[[object], bool] | None = None,
 ) -> st.SearchStrategy:
     custom_formats = _build_custom_formats(
         generation_config, GenerationMode.NEGATIVE, is_xml=media_types.is_xml_lenient(media_type)
@@ -1275,6 +1277,7 @@ def make_negative_strategy(
             name_to_uri=name_to_uri,
             target_descriptors=target_descriptors,
             stays_invalid=stays_invalid,
+            reads_as_valid=reads_as_valid,
         )
     )
 

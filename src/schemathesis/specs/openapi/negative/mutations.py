@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Literal, TypeAlias
@@ -142,6 +142,37 @@ def compute_shortest_mutation_targets(raw_schema: JsonSchemaObject) -> tuple[Mut
             descriptors.append(MutationTargetDescriptor(walk=recipe))
         queue.extend((child, recipe + (step,)) for step, child in _child_steps(node) if isinstance(child, dict))
     return tuple(descriptors)
+
+
+def targets_outside_properties(
+    targets: tuple[MutationTargetDescriptor, ...], names: Collection[str]
+) -> tuple[MutationTargetDescriptor, ...]:
+    """The targets that are not inside the root object's properties with these names."""
+    return tuple(target for target in targets if _root_property(target) not in names)
+
+
+def _root_property(target: MutationTargetDescriptor) -> PathSelector:
+    """Name of the root object's property that holds the target; `None` if no single property does."""
+    step = next((step for step in target.walk if step.keyword not in ("$ref", "allOf")), None)
+    return step.selector if step is not None and step.keyword == "properties" else None
+
+
+def targets_beyond_property_lists(
+    targets: tuple[MutationTargetDescriptor, ...], schema: JsonSchemaObject
+) -> tuple[MutationTargetDescriptor, ...]:
+    """The targets without the parts of the root object that only list its properties."""
+    return tuple(target for target in targets if not _only_lists_properties(schema, target))
+
+
+def _only_lists_properties(schema: JsonSchemaObject, target: MutationTargetDescriptor) -> bool:
+    node = schema
+    for step in target.walk:
+        if step.keyword not in ("$ref", "allOf"):
+            return False
+        node = schema[BUNDLE_STORAGE_KEY][step.selector] if step.keyword == "$ref" else node["allOf"][step.selector]
+    return all(
+        key in ("$ref", "type", "properties", "allOf", BUNDLE_STORAGE_KEY) or key in ANNOTATION_KEYWORDS for key in node
+    )
 
 
 def _is_mutation_target(node: JsonSchemaObject) -> bool:
@@ -629,15 +660,13 @@ def change_type(ctx: MutationContext, draw: Draw, schema: JsonSchemaObject) -> M
     if "type" not in schema:
         # No `type`: schema accepts every type; nothing to change.
         return None
-    if is_form_urlencoded(ctx.media_type):
-        # Form data must stay object-shaped.
-        return None
     old_types = get_types(schema)
-    # Parameters, XML and binary bodies reach the server as strings, which a `string` schema accepts anyway
+    # Parameters, form fields, XML and binary bodies reach the server as strings, which a `string` schema accepts anyway
     if "string" in old_types and (
         ctx.location.is_in_header
         or ctx.is_path_location
         or ctx.is_query_location
+        or is_form_urlencoded(ctx.media_type)
         or (
             ctx.location == ParameterLocation.BODY
             and (is_binary_format(schema) or (ctx.media_type is not None and is_xml(ctx.media_type)))

@@ -2,7 +2,7 @@ import json
 import math
 import re
 import uuid
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import jsonschema_rs
 import pytest
@@ -185,8 +185,8 @@ def test_failing_mutations(data, mutation, schema, location, validate):
 
 @pytest.mark.parametrize(
     ("media_type", "schema"),
-    [("application/x-www-form-urlencoded", {"type": "object"}), ("application/xml", {"type": "string"})],
-    ids=["urlencoded", "xml-string"],
+    [("application/x-www-form-urlencoded", {"type": "string"}), ("application/xml", {"type": "string"})],
+    ids=["urlencoded", "xml"],
 )
 @given(data=st.data())
 @settings(deadline=None, suppress_health_check=SUPPRESSED_HEALTH_CHECKS, max_examples=MAX_EXAMPLES)
@@ -1072,6 +1072,68 @@ def test_form_accepting_any_fields_leaves_nothing_to_negate(ctx, schema):
         @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
         def test(case):
             pass
+
+
+def _is_integer(text):
+    return re.fullmatch("-?[0-9]+", text) is not None
+
+
+def _negative_form_texts(ctx, schema, encoding=None):
+    operation = ctx.openapi.load_operation(
+        "POST /orders",
+        {
+            "requestBody": {
+                "required": True,
+                "content": {"application/x-www-form-urlencoded": {"schema": schema, "encoding": encoding or {}}},
+            }
+        },
+    )
+    sent = []
+
+    @given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE))
+    @settings(max_examples=30, database=None, deadline=None, derandomize=True)
+    def test(case):
+        request = requests.Request(**case.as_transport_kwargs(base_url="http://127.0.0.1")).prepare()
+        sent.append(parse_qs(request.body, keep_blank_values=True))
+
+    test()
+    return sent
+
+
+@pytest.mark.parametrize("is_split", [False, True], ids=["form", "all-of"])
+@pytest.mark.parametrize(
+    ("field", "encoding", "is_valid"),
+    [
+        ({"type": "integer"}, {}, lambda texts: any(_is_integer(text) for text in texts)),
+        ({"type": "boolean"}, {}, lambda texts: any(text in ("true", "false", "0", "1") for text in texts)),
+        ({"type": "array", "items": {"type": "integer"}}, {}, lambda texts: all(_is_integer(text) for text in texts)),
+        (
+            {"type": "array", "items": {"type": "integer"}},
+            {"explode": False},
+            lambda texts: all(_is_integer(item) for text in texts for item in text.split(",")),
+        ),
+    ],
+    ids=["integer", "boolean", "array", "joined-array"],
+)
+def test_form_fields_are_sent_with_wrong_types(ctx, field, encoding, is_valid, is_split):
+    fields = {**{f"note{number}": {"type": "string"} for number in range(24)}, "field": field}
+    form = {"type": "object", "properties": fields}
+    if is_split:
+        form = {"allOf": [{"type": "object", "properties": {name: schema}} for name, schema in fields.items()]}
+    for sent in _negative_form_texts(ctx, form, {"field": encoding}):
+        assert "field" in sent and not is_valid(sent["field"]), sent
+
+
+def test_form_without_required_object_is_negative_only_if_nothing_reads_as_its_members(ctx):
+    form = {
+        "type": "object",
+        "properties": {"attributes": {"type": "object"}, "ttl": {"type": "integer", "maximum": 100}},
+        "required": ["attributes"],
+    }
+    for sent in _negative_form_texts(ctx, form):
+        ttl = sent.get("ttl", [])
+        has_valid_ttl = not ttl or any(_is_integer(text) and int(text) <= 100 for text in ttl)
+        assert not (has_valid_ttl and sent.keys() - {"ttl", "attributes"}), sent
 
 
 @pytest.mark.hypothesis_nested

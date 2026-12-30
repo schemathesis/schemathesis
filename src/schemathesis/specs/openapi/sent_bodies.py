@@ -258,7 +258,8 @@ def _urlencoded_form_reads_as_valid(body: OpenApiBody, fields: Mapping[str, Sequ
         validator_cls = body.adapter.jsonschema_validator_cls
         schema = as_object_schema(body.optimized_schema)
         fields_validator = make_validator(property_rules(schema), validator_cls)
-        declared, arrays = body.urlencoded_fields, body.form_arrays
+        arrays = body.form_arrays
+        declared = {name: field for name, field in body.urlencoded_fields.items() if name not in arrays}
         texts = {name: items[0] if len(items) == 1 else list(items) for name, items in fields.items()}
         sent: dict[str, object] = {}
         valid = arrays.keys() & fields.keys()

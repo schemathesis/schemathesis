@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Mapping
 from io import StringIO
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote
@@ -146,6 +147,25 @@ class Binary(str):
 
 # Leaf types that can never hold a binary payload; matched by exact type so subclasses take the full checks.
 _SCALAR_TYPES = frozenset({str, int, float, bool, type(None)})
+
+
+def urlencoded_data(value: object) -> object:
+    """What is passed to `requests` as `data` for an urlencoded form."""
+    if value is None or isinstance(value, (Mapping, str, bytes)):
+        return value
+    # Out-of-spec non-object bodies (e.g. top-level arrays) ship as JSON-encoded bytes
+    # so the request still reaches the server instead of aborting locally.
+    return json.dumps(value).encode("utf-8")
+
+
+def encode_urlencoded(value: object) -> str | bytes | None:
+    """The body `requests` sends for an urlencoded form."""
+    import requests
+
+    prepared = requests.PreparedRequest()
+    prepared.prepare_headers(None)
+    prepared.prepare_body(urlencoded_data(value), None)
+    return prepared.body
 
 
 def contains_binary(value: object) -> bool:

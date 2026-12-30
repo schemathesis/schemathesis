@@ -56,6 +56,7 @@ from schemathesis.transport.serialization import (
     serialize_xml,
     serialize_xml_with_schema,
     serialize_yaml,
+    urlencoded_data,
 )
 
 if TYPE_CHECKING:
@@ -835,11 +836,7 @@ def xml_serializer(ctx: SerializationContext, value: Body) -> dict[str, Any]:
 
 @REQUESTS_TRANSPORT.serializer("application/x-www-form-urlencoded")
 def urlencoded_serializer(ctx: SerializationContext, value: Body) -> dict[str, Any]:
-    if value is None or isinstance(value, (Mapping, str, bytes)):
-        return {"data": value}
-    # Out-of-spec non-object bodies (e.g. top-level arrays) ship as JSON-encoded bytes
-    # so the request still reaches the server instead of aborting locally.
-    return {"data": json.dumps(value).encode("utf-8")}
+    return {"data": urlencoded_data(value)}
 
 
 @REQUESTS_TRANSPORT.serializer("text/plain")

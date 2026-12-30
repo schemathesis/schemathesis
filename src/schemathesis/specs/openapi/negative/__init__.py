@@ -320,6 +320,7 @@ def negative_strategy(
     name_to_uri: dict[str, str] | None = None,
     target_descriptors: tuple[MutationTargetDescriptor, ...] | None = None,
     stays_invalid: SentValueCheck | None = None,
+    reads_as_valid: Callable[[object], bool] | None = None,
     alphabet: Alphabet | None = None,
     format_lengths: dict[str, FormatLengths] | None = None,
 ) -> st.SearchStrategy:
@@ -327,6 +328,7 @@ def negative_strategy(
 
     `validation_schema`, with `prefixItems` intact, only builds the runtime validator; defaults to `schema`.
     `stays_invalid` tells whether a mutated parameter is still invalid once servers read what is sent for it.
+    `reads_as_valid` tells whether servers read what is sent for a body as a valid one.
     `alphabet` and `format_lengths` replace the ones of Open API values.
     """
     # Draws from the mutated schema are filtered against the original one
@@ -429,8 +431,11 @@ def negative_strategy(
         else:
             # A body is negative only if every way a server may read it is.
             strategy = strategy.filter(
-                lambda value: all(
-                    filter_values(reading, chosen) for reading in body_readings(value, body_schema, body_media_type)
+                lambda value: (
+                    all(
+                        filter_values(reading, chosen) for reading in body_readings(value, body_schema, body_media_type)
+                    )
+                    and not (reads_as_valid is not None and reads_as_valid(value))
                 )
             )
         return strategy.map(lambda value: GeneratedValue(value, metadata))
@@ -465,7 +470,7 @@ def negative_strategy(
 
         def is_visible_to_server(value: JsonValue, mutation: Mutation) -> bool:
             if not is_sent_as_text:
-                return True
+                return reads_as_valid is None or not reads_as_valid(value)
             # Missing required parameters come from the schema channel, which lists them.
             if not mutation.path:
                 return False

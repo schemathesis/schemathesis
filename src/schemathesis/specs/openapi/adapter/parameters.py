@@ -76,12 +76,22 @@ from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.converter import permit_forbidden_properties, to_json_schema
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
-from schemathesis.specs.openapi.sent_bodies import readings_of_any_body
+from schemathesis.specs.openapi.sent_bodies import readings_of_any_body, sent_body_reads_as_valid
 from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent, readings_of_any_text
-from schemathesis.specs.openapi.serialization import name_as_written, urlencoded_field_definitions
+from schemathesis.specs.openapi.serialization import (
+    build_urlencoded_serializer,
+    name_as_written,
+    urlencoded_field_definitions,
+)
 from schemathesis.specs.openapi.utils import parameter_types
 from schemathesis.transport.multipart import FormField, default_field_content_type
-from schemathesis.transport.serialization import Binary, encode_generated_cookies, quote_all, quote_generated
+from schemathesis.transport.serialization import (
+    Binary,
+    encode_generated_cookies,
+    encode_urlencoded,
+    quote_all,
+    quote_generated,
+)
 
 if TYPE_CHECKING:
     from hypothesis import strategies as st
@@ -1856,7 +1866,7 @@ class OpenApiBody(OpenApiComponent):
 
     @property
     def urlencoded_fields(self) -> dict[str, OpenApiParameter]:
-        """Declared fields of an urlencoded form as optional query parameters, without Swagger 2.0 arrays."""
+        """Declared fields of an urlencoded form as optional query parameters."""
         if self._urlencoded_fields is NOT_SET:
             schema = resolve_ref_keeping_bundle(as_object_schema(self.optimized_schema))
             properties = collect_object_properties(schema)[0]
@@ -1866,7 +1876,7 @@ class OpenApiBody(OpenApiComponent):
             )
             for definition in definitions:
                 name = definition["name"]
-                if name not in self.form_arrays and name in properties:
+                if name in properties:
                     field = OpenApiParameter.from_definition(
                         definition=definition, name_to_uri=self.name_to_uri, adapter=self.adapter
                     )
@@ -1877,9 +1887,16 @@ class OpenApiBody(OpenApiComponent):
         assert not isinstance(self._urlencoded_fields, NotSet)
         return self._urlencoded_fields
 
-    def serialize_form_arrays(self, body: dict[str, Any]) -> dict[str, Any]:
+    def serialize_form(self, body: dict[str, Any], media_type: str) -> dict[str, Any]:
+        """Form fields as they are written to a request."""
         serialize = self.adapter.get_parameter_serializer(list(self.form_arrays.values()))
-        return body if serialize is None else serialize(dict(body))
+        if serialize is not None:
+            body = serialize(dict(body))
+        if not media_types.is_form_urlencoded(media_type):
+            return body
+        # Each property is serialized like a query parameter, following the media type's `encoding`
+        serialize = build_urlencoded_serializer(self.definition, ref_siblings_apply=self.adapter.ref_siblings_apply)
+        return jsonify_python_specific_types(serialize(dict(body)))
 
     @property
     def required_form_properties(self) -> list[str]:
@@ -2005,7 +2022,10 @@ class OpenApiBody(OpenApiComponent):
             self.name_to_uri,
             # Negative filter needs `prefixItems` intact so `Draft202012Validator` can be constructed.
             validation_schema=self.validation_schema if is_negative else None,
-            target_descriptors=self.mutation_targets if is_negative and schema is self.optimized_schema else None,
+            target_descriptors=self._negatable_targets(schema) if is_negative else None,
+            reads_as_valid=self._form_reads_as_valid
+            if is_negative and media_types.is_form_urlencoded(self.media_type)
+            else None,
         )
         if strategy is EMPTY_STRATEGY or is_negative:
             return strategy
@@ -2031,6 +2051,32 @@ class OpenApiBody(OpenApiComponent):
                 strategy, container_schema, _semantic_index(request.feedback.extra_data_source), validator_cls
             )
         return strategy
+
+    def _form_reads_as_valid(self, value: object) -> bool:
+        """Whether servers read what is sent for an urlencoded form as a valid one."""
+        fields = self.serialize_form(value, self.media_type) if isinstance(value, dict) else value
+        return sent_body_reads_as_valid(
+            self, value, self.media_type, content=encode_urlencoded(fields), content_type=self.media_type
+        )
+
+    def _negatable_targets(self, schema: JsonSchema) -> tuple[MutationTargetDescriptor, ...]:
+        """Mutation targets in `schema`, without the fields of an urlencoded form that accept any text."""
+        from schemathesis.specs.openapi.negative.mutations import (
+            compute_mutation_targets,
+            targets_beyond_property_lists,
+            targets_outside_properties,
+        )
+
+        targets = self.mutation_targets if schema is self.optimized_schema else compute_mutation_targets(schema)
+        if not media_types.is_form_urlencoded(self.media_type):
+            return targets
+        targets = targets_outside_properties(
+            targets, {name for name, field in self.urlencoded_fields.items() if not field.is_negatable}
+        )
+        # Any text is a valid form if no field is required and undeclared ones are allowed.
+        if isinstance(schema, dict) and self._form_reads_as_valid({"x-schemathesis-undeclared": ""}):
+            return targets_beyond_property_lists(targets, schema)
+        return targets
 
     def _with_examples(
         self, strategy: st.SearchStrategy, operation: OpenApiOperation, error_feedback: ErrorFeedbackStore | None
@@ -2865,12 +2911,10 @@ class OpenApiParameterSet(ParameterSet):
 
     def _negatable_targets(self, schema: JsonSchemaObject) -> tuple[MutationTargetDescriptor, ...]:
         """Mutation targets in `schema`, without the parameters that accept any text."""
-        from schemathesis.specs.openapi.negative.mutations import compute_mutation_targets
+        from schemathesis.specs.openapi.negative.mutations import compute_mutation_targets, targets_outside_properties
 
-        targets = compute_mutation_targets(schema)
-        accepting_any_text = {item.name for item in self.items if not item.is_negatable}
-        return tuple(
-            target for target in targets if not target.walk or target.walk[0].selector not in accepting_any_text
+        return targets_outside_properties(
+            compute_mutation_targets(schema), {item.name for item in self.items if not item.is_negatable}
         )
 
     def _sent_value_check(self, operation: OpenApiOperation) -> SentValueCheck:
