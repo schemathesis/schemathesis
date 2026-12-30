@@ -76,6 +76,7 @@ from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.converter import permit_forbidden_properties, to_json_schema
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
+from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent
 from schemathesis.specs.openapi.serialization import name_as_written
 from schemathesis.specs.openapi.utils import parameter_types
 from schemathesis.transport.serialization import Binary, encode_generated_cookies, quote_all, quote_generated
@@ -85,12 +86,14 @@ if TYPE_CHECKING:
 
     from schemathesis.config._dictionaries import DictionaryBinding
     from schemathesis.core.error_feedback import ErrorFeedbackStore
+    from schemathesis.core.mutations import Mutation
     from schemathesis.generation.dictionaries import PairedEntries
     from schemathesis.specs.openapi.extra_data_source import (
         CapturedVariant,
         OpenApiExtraDataSource,
         VariantUsageTracker,
     )
+    from schemathesis.specs.openapi.negative import SentValueCheck
     from schemathesis.specs.openapi.negative.mutations import MutationTargetDescriptor
     from schemathesis.specs.openapi.schemas import OpenApiOperation
     from schemathesis.specs.openapi.semantic_pool import LeafDescriptor, SemanticValueIndex
@@ -784,6 +787,29 @@ def _quote_path_safe(value: dict[str, Any], quote_values: Callable[[dict[str, An
         return value
 
 
+def _parameter_writer(
+    location: ParameterLocation, serialize: Callable[[Any], Any] | None, items: Sequence[OpenApiParameter]
+) -> Callable[..., dict[str, Any]]:
+    """How the values of headers, cookies and negative parameters are written into a request."""
+    encode_cookies = cookie_encoder(items) if location == ParameterLocation.COOKIE else None
+    quote_values = partial(quote_generated, listed=listed_path_values(items))
+
+    def write(values: dict[str, Any], entries: Collection[str] = ()) -> dict[str, Any]:
+        # Serializers replace values in place.
+        values = dict(values)
+        if encode_cookies is not None:
+            values = encode_cookies(values, entries=entries)
+        if serialize is not None:
+            values = serialize(values)
+        if location.is_in_header:
+            return values
+        # JSON forms of `True`/`False`/`None` pass validation more often.
+        values = jsonify_python_specific_types(values)
+        return _quote_path_safe(values, quote_values) if location == ParameterLocation.PATH else values
+
+    return write
+
+
 def _serialize_for_location(
     strategy: st.SearchStrategy,
     location: ParameterLocation,
@@ -806,32 +832,26 @@ def _serialize_for_location(
         wrap_map_hook_for_generated_value,
     )
 
-    if location == ParameterLocation.COOKIE:
-        encode_cookies = cookie_encoder(items)
+    if is_negative or location.is_in_header:
+        write = _parameter_writer(location, serialize, items)
 
-        def encode(produced: GeneratedValue | dict[str, Any]) -> GeneratedValue | dict[str, Any]:
+        def write_produced(produced: GeneratedValue | dict[str, Any]) -> GeneratedValue | dict[str, Any]:
             if not isinstance(produced, GeneratedValue):
-                return encode_cookies(produced, entries=())
+                return write(produced)
             entries = [draw.value for draw in produced.dictionary_draws if isinstance(draw.value, str)]
-            return produced.map_value(partial(encode_cookies, entries=entries))
+            return produced.map_value(partial(write, entries=entries))
 
-        strategy = strategy.map(encode)
-    if serialize is not None:
+        strategy = strategy.map(write_produced)
+    elif serialize is not None:
         strategy = strategy.map(wrap_map_hook_for_generated_value(serialize, prune_constants=False))
 
     # Path and query values become strings; JSON forms of `True`/`False`/`None` pass validation more often.
     match location:
         case ParameterLocation.PATH:
-            quote_values = partial(quote_generated, listed=listed_path_values(items))
             if is_negative:
                 # Negative data keeps strict misrouting checks; `%2F` allowances apply to positive data only
-                strategy = strategy.map(
-                    wrap_map_hook_for_generated_value(
-                        lambda value: _quote_path_safe(jsonify_python_specific_types(value), quote_values),
-                        prune_constants=False,
-                    )
-                )
                 return strategy.filter(wrap_filter_hook_for_generated_value(is_valid_path))
+            quote_values = partial(quote_generated, listed=listed_path_values(items))
             strategy = strategy.map(
                 wrap_map_hook_for_generated_value(
                     lambda value: _quote_path_safe(value, quote_values), prune_constants=False
@@ -845,9 +865,7 @@ def _serialize_for_location(
         case ParameterLocation.QUERY:
             strategy = strategy.filter(wrap_filter_hook_for_generated_value(is_valid_query))
             if is_negative:
-                return strategy.map(
-                    wrap_map_hook_for_generated_value(jsonify_python_specific_types, prune_constants=False)
-                )
+                return strategy
             optional = frozenset(schema.get("properties") or ()) - frozenset(schema.get("required") or ())
             return strategy.map(
                 wrap_map_hook_for_generated_value(
@@ -2774,7 +2792,7 @@ class OpenApiParameterSet(ParameterSet):
             validator_cls,
             self.name_to_uri,
             validation_schema=validation_schema,
-            parameters=self.items,
+            stays_invalid=self._sent_value_check(operation) if generation_mode.is_negative else None,
         )
         if strategy is EMPTY_STRATEGY or not generation_mode.is_positive:
             return strategy
@@ -2805,6 +2823,17 @@ class OpenApiParameterSet(ParameterSet):
             validator_cls,
             name_only=self.location == ParameterLocation.PATH,
         )
+
+    def _sent_value_check(self, operation: OpenApiOperation) -> SentValueCheck:
+        write = _parameter_writer(self.location, operation.get_parameter_serializer(self.location), self.items)
+
+        def check(
+            name: str, values: dict[str, Any], mutations: Sequence[Mutation], validator: jsonschema_rs.Validator | None
+        ) -> bool:
+            parameter = self.get(name)
+            return parameter is None or is_invalid_as_sent(parameter, write(values), mutations, validator)
+
+        return check
 
     def _build_negative_aware_strategy(self, request: StrategyRequest, exclude: Collection[str]) -> st.SearchStrategy:
         """Negative-mode strategy with captured values: 97% positive with captured values, 3% negative."""

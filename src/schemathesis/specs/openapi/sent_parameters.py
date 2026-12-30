@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
@@ -15,6 +15,7 @@ from schemathesis.core.jsonschema import (
     try_make_validator,
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
+from schemathesis.core.mutations import Mutation, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import query_value_as_sent, to_wire_text
 from schemathesis.core.transport import find_header
@@ -39,10 +40,15 @@ if TYPE_CHECKING:
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
 
-def sent_parameter_reads_as_valid(parameter: OpenApiParameter, container: Mapping[str, object]) -> bool | None:
-    """Whether servers read what is sent for a parameter as a valid value; `None` if that is unknown or disputed."""
+def sent_parameter_reads_as_valid(
+    parameter: OpenApiParameter, container: Mapping[str, object], validator: jsonschema_rs.Validator | None = None
+) -> bool | None:
+    """Whether servers read what is sent for a parameter as a valid value; `None` if that is unknown or disputed.
+
+    `validator` replaces the one of the parameter.
+    """
     try:
-        is_valid = parameter.get_validator().is_valid
+        is_valid = (validator or parameter.get_validator()).is_valid
     except Exception:
         return None
     if parameter.location == ParameterLocation.QUERY:
@@ -74,6 +80,34 @@ def sent_parameter_reads_as_valid(parameter: OpenApiParameter, container: Mappin
         return False
     # The text fits, but servers differ in how they read a disputed value, a media type or an undeclared type.
     return None if is_disputed or has_content or not has_type else True
+
+
+def is_invalid_as_sent(
+    parameter: OpenApiParameter,
+    container: Mapping[str, object],
+    mutations: Iterable[Mutation],
+    validator: jsonschema_rs.Validator | None = None,
+) -> bool:
+    """Whether what is sent for a parameter is invalid however servers read it; `mutations` settle unknown readings."""
+    reads_as_valid = sent_parameter_reads_as_valid(parameter, container, validator)
+    if reads_as_valid is not None:
+        return not reads_as_valid
+    # Undeclared members are sent as separate parameters of any text.
+    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
+    return any(
+        changes_parameter(mutation, parameter)
+        and mutation.operator != OperatorKind.CHANGE_TYPE
+        and "required" not in mutation.keywords
+        and not ("additionalProperties" in mutation.keywords and len(mutation.path) == 1 and sends_members_apart)
+        for mutation in mutations
+    )
+
+
+def changes_parameter(mutation: Mutation, parameter: OpenApiParameter) -> bool:
+    # Mutations of an object member are named after it, and their path starts at the parameter that holds it.
+    name = mutation.path[0] if mutation.path else mutation.parameter
+    return mutation.parameter_location == parameter.location and name == parameter.name
 
 
 def _query_parameter_reads_as_valid(

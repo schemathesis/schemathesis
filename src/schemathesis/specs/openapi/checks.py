@@ -29,7 +29,7 @@ from schemathesis.core.jsonschema import (
     try_make_validator,
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
-from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
+from schemathesis.core.mutations import OperatorKind, render_mutations
 from schemathesis.core.parameters import (
     NAMED_PARAMETER_LOCATIONS,
     ParameterLocation,
@@ -77,17 +77,17 @@ from schemathesis.specs.openapi._auth_retry import (
     set_invalid_auth,
 )
 from schemathesis.specs.openapi.sent_parameters import (
+    changes_parameter,
     deep_object_member,
     has_errors_at,
+    is_invalid_as_sent,
     items_read_as_valid,
     merge_bracketed_names,
     query_texts,
-    sent_parameter_reads_as_valid,
 )
 from schemathesis.specs.openapi.serialization import (
     COLLECTION_FORMAT_DELIMITERS,
     inner_array_separator,
-    sends_members_as_query_parameters,
 )
 from schemathesis.specs.openapi.utils import (
     allows_container_type,
@@ -428,8 +428,7 @@ def _negated_parameters_read_as_valid(response: Response, case: Case) -> bool:
                 and not _is_negated(meta.phase.data, parameter)
             ):
                 continue
-            reads_as_valid = sent_parameter_reads_as_valid(parameter, values)
-            if reads_as_valid is False or (reads_as_valid is None and _is_broken_as_sent(meta.phase.data, parameter)):
+            if is_invalid_as_sent(parameter, values, meta.phase.data.mutations):
                 return False
     return True
 
@@ -462,27 +461,7 @@ def _is_required_query_parameter_absent(
 def _is_negated(phase_data: PhaseData | CoveragePhaseData, parameter: OpenApiParameter) -> bool:
     if isinstance(phase_data, CoveragePhaseData):
         return phase_data.parameter_location == parameter.location and phase_data.parameter == parameter.name
-    return any(_changes_parameter(mutation, parameter) for mutation in phase_data.mutations)
-
-
-def _changes_parameter(mutation: Mutation, parameter: OpenApiParameter) -> bool:
-    # Mutations of an object member are named after it, and their path starts at the parameter that holds it.
-    name = mutation.path[0] if mutation.path else mutation.parameter
-    return mutation.parameter_location == parameter.location and name == parameter.name
-
-
-def _is_broken_as_sent(phase_data: PhaseData | CoveragePhaseData, parameter: OpenApiParameter) -> bool:
-    """Whether a mutation makes a parameter invalid however servers read its text."""
-    # Undeclared members are sent as separate parameters of any text.
-    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
-    # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
-    return any(
-        _changes_parameter(mutation, parameter)
-        and mutation.operator != OperatorKind.CHANGE_TYPE
-        and "required" not in mutation.keywords
-        and not ("additionalProperties" in mutation.keywords and len(mutation.path) == 1 and sends_members_apart)
-        for mutation in phase_data.mutations
-    )
+    return any(changes_parameter(mutation, parameter) for mutation in phase_data.mutations)
 
 
 def _negated_body_is_acceptable(response: Response, case: Case) -> bool:
