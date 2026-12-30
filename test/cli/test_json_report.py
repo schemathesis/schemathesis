@@ -359,6 +359,7 @@ def test_handler_error_during_phase(
         pytest.param(KeyboardInterrupt, (130, "interrupted", ["Interrupted"]), id="ctrl-c"),
     ],
 )
+@pytest.mark.usefixtures("run_clock")
 def test_run_cut_short_before_any_case(ctx, cli, json_path, command, event_type, phases, exception, expected):
     raise_on_event(event_type, exception)
 

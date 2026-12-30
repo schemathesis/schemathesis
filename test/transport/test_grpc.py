@@ -151,14 +151,17 @@ def test_server_sent_status_is_a_response(ctx, user_id, expected):
     assert (response.status_code, response.status_line) == expected
 
 
-def test_unavailable_reachability_probe_is_excluded_from_response_elapsed(ctx):
+def test_unavailable_reachability_probe_is_excluded_from_response_elapsed(ctx, app_runner):
     server = ctx.grpc.apps.users()
-    operation = load(server)["pkg.Users"]["GetUser"]
+    # Every new connection takes a second, and so does the probe; the call reuses an open one.
+    port = app_runner.run_port_proxy(int(server.target.rpartition(":")[2]), delay=1)
+    operation = load(server, **{"base-url": f"grpc://127.0.0.1:{port}"})["pkg.Users"]["GetUser"]
     operation.Case(body={"userId": 7}).call()
 
+    started = time.monotonic()
     response = operation.Case(body={"userId": 503}).call()
 
-    assert response.elapsed < 0.1
+    assert time.monotonic() - started - response.elapsed >= 1
 
 
 def relay(source, target):

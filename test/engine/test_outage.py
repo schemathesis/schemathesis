@@ -1,8 +1,5 @@
 import platform
-import socket
 import threading
-import time
-from contextlib import contextmanager
 
 import pytest
 import requests
@@ -13,7 +10,7 @@ from schemathesis.engine.control import ExecutionControl
 from schemathesis.engine.errors import is_connection_refused
 from schemathesis.engine.health import HealthState
 from schemathesis.engine.outage import (
-    CONFIRMATION_INTERVAL,
+    CONFIRMATION_ATTEMPTS,
     REPORTED_REQUESTS,
     SERVER_LABEL,
     ServerMonitor,
@@ -38,6 +35,14 @@ def operation(ctx):
         yield schema["/users"]["get"]
 
 
+def operation_behind_proxy(ctx, app_runner, *, resets):
+    """An operation of a server that looks crashed to the first `resets` checks."""
+    port = app_runner.run_flask_app(ctx.openapi.make_flask_app({"/users": {"get": {}}}))
+    schema = ctx.openapi.load_schema({"/users": {"get": {}}})
+    schema.config.update(base_url=f"http://127.0.0.1:{app_runner.run_port_proxy(port, resets=resets)}")
+    return schema["/users"]["get"]
+
+
 def respond(case, elapsed=0.1):
     request = requests.Request("GET", f"{case.operation.base_url}/users")
     return Response(status_code=200, headers={}, content=b"", request=request, elapsed=elapsed, verify=True)
@@ -51,6 +56,12 @@ def refusal(base_url):
     with pytest.raises(requests.ConnectionError) as exc:
         requests.get(f"{base_url}/users", timeout=1)
     return exc.value
+
+
+def refusal_before_restart(case):
+    # A real request would reach the server that is back already.
+    request = requests.Request("GET", f"{case.operation.base_url}/users").prepare()
+    return requests.ConnectionError(ConnectionRefusedError("Connection refused"), request=request)
 
 
 def expected_message(operation, cases):
@@ -208,19 +219,18 @@ def test_call_dropped_by_the_crash_leads_calls_left_hanging_timed_out_and_droppe
         worker.join()
 
 
-def test_workers_refused_after_the_verdict_reuse_it_instead_of_probing_again(operation):
+def test_workers_refused_after_the_verdict_reuse_it_instead_of_probing_again(ctx, app_runner):
+    # The server is back after the checks behind the first verdict, so one more check would find it.
+    operation = operation_behind_proxy(ctx, app_runner, resets=CONFIRMATION_ATTEMPTS)
     monitor = ServerMonitor()
     first = operation.Case(query={"q": "first"})
     monitor.track(first, lambda: respond(first), transport_kwargs={})
-    assert monitor.check_status(refusal(operation.base_url)) is ServerStatus.DOWN
+    assert monitor.check_status(refusal_before_restart(first)) is ServerStatus.DOWN
 
     later = operation.Case(query={"q": "later"})
     monitor.track(later, lambda: respond(later), transport_kwargs={})
-    refused_again = refusal(operation.base_url)
-    started = time.monotonic()
-    assert monitor.check_status(refused_again) is ServerStatus.DOWN
+    assert monitor.check_status(refusal_before_restart(later)) is ServerStatus.DOWN
 
-    assert time.monotonic() - started < CONFIRMATION_INTERVAL
     assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(operation, [first])
 
 
@@ -229,13 +239,10 @@ def test_workers_refused_after_the_verdict_reuse_it_instead_of_probing_again(ope
     [(None, False, ServerStatus.RESTARTED), (0, False, ServerStatus.DOWN), (None, True, ServerStatus.DOWN)],
     ids=["running", "time-limit", "interrupted"],
 )
-def test_waiting_for_a_restart_ends_with_the_run(ctx, monkeypatch, max_time, is_interrupted, expected):
+def test_waiting_for_a_restart_ends_with_the_run(ctx, app_runner, monkeypatch, max_time, is_interrupted, expected):
     monkeypatch.setattr("schemathesis.engine.outage.RESTART_TIMEOUT", 10.0)
-    with socket.create_server(("127.0.0.1", 0)) as placeholder:
-        address = placeholder.getsockname()
-    schema = ctx.openapi.load_schema({"/users": {"get": {}}})
-    schema.config.update(base_url=f"http://127.0.0.1:{address[1]}")
-    operation = schema["/users"]["get"]
+    # The server is back for the first check after the outage is confirmed.
+    operation = operation_behind_proxy(ctx, app_runner, resets=CONFIRMATION_ATTEMPTS)
     control = ExecutionControl(stop_event=threading.Event(), max_failures=None, max_time=max_time)
     monitor = ServerMonitor(control=control)
     case = operation.Case()
@@ -245,28 +252,12 @@ def test_waiting_for_a_restart_ends_with_the_run(ctx, monkeypatch, max_time, is_
     if is_interrupted:
         control.stop()
 
-    with restarted_after(address, delay=1.5):
-        assert monitor.check_status(crash.value) is expected
+    assert monitor.check_status(crash.value) is expected
 
 
-@contextmanager
-def restarted_after(address, delay):
-    servers = []
-    restart = threading.Timer(delay, lambda: servers.append(socket.create_server(address)))
-    restart.start()
-    try:
-        yield
-    finally:
-        restart.join()
-        servers[0].close()
-
-
-def test_only_the_newest_of_requests_cut_off_together_is_blamed_after_a_restart(ctx):
-    with socket.create_server(("127.0.0.1", 0)) as placeholder:
-        address = placeholder.getsockname()
-    schema = ctx.openapi.load_schema({"/users": {"get": {}}})
-    schema.config.update(base_url=f"http://127.0.0.1:{address[1]}")
-    operation = schema["/users"]["get"]
+def test_only_the_newest_of_requests_cut_off_together_is_blamed_after_a_restart(ctx, app_runner):
+    # The second check of the server finds it restarted.
+    operation = operation_behind_proxy(ctx, app_runner, resets=1)
     monitor = ServerMonitor()
     responded, slow, crash = (operation.Case(query={"q": name}) for name in ("responded", "slow", "crash"))
     monitor.track(responded, lambda: respond(responded), transport_kwargs={})
@@ -284,10 +275,9 @@ def test_only_the_newest_of_requests_cut_off_together_is_blamed_after_a_restart(
 
     cut_off(slow, meanwhile=lambda: cut_off(crash))
 
-    with restarted_after(address, delay=0.2):
-        statuses = [monitor.check_status(errors[name]) for name in ("slow", "crash")]
-        assert statuses == [ServerStatus.RESTARTED, ServerStatus.RESTARTED]
-        assert [monitor.is_after_outage(errors[name]) for name in ("slow", "crash")] == [True, False]
+    statuses = [monitor.check_status(errors[name]) for name in ("slow", "crash")]
+    assert statuses == [ServerStatus.RESTARTED, ServerStatus.RESTARTED]
+    assert [monitor.is_after_outage(errors[name]) for name in ("slow", "crash")] == [True, False]
 
 
 def test_port_proxy_without_a_server_behind_it_does_not_look_like_a_restart(ctx, app_runner):

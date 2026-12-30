@@ -234,11 +234,11 @@ def test_from_url_waits_for_schema(ctx):
 
 
 def load_while_server_starts(ctx, scheme, *, tls=False):
-    # The port refuses connections until the server binds it, after the first reconnect attempt.
+    # The port refuses connections until the server binds it.
     with socket.socket() as reserved, ThreadPoolExecutor(max_workers=1) as executor:
         reserved.bind(("127.0.0.1", 0))
         port = reserved.getsockname()[1]
-        loading = executor.submit(schemathesis.grpc.from_url, f"{scheme}://127.0.0.1:{port}", wait_for_schema=2)
+        loading = executor.submit(schemathesis.grpc.from_url, f"{scheme}://127.0.0.1:{port}", wait_for_schema=30)
         time.sleep(1.5)
         reserved.close()
         ctx.grpc.apps.users(port=port, tls=tls)

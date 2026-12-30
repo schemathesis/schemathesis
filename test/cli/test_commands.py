@@ -917,7 +917,7 @@ def test_stateful_timeout_skips_the_step(ctx, cli, snapshot_cli):
 
 
 @pytest.mark.snapshot(replace_test_cases=False)
-def test_fuzzing_timeout_outlasting_time_budget(ctx, cli, snapshot_cli):
+def test_fuzzing_timeout_outlasting_time_budget(ctx, cli, snapshot_cli, run_clock):
     # The first request times out on its own; the second one is still waiting when `--max-time` runs out.
     app = ctx.openapi.make_flask_app(
         {
@@ -929,6 +929,7 @@ def test_fuzzing_timeout_outlasting_time_budget(ctx, cli, snapshot_cli):
 
     @app.route("/first")
     def first():
+        run_clock.advance(3)
         release.wait()
         return jsonify({})
 
@@ -965,7 +966,7 @@ def _stall_mid_body(release):
 
 
 @pytest.mark.parametrize("stall", [_stall_before_headers, _stall_mid_body], ids=["before-headers", "mid-body"])
-def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall):
+def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall, run_clock):
     app = ctx.openapi.make_flask_app(
         {
             "/a/hanging": {"get": {}},
@@ -1005,7 +1006,7 @@ def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall):
     assert result == snapshot_cli
 
 
-def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli):
+def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli, run_clock):
     app = ctx.openapi.make_flask_app({"/hanging": {"get": {}}})
     release = threading.Event()
 
@@ -1023,34 +1024,39 @@ def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli)
     assert result == snapshot_cli
 
 
-def test_max_time_does_not_count_the_request_it_cuts_in_stateful_phase(ctx, cli):
+def test_max_time_does_not_count_the_request_it_cuts_in_stateful_phase(ctx, cli, run_clock):
     app = ctx.openapi.make_flask_app(linked_users())
     release = threading.Event()
     answered = []
     cut = []
+    is_cut_recorded = threading.Event()
 
     @app.route("/users", methods=["POST"])
     def create_user():
         answered.append("POST /users")
+        # Leaves two seconds of the limit for the hanging request.
+        run_clock.advance_to(28)
         return jsonify({"id": 1}), 201
 
     @app.route("/users/<int:user_id>")
     def get_user(user_id):
         cut.append(f"GET /users/{user_id}")
+        is_cut_recorded.set()
         release.wait()
         return jsonify({"id": user_id})
 
     try:
         result = cli.run_openapi_app(
-            app, "--max-time=2", "--request-timeout=30", "--phases=stateful", "--checks=not_a_server_error"
+            app, "--max-time=30", "--request-timeout=30", "--phases=stateful", "--checks=not_a_server_error"
         )
     finally:
         release.set()
+    assert is_cut_recorded.wait(timeout=30)
     assert cut == ["GET /users/1"]
     assert f"  {len(answered)} generated, {len(answered)} passed" in result.stdout
 
 
-def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
+def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli, run_clock):
     operation = {
         "get": {
             "parameters": [ctx.openapi.parameter("query", "q", {"type": "integer"}, required=None)],
@@ -1071,6 +1077,8 @@ def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
     @app.route("/a/fast")
     @app.route("/c/fast<int:index>")
     def fast(index=None):
+        # Leaves two seconds of the limit for the hanging request.
+        run_clock.advance_to(28)
         return jsonify({})
 
     @app.route("/b/hanging")
@@ -1080,7 +1088,7 @@ def test_max_time_reports_unreached_operations(ctx, cli, snapshot_cli):
 
     try:
         result = cli.run_openapi_app(
-            app, "--max-time=2", "--phases=fuzzing", "--checks=not_a_server_error", "--workers=1"
+            app, "--max-time=30", "--phases=fuzzing", "--checks=not_a_server_error", "--workers=1"
         )
     finally:
         release.set()
@@ -1832,7 +1840,8 @@ def test_keyboard_interrupt_while_stateful_phase_waits_for_a_response(ctx, cli):
     def get_user(user_id):
         return jsonify({"id": 1})
 
-    result = cli.run_openapi_app(app, "--phases=stateful", "--max-examples=1")
+    # Under a time limit the phase repeats, so the run is still going whenever Ctrl-C reaches the main thread.
+    result = cli.run_openapi_app(app, "--phases=stateful", "--max-examples=1", "--max-time=30")
     assert result.exit_code == 130, result.stdout
     assert re.fullmatch(r"=+ Interrupted after \d+\.\d{2}s =+", result.stdout.strip().splitlines()[-1])
     assert [thread.name for thread in threading.enumerate() if thread.name == "schemathesis_stateful_tests"] == []
@@ -1847,11 +1856,14 @@ def test_keyboard_interrupt_while_workers_start(ctx, cli, app_runner, args):
     app = ctx.openapi.make_flask_app(linked_users())
     calls = []
     is_sent = threading.Event()
+    is_interrupted = threading.Event()
 
     @app.route("/users", methods=["POST"])
     @app.route("/users/<user_id>")
     def users(user_id=None):
         is_sent.set()
+        assert is_interrupted.wait(timeout=30)
+        # Gives a run that doesn't wait for its workers the time to call the hook first.
         time.sleep(0.25)
         calls.append("response")
         return jsonify({"id": 1}), 201
@@ -1881,7 +1893,10 @@ def teardown(ctx, schema):
         ):
             sys.setprofile(None)
             assert is_sent.wait(timeout=30)
-            signal.raise_signal(signal.SIGINT)
+            try:
+                signal.raise_signal(signal.SIGINT)
+            finally:
+                is_interrupted.set()
 
     command, *options = args
     sys.setprofile(interrupt_on_start)
@@ -2930,7 +2945,7 @@ def test_max_time_live_cycle_line_counts_errors(ctx, cli):
     assert re.search(r"\d+ cases  🚫 1 error  ⏳ \S+ left", result.stdout)
 
 
-def test_max_time_counts_every_operation_once(ctx, cli, snapshot_cli):
+def test_max_time_counts_every_operation_once(ctx, cli, snapshot_cli, run_clock):
     # A phase repeats until the budget is gone; its block still counts operations, not passes over them.
     app = ctx.openapi.make_flask_app(
         {
@@ -2941,16 +2956,18 @@ def test_max_time_counts_every_operation_once(ctx, cli, snapshot_cli):
 
     @app.route("/users")
     def users():
+        run_clock.advance(1.5)
         return jsonify([])
 
     @app.route("/boom")
     def boom():
+        run_clock.advance(1.5)
         return "", 500
 
     assert (
         cli.run_openapi_app(
             app,
-            "--max-time=2",
+            "--max-time=30",
             "--max-examples=5",
             "--generation-database=none",
             "--phases=fuzzing",
@@ -3008,7 +3025,7 @@ def test_max_time_reports_coverage_once_with_its_repeats(ctx, cli, snapshot_cli)
 
 
 @pytest.mark.snapshot(replace_cycle_metrics=True)
-def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli):
+def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli, run_clock):
     # Rejections only start teaching after the first coverage pass, so coverage repeats between fuzzing passes.
     app = ctx.openapi.make_flask_app(
         {
@@ -3026,6 +3043,7 @@ def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli):
 
     @app.route("/users", methods=["POST"])
     def create_user():
+        run_clock.advance(0.15)
         current = next(counter)
         if current < 20:
             return jsonify({}), 201
@@ -3034,7 +3052,7 @@ def test_max_time_reports_coverage_once_beside_fuzzing(ctx, cli, snapshot_cli):
     assert (
         cli.run_openapi_app(
             app,
-            "--max-time=2",
+            "--max-time=30",
             "--max-examples=5",
             "--generation-database=none",
             "--phases=coverage,fuzzing",
@@ -3554,7 +3572,7 @@ def test_multiple_generation_modes(ctx, cli, data_generation_check):
 )
 def test_wait_for_schema(cli, app_runner, schema_path, make_app):
     schema_url = app_runner.openapi_url(make_app(), path=f"/{schema_path}", delay=0.1)
-    cli.run_and_assert(schema_url, "--wait-for-schema=1", "--max-examples=1", "--mode=positive")
+    cli.run_and_assert(schema_url, "--wait-for-schema=30", "--max-examples=1", "--mode=positive")
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Fails on Windows")
@@ -4418,14 +4436,16 @@ def test_slow_probe_response_does_not_adapt_generation(ctx, cli):
         names.append(name)
         return jsonify({})
 
-    # Probes wait as long as `--request-timeout`; the test request gets its own timeout to stay clear of slow runners.
+    # Only probes have to time out; the test request gets a longer timeout to stay clear of slow runners.
     try:
         lines = cli.run_openapi_app(
             app,
             "--phases=fuzzing",
             "--max-examples=1",
-            "--request-timeout=0.2",
-            config={"operations": [{"include-name": "GET /items/{name}", "request-timeout": 10}]},
+            config={
+                "request-timeout": 0.2,
+                "operations": [{"include-name": "GET /items/{name}", "request-timeout": 10}],
+            },
         ).stdout.splitlines()
     finally:
         release.set()
@@ -5077,8 +5097,10 @@ ThreadingHTTPServer(ADDRESS, Handler).serve_forever()
     ids=["refused", "reset-then-refused", "back-after-refusal", "back-after-reset", "reset-by-proxy"],
 )
 @pytest.mark.snapshot(replace_reproduce_with=False)
-@pytest.mark.usefixtures("short_restart_timeout")
-def test_server_stops_accepting_connections(ctx, subprocess_runner, cli, snapshot_cli, tmp_path, mode):
+@pytest.mark.usefixtures("short_restart_timeout", "long_outage_check")
+def test_server_stops_accepting_connections(ctx, request, subprocess_runner, cli, snapshot_cli, tmp_path, mode):
+    if mode in ("flap", "keep-alive"):
+        request.getfixturevalue("long_outage_confirmation")
     marker = tmp_path / "refused"
     module = ctx.write_pymodule(
         f"""
@@ -5263,7 +5285,7 @@ while True:
 @pytest.mark.snapshot(replace_phase_statistic=True)
 @pytest.mark.parametrize("phase", ["fuzzing", "stateful"])
 def test_run_goes_on_after_a_crashed_server_restarts(subprocess_runner, cli, snapshot_cli, phase):
-    port = subprocess_runner.run_app(RESTARTING_SERVER)
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESTART_DELAY": "4"})
     assert (
         cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
@@ -5282,7 +5304,7 @@ def test_run_goes_on_after_a_crashed_server_restarts(subprocess_runner, cli, sna
 @pytest.mark.snapshot(replace_phase_statistic=True)
 def test_run_ends_when_a_server_crashes_after_responding(subprocess_runner, cli, snapshot_cli):
     # Nothing tells which operation to stop testing, so going on would crash the server again and again.
-    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESPONDS_FIRST": "1"})
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESPONDS_FIRST": "1", "RESTART_DELAY": "6"})
     assert (
         cli.run(
             f"http://127.0.0.1:{port}/openapi.json",
@@ -5317,17 +5339,19 @@ def test_requests_refused_during_a_restart_are_sent_again(subprocess_runner, cli
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
 @pytest.mark.parametrize(
-    "command",
+    ("command", "restart_delay"),
     [
-        ("run", "--phases=fuzzing", "--max-examples=50"),
-        ("run", "--phases=fuzzing", "--max-examples=2"),
-        ("run", "--phases=stateful", "--max-examples=50"),
-        ("fuzz", "--max-time=3"),
+        (("run", "--phases=fuzzing", "--max-examples=50"), "0.5"),
+        # The next operation starts later and has to find the server down.
+        (("run", "--phases=fuzzing", "--max-examples=2"), "2.5"),
+        (("run", "--phases=stateful", "--max-examples=50"), "0.5"),
+        (("fuzz", "--max-time=3"), "0.5"),
     ],
     ids=["fuzzing", "fuzzing-next-operation", "stateful", "fuzz"],
 )
-def test_crash_after_a_response_is_replayed(subprocess_runner, cli, command):
-    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESPONDS_FIRST": "1", "RESTART_DELAY": "0.5"})
+@pytest.mark.usefixtures("long_outage_confirmation")
+def test_crash_after_a_response_is_replayed(subprocess_runner, cli, command, restart_delay):
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESPONDS_FIRST": "1", "RESTART_DELAY": restart_delay})
     name, *options = command
     run = cli.main(
         name,
@@ -5353,9 +5377,11 @@ def test_crash_after_a_response_is_replayed(subprocess_runner, cli, command):
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
+@pytest.mark.usefixtures("long_outage_confirmation")
 def test_crash_on_a_request_that_is_refused_when_retried(subprocess_runner, cli):
     # The first attempt reached the server, so it can be the cause even though the last one was refused.
-    port = subprocess_runner.run_app(RESTARTING_SERVER)
+    # The retry follows a second after the crash and has to find the server down.
+    port = subprocess_runner.run_app(RESTARTING_SERVER, env={"RESTART_DELAY": "4"})
     result = cli.main(
         "run",
         f"http://127.0.0.1:{port}/openapi.json",
@@ -5680,7 +5706,7 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(2)
                 self.reset()
                 return
-            time.sleep(2)
+            time.sleep(5)
             self.send_json({"ok": True})
             return
         if self.path.startswith("/kill") and not killed.is_set():
@@ -5738,7 +5764,7 @@ def test_workers_share_one_outage_verdict(subprocess_runner, cli, snapshot_cli, 
 
 
 @pytest.mark.skipif(platform.system() == "Windows", reason="Requires extra setup on Windows")
-@pytest.mark.usefixtures("short_restart_timeout")
+@pytest.mark.usefixtures("short_restart_timeout", "long_outage_check")
 def test_workers_reset_after_the_outage_report_no_error_of_their_own(subprocess_runner, cli, snapshot_cli):
     port = subprocess_runner.run_app(SLOW_AND_DYING_SERVER, env={"PROXY": "1"})
     assert (
@@ -6562,13 +6588,14 @@ def test_stateful_step_skipped_as_already_passed_is_not_counted(ctx, cli, snapsh
 
 # Every repeated stateful pass is merged into the single block reported at the end.
 @pytest.mark.snapshot(replace_cycle_metrics=True)
-def test_max_time_repeats_stateful_phase(ctx, cli, snapshot_cli):
+def test_max_time_repeats_stateful_phase(ctx, cli, snapshot_cli, run_clock):
     api = ctx.openapi.apps.linked_users()
+    run_clock.advance_on_responses(seconds=1)
 
     assert (
         cli.run(
             api.schema_url,
-            "--max-time=2",
+            "--max-time=60",
             "--max-examples=5",
             "--generation-database=none",
             "--phases=stateful",

@@ -1692,11 +1692,12 @@ def test_stateful_moves_on_from_refused_users(cli, ctx, tmp_path):
     [
         ("run", ["--phases=fuzzing", "--max-examples=5"]),
         ("run", ["--phases=stateful", "--max-examples=5"]),
-        ("fuzz", ["--max-time=2", "--workers=1"]),
+        ("fuzz", ["--max-time=60", "--workers=1"]),
     ],
     ids=["fuzzing", "stateful", "fuzz-command"],
 )
-def test_no_generated_credentials_after_refused_user(cli, ctx, tmp_path, app_runner, command, args):
+def test_no_generated_credentials_after_refused_user(cli, ctx, tmp_path, app_runner, run_clock, command, args):
+    run_clock.advance_on_responses(seconds=1)
     app = ctx.openapi.make_flask_app(
         linked_users(), components={"securitySchemes": CREDENTIAL_SCHEMES}, security=[{"key": []}]
     )

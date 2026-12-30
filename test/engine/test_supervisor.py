@@ -320,7 +320,7 @@ def test_stateful_only_run_stops_calling_persistently_405_operations(ctx):
     assert hits["delete"] == SKIP_AFTER_UNSERVED_RESPONSES
 
 
-def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx):
+def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx, run_clock):
     operation = {"get": {"responses": {"200": {"description": "OK"}, "400": {"description": "Refused"}}}}
     app = ctx.openapi.make_flask_app({"/accepted": operation, "/refused": operation})
 
@@ -333,11 +333,13 @@ def test_operation_showing_nothing_new_is_held_back_once_it_was_accepted(ctx):
         return jsonify({"error": "Bad request"}), 400
 
     # The time limit makes fuzzing pass over the operations again and again.
+    schema = ctx.openapi.load_app_schema(app)
+    run_clock.advance_on_responses(seconds=1)
     stream = EventStream(
-        ctx.openapi.load_app_schema(app),
+        schema,
         phases=[PhaseName.FUZZING],
         max_examples=2,
-        max_time=2,
+        max_time=60,
     ).execute()
 
     held_back = {

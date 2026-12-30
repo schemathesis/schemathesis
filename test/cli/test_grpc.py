@@ -1,3 +1,4 @@
+import importlib
 import json
 import os
 import re
@@ -18,6 +19,8 @@ from test.apps.catalog.grpc.descriptors import (
 from test.utils import crash_cache_dir, refusing_url
 
 pytest.importorskip("grpc", reason="grpcio has no free-threaded build")
+# Loaded before any test runs: a test that loads a module first drops it on exit, and a later patch misses the engine's.
+grpc_transport = importlib.import_module("schemathesis.transport.grpc")
 
 
 def pinned_user(ctx, user_id: int, extra: str = "", *, filename: str = "module") -> str:
@@ -368,7 +371,8 @@ def test_grpc_library_logs_kept_out_of_output(ctx, tmp_path):
         "reflection-plaintext-to-tls-server-waiting",
     ],
 )
-def test_tls_failure_reported(ctx, cli, snapshot_cli, tls, scheme, source, extra):
+def test_tls_failure_reported(ctx, cli, snapshot_cli, monkeypatch, tls, scheme, source, extra):
+    monkeypatch.setattr(grpc_transport, "TLS_CHECK_TIMEOUT", 10.0)
     server = ctx.grpc.apps.users(tls=tls)
     target = f"{scheme}://{server.target.partition('://')[2]}"
     location = [target] if source == "reflection" else ["api.binpb", f"--url={target}"]

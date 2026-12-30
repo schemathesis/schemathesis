@@ -1481,7 +1481,7 @@ def stalled_body_url() -> Iterator[str]:
         (
             stalled_body_url,
             requests.ReadTimeout,
-            "http://127.0.0.1:{port}/items?api_key=%5BFiltered%5D: Read timed out. (read timeout=0.5)",
+            "http://127.0.0.1:{port}/items?api_key=%5BFiltered%5D: Read timed out. (read timeout=3)",
         ),
     ],
     ids=["refused", "body-timeout"],
@@ -1494,7 +1494,7 @@ def test_call_network_error_masks_sensitive_query(ctx, server, error, expected):
         },
     )
     with server() as base_url, pytest.raises(error) as exc_info:
-        operation.Case(query={"api_key": "s3cr3t"}).call(base_url=base_url, timeout=0.5)
+        operation.Case(query={"api_key": "s3cr3t"}).call(base_url=base_url, timeout=3)
     # The cause urllib3 appends to a connection error is worded differently on each platform
     message = str(exc_info.value).partition(" (Caused by")[0]
     assert [message, *exc_info.value.__notes__] == [

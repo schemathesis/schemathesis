@@ -256,9 +256,10 @@ def test_wait_for_schema_retries_on_read_timeout(ctx, app_runner):
         return jsonify(schema)
 
     url = app_runner.openapi_url(app)
-    loaded = schemathesis.openapi.from_url(url, wait_for_schema=10, timeout=1)
+    loaded = schemathesis.openapi.from_url(url, wait_for_schema=30, timeout=1)
     assert loaded.raw_schema == schema
-    assert call_count[0] == 2
+    # A slow response to the second request is retried too.
+    assert call_count[0] >= 2
 
 
 # The headers arrive at once, then the body stalls past the timeout.

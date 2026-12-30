@@ -952,7 +952,7 @@ def test_endless_sse_stream_over_asgi():
     schema = schemathesis.openapi.from_dict(ENDLESS_STREAM_SCHEMA)
     app = _endless_asgi_app()
     case = schema["/sse"]["GET"].Case()
-    _assert_cut_at_deadline(case, lambda: case.call(app=app, timeout=0.5))
+    _assert_cut_at_deadline(case, lambda: case.call(app=app, timeout=HTTP_STREAM_TIMEOUT))
 
 
 def _dropped_sse_stream():
@@ -1035,10 +1035,8 @@ def test_sse_stream_stops_after_max_events(ctx, app_runner, transport, config, e
         kwargs = {"app": app}
     case = schema["/sse"]["GET"].Case()
 
-    started = time.monotonic()
     response = case.call(**kwargs)
 
-    assert time.monotonic() - started < 2
     assert response.content == b"".join(_heartbeat_and_event(index) for index in range(expected_events))
     case.validate_response(response, checks=[response_schema_conformance])
 

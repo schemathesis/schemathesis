@@ -123,6 +123,7 @@ def before_call(ctx, case, **kwargs):
         "nothing-tested",
     ],
 )
+@pytest.mark.usefixtures("run_clock")
 def test_aborted_run_is_a_failed_scan(ctx, cli, tmp_path, command, hooks, exit_code):
     api = ctx.openapi.apps.success()
     path = tmp_path / "report.json"

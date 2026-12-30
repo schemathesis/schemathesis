@@ -2,6 +2,7 @@ import platform
 import ssl
 import subprocess
 import sys
+import threading
 import time
 
 import pytest
@@ -1384,6 +1385,7 @@ def test_api(case):
 def test_transport_kwargs_from_config(ctx, testdir, app_runner, tmp_path):
     app = ctx.openapi.make_flask_app({"/api/success": {"get": {}}})
     received = []
+    is_recorded = threading.Event()
 
     # Records what arrived, then outlasts the configured timeout.
     @app.route("/api/success")
@@ -1394,6 +1396,7 @@ def test_transport_kwargs_from_config(ctx, testdir, app_runner, tmp_path):
                 ssl.PEM_cert_to_DER_cert(request.environ["SSL_CLIENT_CERT"]),
             )
         )
+        is_recorded.set()
         time.sleep(1)
         return jsonify({})
 
@@ -1427,6 +1430,8 @@ def test(case):
     )
     result = testdir.runpytest()
     result.assert_outcomes(passed=1)
+    # A slow server may record the request after the client gave up on it.
+    assert is_recorded.wait(timeout=30)
     assert received == [({"X-Foo": "Bar", "X-Spam": "Explicit"}, server.cert_der)]
 
 
