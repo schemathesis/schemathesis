@@ -3925,6 +3925,51 @@ def has_request_id(ctx, response, case):
     assert _outcomes(result) == [("FIXED", "GET /users")], result.output
 
 
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [(("{}", 429), "ERROR"), (('{"items": []}', 200), "FIXED")],
+    ids=["no-verdict", "fixed"],
+)
+def test_replay_check_without_a_verdict(cli, app_runner, ctx, tmp_path, response, expected):
+    app = ctx.openapi.make_flask_app({"/users": {"get": {}}})
+    responses = [("{}", 200)]
+    app.add_url_rule("/users", "users", lambda: responses[-1])
+    module = ctx.write_pymodule(
+        """
+@schemathesis.check
+def has_items(ctx, response, case):
+    if response.status_code != 200:
+        return True
+    assert "items" in response.json()
+"""
+    )
+    options = ("--phases=fuzzing", "--max-examples=1", "--checks=has_items")
+    cli.run(app_runner.openapi_url(app), *options, hooks=module)
+    responses.append(response)
+
+    result = cli.main("replay", hooks=module)
+
+    assert _outcomes(result) == [(expected, "GET /users")], result.output
+    assert bool(_list_crash_files(crash_cache_dir(tmp_path))) is (expected == "ERROR")
+
+
+def test_replay_ignored_auth_is_fixed_once_the_schema_makes_the_operation_public(cli, app_runner, ctx):
+    operation = {"security": [{"BearerAuth": []}], "responses": {"200": {"description": "OK"}}}
+    schema = ctx.openapi.build_schema(
+        {"/data": {"get": operation}},
+        components={"securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer"}}},
+    )
+    app = ctx.openapi.make_flask_app_from_schema(schema)
+    app.add_url_rule("/data", "data", lambda: "{}")
+    options = ("--phases=fuzzing", "--max-examples=1", "--checks=ignored_auth", "--output-sanitize=false")
+    cli.run(app_runner.openapi_url(app), *options)
+    operation["security"].append({})
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [("FIXED", "GET /data")], result.output
+
+
 def test_replay_graphql_recorded_auth_failure_is_verified(cli, ctx, tmp_path):
     # The recorded response was itself an auth error, so the same error on replay is a faithful reproduction.
     app = Flask(__name__)

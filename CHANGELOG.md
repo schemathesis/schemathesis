@@ -294,6 +294,7 @@
 - `Missing test data` warning blaming operations that create data when linked requests get no `404`.
 - `st replay` deleting crash files after a `404` from a wrong base URL or another service.
 - `st replay` marking Open API failures as fixed after inconclusive responses, like `429`.
+- `st replay` marking failures as fixed when a check skips the new response.
 - Repeated logins and unrecovered `401` responses after an auth token expires during a run.
 - `--warnings=on` and project or operation `warnings` ignored when a broader setting limits or disables warnings.
 - `fail-on = true` ignoring the `low_valid_rate` warning enabled with `--warnings` or under `[[project]]`.

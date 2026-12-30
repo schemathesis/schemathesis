@@ -795,21 +795,17 @@ def _evaluate_checks(
             )
         elif check.name in failed_check_names:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FAILED))
-        elif (
-            check.name == "ignored_auth"
-            and schema.specification.kind is SpecificationKind.SOAP
-            and check.name not in passed_check_names
-        ):
-            note = "the replay does not show whether the service requires credentials"
-            check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note))
-        # When the recorded response would not show it either, a schema change fixed the failure.
-        elif not schema.documents_checked_part(check.name, case.operation, response) and schema.documents_checked_part(
-            check.name, case.operation, recorded_response
-        ):
-            note = _unclear_response_note(schema, response)
-            check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note))
         else:
-            check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FIXED))
+            if schema.documents_checked_part(check.name, case.operation, response):
+                is_fixed = check.name in passed_check_names
+            else:
+                # When the recorded response would not show it either, a schema change fixed the failure.
+                is_fixed = not schema.documents_checked_part(check.name, case.operation, recorded_response)
+            if is_fixed:
+                check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FIXED))
+            else:
+                note = _unclear_response_note(schema, response)
+                check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note))
 
     # Order failures by severity so replay output matches the run.
     return check_outcomes, sorted(set(all_failures))
