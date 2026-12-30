@@ -639,6 +639,17 @@ LONG_REASON = f"Cannot run {'the same long query ' * 10} on the table"
         ([("tea & <cake>", "No tea &amp; &lt;cake&gt;"), ("kitten", "No kitten")], 1),
         ([("kitten\u00e9table", "No kitten\u00c3\u00a9table"), ("pup\u00e9kitten", "No pup?kitten")], 1),
         ([("\uf8ff", r"Bad value '\xEF\xA3\xBF...'"), ("\u82b1", r"Bad value '\u82b1'")], 1),
+        ([("a", "Bad value 'a'"), ("\U0002fcfa", r"Bad value '\U0002fcfa'")], 1),
+        ([("\ufffd", r"Bad value '\u{fffd}'"), ("\ufeff", r"Bad value '\x{feff}'")], 1),
+        ([("a", "Bad value 'a'"), ("kitten\ntable\tleg", r"Bad value 'kitten\ntable\tleg'")], 1),
+        (
+            [
+                ("a", "Bad value 'a'"),
+                ("kitten \u0441\u0442\u043e\u043b leg", "Bad value 'kitten \u0441\u0442\u043e\u043b leg'"),
+                ("kitten \u0441\u0442\u043e\u043b leg", r"Bad value 'kitten \u0441\u0442\u043e\u043b leg'"),
+            ],
+            1,
+        ),
         ([("a", "No order -5"), ("a", "No order 5"), ("a", "No order 1.5E+19"), ("a", "No order NaN")], 1),
         ([("a", "Bad Order@1b2c3d"), ("a", "Bad Order@0x7f3a2c99")], 1),
         (
@@ -668,6 +679,10 @@ LONG_REASON = f"Cannot run {'the same long query ' * 10} on the table"
         "echoed-value-with-entities",
         "echoed-value-in-another-encoding",
         "echoed-value-with-escapes",
+        "echoed-value-with-a-long-escape",
+        "echoed-value-with-escapes-in-braces",
+        "echoed-value-with-escaped-whitespace",
+        "echoed-value-in-two-alphabets",
         "numbers",
         "addresses",
         "identifiers",
