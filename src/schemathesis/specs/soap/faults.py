@@ -24,9 +24,12 @@ _HIDDEN_LOGIN_ERROR = ("http://ws.apache.org/wss4j", "SecurityError")
 _UNREADABLE_VALUE = "SOAP-ERROR: Encoding: Violation of encoding rules"
 # MySQL and MariaDB: the character set of the database does not have the text, which is the same defect in every column.
 _UNSTORABLE_TEXT = re.compile(r"(Incorrect string value): '.{0,200}?' for column [\w.`']+", re.DOTALL)
-# Escaped characters, then words with their numbers, then words in other alphabets. An ASCII word ends at any other
-# character, as servers often break these in the values they repeat.
-_TOKENS = re.compile(r"\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|[a-z0-9]+(?:-[a-z0-9]+)*|[^\W\d_a-z]+")
+# Escaped characters. Only the case of `U` tells eight digits from four digits and a word, as in `\u000abad`.
+_ESCAPES = re.compile(r"\\U00[0-9a-fA-F]{6}|(?i:\\x[0-9a-f]{2}|\\u[0-9a-f]{4}|\\[xu]\{[0-9a-f]+\})|\\[nrt]")
+_NOT_ASCII = re.compile(r"[^\x00-\x7f]+")
+# Words with their numbers, then words in other alphabets. An ASCII word ends at any other character, as servers often
+# break these in the values they repeat.
+_TOKENS = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*|[^\W\d_a-z]+")
 # Shorter words are too common in requests to tell where they come from.
 _MIN_WORD_LENGTH = 3
 # Words that programs write for a value or in a date.
@@ -102,8 +105,10 @@ class Fault:
         """
         ignored = _VALUE_WORDS.union(*map(_words, listed))
         cause = _join(_UNSTORABLE_TEXT.sub(r"\1", html.unescape(self.reason)), ignored)
+        # Servers can escape all characters that are not ASCII.
+        written = {form for value in sent for form in (value, _NOT_ASCII.sub(" ", value))}
         # A value can be a part of a longer one.
-        for value in sorted({_join(value, ignored) for value in sent}, key=lambda value: (-len(value), value)):
+        for value in sorted({_join(value, ignored) for value in written}, key=lambda value: (-len(value), value)):
             cause = cause.replace(value, "") if value else cause
         detail = f" [{', '.join(local_name(element.tag) for element in self.detail)}]" if self.detail else ""
         return f"{self.code}{detail}: {' '.join(cause.split())[:_MAX_CAUSE_LENGTH]}"
@@ -113,7 +118,7 @@ def _words(text: str) -> list[str]:
     """Words of a text in lower case, without anything that has a digit."""
     return [
         word
-        for token in _TOKENS.findall(text.lower())
+        for token in _TOKENS.findall(_ESCAPES.sub(" ", text).lower())
         if token.replace("-", "").isalpha()
         for word in token.split("-")
         if len(word) >= _MIN_WORD_LENGTH
