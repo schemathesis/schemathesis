@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import TYPE_CHECKING
-from urllib.parse import unquote
 
 from schemathesis.config._dictionaries import BODY_PREFIX, WILDCARD, ParameterDictionaryBinding
 from schemathesis.core.errors import IncorrectUsage
 from schemathesis.core.transforms import split_body_path
 from schemathesis.specs.soap.content import GROUP_KEY
-from schemathesis.specs.soap.converter import DEFINITIONS, HEADERS_KEY
+from schemathesis.specs.soap.converter import HEADERS_KEY, referenced_definition
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -85,8 +84,7 @@ def _with_fixed_value(
     if not segments:
         return {"const": value}
     if "$ref" in schema:
-        name = unquote(schema["$ref"].removeprefix(DEFINITIONS))
-        return _with_fixed_value(definitions[name], segments, value, definitions)
+        return _with_fixed_value(referenced_definition(schema, definitions), segments, value, definitions)
     # A value for the items of a list says nothing about whether to send the list.
     is_required = WILDCARD not in segments
     for keyword in ("anyOf", "allOf"):

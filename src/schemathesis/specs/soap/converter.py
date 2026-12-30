@@ -58,6 +58,40 @@ class RequestSchema:
     # Why optional parts of the request are never generated, by `Type.member` or `$header.name`.
     omitted: dict[str, str]
 
+    def takes_any_value(self, path: list[str]) -> bool:
+        """Whether the message has the path and takes every value of the declared type there."""
+        assert self.schema is not None
+        definitions = self.schema.get("$defs", {})
+        places = _schemas_at(self.schema, path, definitions)
+        # The fixed text of an element with attributes has a key of its own.
+        texts = _schemas_at(self.schema, [*path, TEXT_KEY], definitions)
+        # Types derived from the declared one can allow fewer values.
+        return (
+            bool(places)
+            and all(place == places[0] for place in places)
+            and not any("const" in place for place in (*places, *texts))
+        )
+
+
+def _schemas_at(
+    schema: JsonSchemaObject, path: list[str], definitions: dict[str, JsonSchemaObject]
+) -> list[JsonSchemaObject]:
+    """Schemas of the values at the path, one for each branch that has it."""
+    if not path:
+        return [schema]
+    if "$ref" in schema:
+        return _schemas_at(referenced_definition(schema, definitions), path, definitions)
+    properties = schema.get("properties", {})
+    if path[0] in properties:
+        return _schemas_at(properties[path[0]], path[1:], definitions)
+    groups = [member for key, member in properties.items() if key.startswith(GROUP_KEY)]
+    branches = [*schema.get("anyOf", []), *schema.get("allOf", []), *groups]
+    return [found for branch in branches for found in _schemas_at(branch, path, definitions)]
+
+
+def referenced_definition(schema: JsonSchemaObject, definitions: dict[str, JsonSchemaObject]) -> JsonSchemaObject:
+    return definitions[unquote(schema["$ref"].removeprefix(DEFINITIONS))]
+
 
 def request_schema(operation: Operation) -> RequestSchema:
     """Schemas of the message and SOAP header values of an operation; raises `UnsupportedMessage`."""
