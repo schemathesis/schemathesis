@@ -415,6 +415,10 @@ RESTRICTED_TYPES = {
     "name-tokens": (restriction("xs:NMTOKENS", ("maxLength", 2)), ""),
     "union": ('<xs:union memberTypes="xs:decimal xs:date"/>', ""),
     "union-with-unsupported-member": ('<xs:union memberTypes="xs:IDREF xs:boolean"/>', ""),
+    "union-of-lists": (
+        '<xs:union memberTypes="xs:NMTOKENS tns:Prices"/>',
+        simple_type("Prices", '<xs:list itemType="xs:decimal"/>'),
+    ),
     **{
         f"pattern-on-{base}": (restriction(f"xs:{base}", ("pattern", ".{2,5}")), "")
         for base in ("token", "NCName", "Name", "NMTOKEN", "QName", "language", "anyURI")
