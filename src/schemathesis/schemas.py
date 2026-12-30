@@ -87,7 +87,7 @@ if TYPE_CHECKING:
     from schemathesis.core.spec import AuthFlow
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
-    from schemathesis.engine.recorder import RecordedScenario, ScenarioRecorder
+    from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.hypothesis.reporting import FilterCaseTracker, UnhealthyParameter
     from schemathesis.generation.stateful.links import LinkedField
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepInput, StepOutput
@@ -677,12 +677,9 @@ class BaseSchema(Mapping):
         response: Response,
         *,
         case: Case | None = None,
-    ) -> bool | None:
+    ) -> bool:
+        """Raise a failure if the response does not conform to the schema; `False` if the schema does not describe it."""
         raise NotImplementedError
-
-    def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
-        """Whether the schema documents what a check compares `response` with. Default: every check judges it."""
-        return True
 
     def is_served(self, case: Case, response: Response) -> bool:
         """Whether `response` comes from the operation of `case`, not from a server that has no such operation."""
@@ -691,15 +688,6 @@ class BaseSchema(Mapping):
             StatusClass.METHOD_NOT_ALLOWED,
             StatusClass.NOT_IMPLEMENTED,
         )
-
-    def shows_failure_is_fixed(
-        self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
-    ) -> bool:
-        """Whether a pass of the check on `response` means that its failure is gone."""
-        if check_name in ("not_a_server_error", "negative_data_rejection"):
-            # Refused credentials hide how the operation handles the data.
-            return not self.classify_status(self.response_status_code(response)).is_auth_failure
-        return True
 
     def parse_rejection(self, operation: APIOperation, case: Case, response: Response) -> tuple[Observation, ...]:
         """Field-level observations a rejection includes outside its body, e.g. gRPC status details. Default: none."""
@@ -846,7 +834,7 @@ class BaseSchema(Mapping):
         """
         return None
 
-    def evaluate_server_error(self, case: Case, response: Response) -> None:
+    def evaluate_server_error(self, ctx: CheckContext, response: Response, case: Case) -> None:
         """Raise a failure if spec conventions flag the response as a server error, e.g. GraphQL 200 with `errors`."""
 
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
@@ -1397,7 +1385,8 @@ class APIOperation(Generic[P, R, S, SchemaT]):
             FailureGroup: If the response does not conform to the schema.
 
         """
-        return self.schema.validate_response(self, Response.from_any(response), case=case)
+        self.schema.validate_response(self, Response.from_any(response), case=case)
+        return None
 
     def is_valid_response(
         self, response: Response | httpx.Response | httpx2.Response | requests.Response | TestResponse

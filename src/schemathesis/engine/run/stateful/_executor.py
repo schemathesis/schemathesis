@@ -836,7 +836,7 @@ def validate_response(
         collected.add(failure)
 
     def on_success(name: str, case: Case) -> None:
-        recorder.record_check_success(name=name, case_id=case.id)
+        recorder.record_check_success(name=name, case_id=case.id, inconclusive=check_ctx.internals.inconclusive)
 
     failures = validate(
         case=case,

@@ -19,7 +19,6 @@ from schemathesis.openapi.checks import (
     JsonSchemaError,
     MissingContentType,
 )
-from schemathesis.specs.openapi.adapter.security import has_effective_optional_auth
 from schemathesis.specs.openapi.content_keywords import ContentSchemaViolation
 from schemathesis.specs.openapi.converter import branch_discriminator_values
 from schemathesis.specs.openapi.discriminator import get_implicit_discriminator_value
@@ -34,35 +33,16 @@ if TYPE_CHECKING:
 _SURROGATE_ESCAPE_RE = re.compile(r"\\u[Dd][89a-fA-F][0-9a-fA-F]{2}")
 
 
-def documents_checked_part(schema: OpenApiSchema, check_name: str, operation: APIOperation, response: Response) -> bool:
-    """Whether the schema documents what the check compares `response` with; `True` for checks that need nothing."""
-    if check_name == "ignored_auth":
-        return not has_effective_optional_auth(operation, schema.raw_schema)
-    if check_name == "content_type_conformance":
-        return bool(schema.get_content_types(operation, response))
-    if check_name not in ("response_headers_conformance", "response_schema_conformance"):
-        return True
-    definition = operation.responses.find_by_status_code(response.status_code)
-    if definition is None:
-        return False
-    if check_name == "response_headers_conformance":
-        return bool(definition.headers)
-    if never_has_body(operation.method, response.status_code):
-        return False
-    resolved = definition.get_schema(response_content_type(response))
-    return resolved.schema is not None or definition.get_stream_schema(resolved.media_type).schema is not None
-
-
 def validate_documented_response(
     schema: OpenApiSchema, operation: APIOperation, response: Response, case: Case | None
-) -> bool | None:
-    """Validate a response against the schema its operation documents for the status code."""
+) -> bool:
+    """Validate a response against the schema its operation documents for the status code; `False` if it has none."""
     __tracebackhide__ = True
     if never_has_body(operation.method, response.status_code):
-        return None
+        return False
     definition = operation.responses.find_by_status_code(response.status_code)
     if definition is None:
-        return None
+        return False
 
     documented_media_types = schema.get_content_types(operation, response)
 
@@ -75,7 +55,7 @@ def validate_documented_response(
     # A stream cut short holds only its first events, too few to check constraints like `minItems`
     stream_schema = None if response.stream_cut_short else stream.schema
     if resolved.schema is None and stream_schema is None:
-        return None
+        return stream.schema is not None
 
     sse_validator = None
     stream_validator = None
@@ -151,11 +131,10 @@ def validate_documented_response(
             data = deserialization.deserialize_response(response, content_type, context=context)
     except JSONDecodeError as exc:
         failures.append(MalformedJson.from_exception(operation=operation.label, exc=exc))
-        maybe_raise_one_or_more(failures)
-        return None
+        raise one_or_more(failures) from None
     except NotImplementedError:
         # Expected for media types without a deserializer (images, binary formats).
-        return None
+        return True
     except TooDeeplyNested:
         # The limit is Python's, so it says nothing about the API.
         raise
@@ -166,8 +145,7 @@ def validate_documented_response(
                 message=f"Failed to deserialize response content:\n\n  {exc}",
             )
         )
-        maybe_raise_one_or_more(failures)
-        return None
+        raise one_or_more(failures) from None
 
     if sse_validator is not None or stream_validator is not None:
 
@@ -232,7 +210,7 @@ def validate_documented_response(
     if discriminator_failure is not None:
         failures.append(discriminator_failure)
     maybe_raise_one_or_more(failures)
-    return None
+    return True
 
 
 def invalid_header_schema(
@@ -425,9 +403,10 @@ def _response_schema_context(matched_key: str, status_code: int) -> str:
 
 
 def maybe_raise_one_or_more(failures: list[Failure]) -> None:
-    if not failures:
-        return
-    if len(failures) == 1:
-        raise failures[0] from None
-    group = as_reported_failure(FailureGroup(failures))
-    raise group from None
+    if failures:
+        raise one_or_more(failures) from None
+
+
+def one_or_more(failures: list[Failure]) -> Failure | BaseExceptionGroup:
+    """The only failure, or a group if there are several."""
+    return failures[0] if len(failures) == 1 else as_reported_failure(FailureGroup(failures))

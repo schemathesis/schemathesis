@@ -12,7 +12,7 @@ from urllib.parse import parse_qs, unquote, unquote_plus, urljoin, urlsplit
 from schemathesis.core import NOT_SET, SpecificationKind
 from schemathesis.core.curl import get_excluded_headers
 from schemathesis.core.errors import get_request_error_extras
-from schemathesis.core.failures import Failure, LabeledResponse, labeled_command
+from schemathesis.core.failures import Failure, FailureGroup, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json, is_multipart
 from schemathesis.core.output.sanitization import sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
     import requests
 
-    from schemathesis.checks import CheckContext
+    from schemathesis.checks import CheckContext, CheckFunction
     from schemathesis.config import ProjectConfig
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.case import Case
@@ -249,10 +249,12 @@ def _mark_unproven_fixes_errored(outcome: ReplayOutcome, *, unrestorable: bool) 
     return replace(outcome, status=_case_status(check_outcomes), check_outcomes=check_outcomes)
 
 
-def _fixed_to_errored(check_outcomes: list[CheckOutcome], note: str) -> list[CheckOutcome]:
+def _fixed_to_errored(
+    check_outcomes: list[CheckOutcome], note: str, *, only: set[str] | None = None
+) -> list[CheckOutcome]:
     return [
         CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note)
-        if check.status is ReplayStatus.FIXED
+        if check.status is ReplayStatus.FIXED and (only is None or check.name in only)
         else check
         for check in check_outcomes
     ]
@@ -480,11 +482,12 @@ def _replay_sequence(
     recorded_response = _recorded_response(sequence[checked_index], checked.response)
     check_outcomes: list[CheckOutcome]
     check_failures: list[Failure]
+    unclear_checks: set[str] = set()
     try:
         if recorded_response is None:
             check_outcomes, check_failures = [CheckOutcome(name=NETWORK_ERROR, status=ReplayStatus.FIXED)], []
         else:
-            check_outcomes, check_failures = _evaluate_checks(
+            check_outcomes, check_failures, unclear_checks = _evaluate_checks(
                 case=checked.case,
                 response=checked.response,
                 recorded_response=recorded_response,
@@ -522,7 +525,9 @@ def _replay_sequence(
             output.response.status_code != step.response_status
             for step, output in zip(sequence[: checked_index + 1], step_outputs, strict=False)
         ):
-            check_outcomes = _unclear_fixes_to_errored(check_outcomes, checked, recorder)
+            # A pass on a response that does not show whether the failure is gone, like a 429, never counts as fixed.
+            note = _unclear_response_note(checked.case.operation.schema, checked.response)
+            check_outcomes = _fixed_to_errored(check_outcomes, note, only=unclear_checks)
     status = _case_status(check_outcomes)
     sent_responses = []
     curls = [outcome.curl for outcome in step_outcomes]
@@ -710,22 +715,6 @@ def _unclear_response_note(schema: BaseSchema, response: Response) -> str:
     return f"the {status} response does not show whether the failure is fixed"
 
 
-def _unclear_fixes_to_errored(
-    check_outcomes: list[CheckOutcome], checked: StepOutput, recorder: ScenarioRecorder
-) -> list[CheckOutcome]:
-    """A pass on a response that does not show whether the failure is gone, like a 429, never counts as fixed."""
-    case, response = checked.case, checked.response
-    schema = case.operation.schema
-    return [
-        CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=_unclear_response_note(schema, response))
-        if check.status is ReplayStatus.FIXED
-        and schema.documents_checked_part(check.name, case.operation, response)
-        and not schema.shows_failure_is_fixed(check.name, case, response, recorder)
-        else check
-        for check in check_outcomes
-    ]
-
-
 def _unclear_drop_note(step: CrashStep, output: StepOutput) -> str | None:
     """Why a response does not show that the server stopped dropping the connection."""
     schema, response = output.case.operation.schema, output.response
@@ -746,10 +735,12 @@ def _evaluate_checks(
     recorded_checks: list[CrashCheck],
     recorder: ScenarioRecorder,
     transport_kwargs: dict[str, Any],
-) -> tuple[list[CheckOutcome], list[Failure]]:
+) -> tuple[list[CheckOutcome], list[Failure], set[str]]:
+    """Outcomes, failures, and the checks that passed only because `response` does not show what they look for."""
     from schemathesis.auths import treat_credentials_as_generated
     from schemathesis.checks import (
         CHECKS,
+        Inconclusive,
         build_response_checks,
         class_based_checks_for,
         is_check_class,
@@ -769,13 +760,21 @@ def _evaluate_checks(
     runnable = {check.name: registry[check.name] for check in recorded_checks if check.name in registry}
 
     failed_check_names: set[str] = set()
-    # Checks that gave a verdict; the rest had nothing to judge.
     passed_check_names: set[str] = set()
+    # Why checks without failures are not conclusive.
+    reasons: dict[str, Inconclusive | None] = {}
     all_failures: list[Failure] = []
 
     def on_failure(name: str, collected: set, failure: Failure) -> None:
         failed_check_names.add(name)
         all_failures.append(failure)
+
+    def on_skip(name: str, _case: Case) -> None:
+        reasons[name] = check_context.internals.inconclusive
+
+    def on_success(name: str, case: Case) -> None:
+        passed_check_names.add(name)
+        on_skip(name, case)
 
     run_checks(
         case=case,
@@ -783,7 +782,8 @@ def _evaluate_checks(
         ctx=check_context,
         checks=list(runnable.values()),
         on_failure=on_failure,
-        on_success=lambda name, _case: passed_check_names.add(name),
+        on_success=on_success,
+        on_skip=on_skip,
     )
 
     schema = case.operation.schema
@@ -796,11 +796,11 @@ def _evaluate_checks(
         elif check.name in failed_check_names:
             check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FAILED))
         else:
-            if schema.documents_checked_part(check.name, case.operation, response):
-                is_fixed = check.name in passed_check_names
+            if reasons.get(check.name) is Inconclusive.NOT_DOCUMENTED:
+                # When the schema does not describe the recorded response either, a schema change fixed the failure.
+                is_fixed = not _is_documented(runnable[check.name], check_context, recorded_response, case)
             else:
-                # When the recorded response would not show it either, a schema change fixed the failure.
-                is_fixed = not schema.documents_checked_part(check.name, case.operation, recorded_response)
+                is_fixed = check.name in passed_check_names
             if is_fixed:
                 check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FIXED))
             else:
@@ -808,7 +808,20 @@ def _evaluate_checks(
                 check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.ERRORED, note=note))
 
     # Order failures by severity so replay output matches the run.
-    return check_outcomes, sorted(set(all_failures))
+    unclear = {name for name, reason in reasons.items() if reason is Inconclusive.RESPONSE}
+    return check_outcomes, sorted(set(all_failures)), unclear
+
+
+def _is_documented(check: CheckFunction, ctx: CheckContext, response: Response, case: Case) -> bool:
+    """Whether the schema describes what the check compares the response with."""
+    from schemathesis.checks import Inconclusive
+
+    with ctx.internals.check_scope():
+        try:
+            check(ctx, response, case)
+        except (Exception, FailureGroup):
+            return True
+        return ctx.internals.inconclusive is not Inconclusive.NOT_DOCUMENTED
 
 
 def _make_check_context(

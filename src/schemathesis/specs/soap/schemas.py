@@ -11,6 +11,7 @@ from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 from hypothesis import strategies as st
 from typing_extensions import override
 
+from schemathesis.checks import Inconclusive
 from schemathesis.core import NOT_SET, Body, NotSet, Specification
 from schemathesis.core.errors import (
     IncorrectUsage,
@@ -46,6 +47,7 @@ from schemathesis.specs.soap.formats import alphabet, message_values
 from schemathesis.specs.soap.negative import allow_values_written_as_text, invalid_bodies, negative_cases
 from schemathesis.specs.soap.responses import (
     MalformedEnvelope,
+    is_read_by_checks,
     is_sent_before_service,
     read_envelope,
     read_fault,
@@ -90,7 +92,6 @@ if TYPE_CHECKING:
     from schemathesis.core.spec import ApiSchema
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
-    from schemathesis.engine.recorder import RecordedScenario
     from schemathesis.filters import FilterSet
     from schemathesis.generation.case import Case
     from schemathesis.generation.coverage import GenerationSession
@@ -643,28 +644,14 @@ class SoapSchema(BaseSchema):
         )
 
     @override
-    def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
-        if check_name not in ("not_a_server_error", "response_schema_conformance"):
-            return True
-        message = read_message(response)
-        if isinstance(message, MalformedEnvelope):
-            return message.rule != "too-large" and not is_sent_before_service(message, response)
-        if check_name == "not_a_server_error":
-            return self._error_kind(response) is not FaultKind.UNKNOWN
-        return message.fault is None or has_declared_detail(operation.definition.raw, message.fault)
+    def evaluate_server_error(self, ctx: CheckContext, response: Response, case: Case) -> None:
+        if not is_read_by_checks(response) or self._error_kind(response) is FaultKind.UNKNOWN:
+            ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
 
     @override
     def is_served(self, case: Case, response: Response) -> bool:
         message = read_message(response)
         return not (isinstance(message, MalformedEnvelope) and is_sent_before_service(message, response))
-
-    @override
-    def shows_failure_is_fixed(
-        self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
-    ) -> bool:
-        return super().shows_failure_is_fixed(check_name, case, response, scenario) and self.documents_checked_part(
-            check_name, case.operation, response
-        )
 
     def _find_database_error(self, response: Response) -> DatabaseError | None:
         """The database error in a response that does not say that the service failed."""
@@ -742,11 +729,13 @@ class SoapSchema(BaseSchema):
         return check_credentials_are_required(ctx, response, case)
 
     @override
-    def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> None:
+    def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> bool:
         raw: Operation = operation.definition.raw
         message = validate_envelope(operation.label, raw, response)
-        if message is not None:
-            validate_message(operation.label, raw, message)
+        if message is None:
+            return is_read_by_checks(response)
+        validate_message(operation.label, raw, message)
+        return message.fault is None or has_declared_detail(raw, message.fault)
 
     @override
     def iter_coverage_cases(

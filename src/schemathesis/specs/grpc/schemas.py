@@ -379,7 +379,7 @@ class GrpcSchema(BaseSchema):
         return GRPC_STATUSES[response.status_code].outcome
 
     @override
-    def evaluate_server_error(self, case: Case, response: Response) -> None:
+    def evaluate_server_error(self, ctx: CheckContext, response: Response, case: Case) -> None:
         if _is_library_decode_error(case, response):
             raise self.server_error(case, response)
 
@@ -390,7 +390,7 @@ class GrpcSchema(BaseSchema):
         return ServerError(operation=case.operation.label, status_code=response.status_code)
 
     @override
-    def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> None:
+    def validate_response(self, operation: APIOperation, response: Response, *, case: Case | None = None) -> bool:
         if response.status_code == OK:
             output_type = operation.definition.raw.output_type
             decoded = _decode(operation, message_factory.GetMessageClass(output_type), response.content, "response")
@@ -407,6 +407,7 @@ class GrpcSchema(BaseSchema):
                 status = _decode(operation, status_pb2.Status, base64.b64decode(details), "status details")
                 # Status details are read with bundled descriptors, not the server's, so only failures to decode count.
                 _undeclared_fields(operation, status, status_pb2.Status.DESCRIPTOR, "status details")
+        return True
 
     @override
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:

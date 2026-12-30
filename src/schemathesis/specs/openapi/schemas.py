@@ -100,7 +100,7 @@ from .stateful import (
     linked_cases,
 )
 from .utils import PathTemplate, compile_path_template, parse_spec_version, read_from_wire, with_declared_header_names
-from .validation import documents_checked_part, validate_documented_response
+from .validation import validate_documented_response
 
 if TYPE_CHECKING:
     from typing import Self, TypeAlias
@@ -118,7 +118,7 @@ if TYPE_CHECKING:
     from schemathesis.core.schema_analysis import SchemaWarning
     from schemathesis.core.spec import ApiSchema
     from schemathesis.engine.observations import Observations
-    from schemathesis.engine.recorder import RecordedScenario, ScenarioRecorder
+    from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.filters import FilterSet
     from schemathesis.generation.coverage import GenerationSession
     from schemathesis.generation.dictionaries import PairedDictionaries
@@ -893,13 +893,9 @@ class OpenApiSchema(BaseSchema):
         response: Response,
         *,
         case: Case | None = None,
-    ) -> bool | None:
+    ) -> bool:
         __tracebackhide__ = True
         return validate_documented_response(self, operation, response, case)
-
-    @override
-    def documents_checked_part(self, check_name: str, operation: APIOperation, response: Response) -> bool:
-        return documents_checked_part(self, check_name, operation, response)
 
     @override
     def is_served(self, case: Case, response: Response) -> bool:
@@ -911,14 +907,6 @@ class OpenApiSchema(BaseSchema):
         # `default` does not say that the operation itself responds with this status.
         definition = case.operation.responses.find_by_status_code(response.status_code)
         return definition is not None and definition.status_code != "default"
-
-    @override
-    def shows_failure_is_fixed(
-        self, check_name: str, case: Case, response: Response, scenario: RecordedScenario
-    ) -> bool:
-        return super().shows_failure_is_fixed(check_name, case, response, scenario) and checks.shows_failure_is_fixed(
-            check_name, case, response, scenario
-        )
 
     @override
     def evaluate_auth(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:

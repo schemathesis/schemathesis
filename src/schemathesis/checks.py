@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import enum
 import inspect
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
@@ -21,7 +22,6 @@ from schemathesis.core.failures import (
     FailureGroup,
     ResponseTimeExceeded,
 )
-from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.registries import Registry
 from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transport import CallOutcome, Response, has_header
@@ -87,6 +87,17 @@ class SentRequest:
     label: str | None
 
 
+class Inconclusive(enum.Enum):
+    """Why a check without a failure does not show that an earlier failure of this check is gone."""
+
+    # The schema has nothing to compare the response with.
+    NOT_DOCUMENTED = "not_documented"
+    # The API can respond like this whether or not the failure is gone, e.g. with a 401 sent before validating the data.
+    RESPONSE = "response"
+    # The request is not one that triggers such failures, so it shows nothing about the requests that do.
+    REQUEST = "request"
+
+
 @dataclass(slots=True)
 class CheckInternals:
     """Request inputs, scenario history and enabled checks for built-in checks; not a stable API for custom checks."""
@@ -99,11 +110,14 @@ class CheckInternals:
     checks: list[CheckFunction]
     # Requests the running check sent with `CheckContext.send`, oldest first.
     sent: list[SentRequest] = field(default_factory=list)
+    # Set by the running check, `None` if its answer is conclusive.
+    inconclusive: Inconclusive | None = None
 
     @contextmanager
     def check_scope(self) -> Iterator[list[SentRequest]]:
-        """Collect the requests one check call sends; its failures show them."""
+        """Collect the requests one check call sends, and whether its answer is conclusive."""
         self.sent = []
+        self.inconclusive = None
         try:
             yield self.sent
         finally:
@@ -602,8 +616,12 @@ def not_a_server_error(ctx: CheckContext, response: Response, case: Case) -> boo
     expected_statuses = ctx.config.not_a_server_error.expected_statuses or []
 
     status_code = response.status_code
+    scenario = coverage_scenario(case)
+    if scenario in REQUEST_SHAPE_PROBES:
+        # Refused methods and media types hide how the operation handles the data.
+        ctx.internals.inconclusive = Inconclusive.REQUEST
+    mark_refused_credentials(ctx, response, case)
     if not case.operation.schema.is_response_status_expected(response, expected_statuses):
-        scenario = coverage_scenario(case)
         if scenario in MEDIA_TYPE_PROBES:
             _check_media_type_probe(ctx, case, scenario, status_code, expected_statuses)
             return None
@@ -611,8 +629,15 @@ def not_a_server_error(ctx: CheckContext, response: Response, case: Case) -> boo
         if case.operation.schema.classify_call_outcome(case, response) is CallOutcome.NOT_SERVED:
             return None
         raise case.operation.schema.server_error(case, response)
-    case.operation.schema.evaluate_server_error(case, response)
+    case.operation.schema.evaluate_server_error(ctx, response, case)
     return None
+
+
+def mark_refused_credentials(ctx: CheckContext, response: Response, case: Case) -> None:
+    """Refused credentials hide how the operation handles the data."""
+    schema = case.operation.schema
+    if schema.classify_status(schema.response_status_code(response)).is_auth_failure:
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
 
 
 DEFAULT_MAX_RESPONSE_TIME = 10.0
@@ -667,29 +692,6 @@ def _link_sent(failure: Failure, checked_case_id: str | None, sent: list[SentReq
     return failure
 
 
-def check_applies_to(check_name: str, case: Case) -> bool:
-    """Whether a pass of the check on a request like `case` says anything about its failures on other requests."""
-    # Reading `Case.meta` would revalidate the case.
-    meta = case._meta
-    if meta is None:
-        return True
-    if check_name == "not_a_server_error":
-        # Refused methods and media types hide how the operation handles the data.
-        return coverage_scenario(case) not in REQUEST_SHAPE_PROBES
-    if check_name == "negative_data_rejection":
-        return meta.generation.mode.is_negative
-    if check_name == "positive_data_acceptance":
-        return meta.generation.mode.is_positive
-    if check_name == "missing_required_header":
-        return (
-            coverage_scenario(case) == CoverageScenario.MISSING_PARAMETER
-            and meta.phase.data.parameter_location == ParameterLocation.HEADER
-        )
-    if check_name == "unsupported_method":
-        return coverage_scenario(case) == CoverageScenario.UNSPECIFIED_HTTP_METHOD
-    return True
-
-
 def run_checks(
     *,
     case: Case,
@@ -698,7 +700,9 @@ def run_checks(
     checks: Iterable[CheckFunction],
     on_failure: Callable[[str, set[Failure], Failure], None],
     on_success: Callable[[str, Case], None] | None = None,
+    on_skip: Callable[[str, Case], None] | None = None,
 ) -> set[Failure]:
+    """Run checks against a response; in callbacks, `ctx.internals` still describes the check they are about."""
     collected: set[Failure] = set()
 
     for check in checks:
@@ -725,8 +729,9 @@ def run_checks(
                     raise UnexpectedExit(exc) from exc
                 raise
             else:
-                if not skip_check and on_success:
-                    on_success(name, case)
+                on_done = on_skip if skip_check else on_success
+                if on_done is not None:
+                    on_done(name, case)
                 continue
             # Filtering outside the `except` block keeps the check's failure out of a hook error's traceback.
             kept = False
