@@ -36,7 +36,7 @@ _SURROGATE_ESCAPE_RE = re.compile(r"\\u[Dd][89a-fA-F][0-9a-fA-F]{2}")
 def validate_documented_response(
     schema: OpenApiSchema, operation: APIOperation, response: Response, case: Case | None
 ) -> bool:
-    """Validate a response against the schema its operation documents for the status code; `False` if it has none."""
+    """Validate a response against the schema documented for its status code; `False` if nothing was compared."""
     __tracebackhide__ = True
     if never_has_body(operation.method, response.status_code):
         return False
@@ -55,7 +55,7 @@ def validate_documented_response(
     # A stream cut short holds only its first events, too few to check constraints like `minItems`
     stream_schema = None if response.stream_cut_short else stream.schema
     if resolved.schema is None and stream_schema is None:
-        return stream.schema is not None
+        return False
 
     sse_validator = None
     stream_validator = None
@@ -134,7 +134,7 @@ def validate_documented_response(
         raise one_or_more(failures) from None
     except NotImplementedError:
         # Expected for media types without a deserializer (images, binary formats).
-        return True
+        return False
     except TooDeeplyNested:
         # The limit is Python's, so it says nothing about the API.
         raise

@@ -257,6 +257,11 @@ NO_CONTENT = ("", 204)
 UNDOCUMENTED_STATUS = ({"id": 1}, 202)
 RATE_LIMITED = ({"id": 1}, 429, {"X-Limit": "1"})
 DOCUMENTED_SERVER_ERROR = ({"id": 1}, 500, {"X-Limit": "1"})
+IMAGE = (b"\x89PNG", 200, {"Content-Type": "image/png"})
+TOO_LONG_STREAM = ("data: 1\n\n" * 15, 200, {"Content-Type": "text/event-stream"})
+# Only the first 20 events are read.
+STREAM_CUT_SHORT = ("data: 1\n\n" * 30, 200, {"Content-Type": "text/event-stream"})
+VALID_STREAM = ("data: 1\n\n", 200, {"Content-Type": "text/event-stream"})
 
 
 @pytest.mark.parametrize(
@@ -267,7 +272,10 @@ DOCUMENTED_SERVER_ERROR = ({"id": 1}, 500, {"X-Limit": "1"})
         ("response_schema_conformance", WRONG_BODY, NOT_FOUND, "run", True),
         ("response_schema_conformance", WRONG_BODY, NO_CONTENT, "run", True),
         ("response_schema_conformance", WRONG_BODY, RATE_LIMITED, "run", True),
+        ("response_schema_conformance", WRONG_BODY, IMAGE, "run", True),
         ("response_schema_conformance", WRONG_BODY, VALID_ITEM, "run", False),
+        ("response_schema_conformance", TOO_LONG_STREAM, STREAM_CUT_SHORT, "run", True),
+        ("response_schema_conformance", TOO_LONG_STREAM, VALID_STREAM, "run", False),
         ("response_headers_conformance", WRONG_HEADER, UNAUTHORIZED, "run", True),
         ("response_headers_conformance", WRONG_HEADER, NOT_FOUND, "run", True),
         ("response_headers_conformance", WRONG_HEADER, DOCUMENTED_SERVER_ERROR, "run", True),
@@ -284,7 +292,10 @@ DOCUMENTED_SERVER_ERROR = ({"id": 1}, 500, {"X-Limit": "1"})
         "body-of-undocumented-status",
         "status-without-body",
         "body-of-documented-rate-limit",
+        "body-of-unreadable-media-type",
         "body-fixed",
+        "stream-cut-short",
+        "stream-fixed",
         "headers-not-documented",
         "headers-of-undocumented-status",
         "headers-of-documented-server-error",
@@ -303,13 +314,17 @@ def test_crash_file_is_kept_when_response_does_not_show_a_conformance_fix(
     success = {
         "description": "OK",
         "headers": {"X-Limit": {"schema": {"type": "integer"}}},
-        "content": {"application/json": {"schema": item}},
+        "content": {
+            "application/json": {"schema": item},
+            "image/png": {"schema": item},
+            "text/event-stream": {"schema": {"type": "array", "maxItems": 10}},
+        },
     }
     responses = {
         **dict.fromkeys(["200", "204", "429", "500"], success),
         "401": {"description": "Unauthorized"},
     }
-    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": responses}}})
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": responses}}}, version="3.2.0")
     sent = [broken]
 
     @app.route("/items")
