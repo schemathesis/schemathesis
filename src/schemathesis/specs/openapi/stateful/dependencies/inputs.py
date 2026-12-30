@@ -764,10 +764,20 @@ def _mark_value_types(schema: OpenApiSchema, label: str, node: OperationNode) ->
     }
     # A form field is text, whatever type it declares, so only JSON bodies tell value types apart.
     json_bodies, _ = _bodies_by_kind(declared)
+    scans = [
+        BodyFieldScan(
+            schema=body.raw_schema,
+            bundled=body.raw_schema.get(BUNDLE_STORAGE_KEY, {}),
+            name_to_uri=body.name_to_uri,
+            composed={},
+        )
+        for body in json_bodies
+        if isinstance(body.raw_schema, dict)
+    ]
     for slot in node.inputs:
         if slot.parameter_location == ParameterLocation.BODY:
-            slot.value_types = _body_value_types(json_bodies, slot)
-            slot.item_schemas = _item_schemas(json_bodies, slot)
+            slot.value_types = _body_value_types(scans, slot)
+            slot.item_schemas = _item_schemas(scans, slot)
             continue
         slot.takes_uuid = (slot.parameter_location, slot.parameter_name) in uuid_parameters
         if slot.parameter_location == ParameterLocation.PATH:
@@ -780,18 +790,35 @@ def _parameter_value_types(parameter: OpenApiParameter) -> frozenset[str]:
     return field_value_types(schema, bundled, holds_many=False)
 
 
-def _body_value_types(bodies: list[OpenApiBody], slot: InputSlot) -> frozenset[str]:
+@dataclass(slots=True)
+class BodyFieldScan:
+    """Lookup of the schemas one request body declares for its fields."""
+
+    schema: JsonSchemaObject
+    bundled: JsonSchemaObject
+    name_to_uri: dict[str, str]
+    # Fields of one object are looked up one by one, all through the same composed schemas.
+    composed: dict[int, list[JsonSchemaObject]]
+
+    def composed_nodes(self, node: JsonSchemaObject) -> list[JsonSchemaObject]:
+        """`node` and the schemas it is composed of, collected once per body."""
+        nodes = self.composed.get(id(node))
+        if nodes is None:
+            nodes = self.composed[id(node)] = _composed_nodes(node, self.bundled)
+        return nodes
+
+
+def _body_value_types(scans: list[BodyFieldScan], slot: InputSlot) -> frozenset[str]:
     """Types of one value the JSON bodies take where `slot` lands; any type when none declares that location."""
     found = [
-        field_value_types(node, body.raw_schema.get(BUNDLE_STORAGE_KEY, {}), holds_many=slot.takes_array)
-        for body in bodies
-        if isinstance(body.raw_schema, dict)
-        for node in _body_nodes(body.raw_schema, slot.body_path or (slot.parameter_name,))
+        field_value_types(node, scan.bundled, holds_many=slot.takes_array)
+        for scan in scans
+        for node in _body_nodes(scan, slot.body_path or (slot.parameter_name,))
     ]
     return frozenset().union(*found) if found else ANY_VALUE_TYPES
 
 
-def _item_schemas(bodies: list[OpenApiBody], slot: InputSlot) -> frozenset[str] | None:
+def _item_schemas(scans: list[BodyFieldScan], slot: InputSlot) -> frozenset[str] | None:
     """Schemas of the object named after the resource of `slot` that holds it; `None` when no such object holds it."""
     end = next(
         (
@@ -804,10 +831,9 @@ def _item_schemas(bodies: list[OpenApiBody], slot: InputSlot) -> frozenset[str] 
     if end is None:
         return None
     return frozenset(
-        body.name_to_uri.get(reference.rsplit("/", 1)[-1], reference)
-        for body in bodies
-        if isinstance(body.raw_schema, dict)
-        for node in _body_nodes(body.raw_schema, slot.body_path[:end])
+        scan.name_to_uri.get(reference.rsplit("/", 1)[-1], reference)
+        for scan in scans
+        for node in _body_nodes(scan, slot.body_path[:end])
         if isinstance(node, dict)
         for reference in _item_references(node)
     )
@@ -823,20 +849,19 @@ def _item_references(node: JsonSchemaObject) -> Iterator[str]:
             yield reference
 
 
-def _body_nodes(body: JsonSchemaObject, steps: BodyPath) -> list[object]:
+def _body_nodes(scan: BodyFieldScan, steps: BodyPath) -> list[object]:
     """Schemas a body declares at `steps`, from each alternative declaring them."""
-    bundled = body.get(BUNDLE_STORAGE_KEY, {})
-    nodes: list[object] = [body]
+    nodes: list[object] = [scan.schema]
     for step in steps:
         if isinstance(step, int):
-            nodes = [items for node in nodes for _, items in iter_array_items(node, bundled)]
+            nodes = [items for node in nodes for _, items in iter_array_items(node, scan.bundled)]
         else:
             # Each alternative may declare the field differently, and a value fitting any of them is sent.
             nodes = [
                 node_properties[step]
                 for node in nodes
                 if isinstance(node, dict)
-                for composed in _composed_nodes(node, bundled)
+                for composed in scan.composed_nodes(node)
                 if isinstance(node_properties := composed.get("properties"), dict) and step in node_properties
             ]
     return nodes
