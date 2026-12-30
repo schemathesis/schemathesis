@@ -15,7 +15,7 @@ from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, Jso
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import to_wire_text
 from schemathesis.specs.openapi.sent_parameters import deep_object_member, merge_bracketed_names, property_rules
-from schemathesis.specs.openapi.serialization import inner_array_separator
+from schemathesis.specs.openapi.serialization import inner_array_separator, urlencoded_field_style
 from schemathesis.specs.openapi.utils import (
     array_separator,
     is_binary_format,
@@ -218,7 +218,8 @@ def _form_reads_as_valid(
                 # Object members are read as in a query: the text sent, or the repeated value that fits the member.
                 sent[name] = texts[0] if len(texts) == 1 else list(texts)
                 continue
-            readings = _field_readings(cast("Sequence[str]", texts), is_urlencoded=is_urlencoded)
+            style = urlencoded_field_style(body.definition.get("encoding"), name) if is_urlencoded else None
+            readings = _field_readings(cast("Sequence[str]", texts), style)
             # Servers read one of the repeated values and may parse it into the declared type.
             sent[name] = next(
                 (reading for reading in readings if fields_validator.is_valid({name: reading})),
@@ -234,13 +235,15 @@ def _form_reads_as_valid(
         return False
 
 
-def _field_readings(texts: Sequence[str], *, is_urlencoded: bool) -> list[object]:
-    part_readings = [_text_readings(text) for text in texts]
-    readings = [reading for part in part_readings for reading in part]
-    if is_urlencoded:
-        return readings
-    # Multipart sends each array item as its own part; urlencoded styles may join items into one value.
-    return [[part[0] for part in part_readings], [part[-1] for part in part_readings], *readings]
+def _field_readings(texts: Sequence[str], style: JsonSchemaObject | None) -> list[object]:
+    """Values a server may read from the texts of a field; `style` tells how an urlencoded form writes it."""
+    readings = [reading for text in texts for reading in _text_readings(text)]
+    separator = None if style is None else array_separator(style, ParameterLocation.QUERY)
+    # An array is sent as one text per item, unless its style joins them.
+    item_texts = texts if separator is None else [item for text in texts for item in text.split(separator)]
+    items = [_text_readings(text) for text in item_texts]
+    arrays: list[object] = [[item[0] for item in items], [item[-1] for item in items]]
+    return [*arrays, *readings] if style is None else [*readings, *arrays]
 
 
 def _text_readings(text: str) -> list[object]:

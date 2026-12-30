@@ -3688,6 +3688,8 @@ def _load_form_operation(
         ),
         (MULTIPART, {"tags": {"type": "array", "items": {"type": "string"}}}, [1, 2], b'name="tags"\r\n\r\n2\r\n'),
         (MULTIPART, {"ids": {"type": "array", "items": {"type": "integer"}}}, ["1", "2"], b'name="ids"\r\n\r\n2\r\n'),
+        (URLENCODED, {"tags": {"type": "array", "items": {"type": "string"}}}, [1, 2], "tags=1&tags=2"),
+        (URLENCODED, {"ids": {"type": "array", "items": {"type": "integer"}}}, ["1", "2"], "ids=1&ids=2"),
         (
             MULTIPART,
             {
@@ -3714,6 +3716,8 @@ def _load_form_operation(
         "file-parts-of-array",
         "parts-of-string-array",
         "parts-of-integer-array",
+        "urlencoded-string-array",
+        "urlencoded-integer-array",
         "file-parts-of-optional-array",
         "file-parts-of-referenced-array",
     ],

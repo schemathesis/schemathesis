@@ -240,18 +240,23 @@ def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[ParameterV
                 "in": "query",
                 "schema": schema_with_bundle(property_schema, schema),
             }
-            property_encoding = encoding.get(property_name) if isinstance(encoding, Mapping) else None
-            if isinstance(property_encoding, Mapping):
-                style = property_encoding.get("style", "form")
-                definition["style"] = style
-                definition["explode"] = property_encoding.get("explode", style == "form")
-                definition["allowReserved"] = property_encoding.get("allowReserved", False)
-            else:
-                definition["style"] = "form"
-                definition["explode"] = True
+            definition.update(urlencoded_field_style(encoding, property_name))
             definitions.append(definition)
     serializer = serialize_openapi3_parameters(definitions)
     return serializer or (lambda x: x)
+
+
+def urlencoded_field_style(encoding: object, name: str) -> dict[str, Any]:
+    """How a property of an urlencoded form is written, in the terms of a query parameter."""
+    field = encoding.get(name) if isinstance(encoding, Mapping) else None
+    if not isinstance(field, Mapping):
+        return {"style": "form", "explode": True}
+    style = field.get("style", "form")
+    return {
+        "style": style,
+        "explode": field.get("explode", style == "form"),
+        "allowReserved": field.get("allowReserved", False),
+    }
 
 
 def _append_raw_query_string(item: ParameterValues, value: str) -> None:

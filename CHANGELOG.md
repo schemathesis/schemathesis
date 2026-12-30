@@ -147,6 +147,7 @@
 - False positive `negative_data_rejection` for invalid header values replaced by the session's valid ones.
 - False positive `ignored_auth` when a hook changes a header set via `--header` or config.
 - False positive `negative_data_rejection` for repeated members of query objects when one value is valid.
+- False positive `negative_data_rejection` for `application/x-www-form-urlencoded` bodies with array fields.
 - False positive `negative_data_rejection` for `414` responses to long URLs. [#6877](https://github.com/schemathesis/schemathesis/issues/6877)
 - Missed `negative_data_rejection` failures in the coverage phase for operations with several query parameters.
 - Runtime error on JSON response headers with lone surrogates, like `"\ud800"`.
