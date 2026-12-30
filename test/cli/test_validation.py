@@ -14,7 +14,19 @@ def test_parse_schema_kind(value):
         validation.validate_schema_location(None, None, value)
 
 
-@given(value=st.text().filter(lambda x: x.count(":") != 1))
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("user:pass", ("user", "pass")),
+        ("user:pa:ss", ("user", "pa:ss")),
+        ("user::", ("user", ":")),
+    ],
+)
+def test_validate_auth_valid(value, expected):
+    assert validation.validate_auth(None, None, value) == expected
+
+
+@given(value=st.text().filter(lambda x: ":" not in x))
 @example(":")
 @example("0:Ā")
 @example("Ā:0")
