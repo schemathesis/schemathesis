@@ -483,8 +483,9 @@ def test_dictionary_entry_survives_the_constants_pool(ctx):
         ("Query.bookByTitle.", re.escape("must be `<Type>.<field>.<argument>`")),
         ("Query.book-by-title.title", "Invalid segment"),
         ("Query.bookByTitle.tags[1]", re.escape("Only `[*]` is supported")),
+        ("Query.bookByTitle.'title'", "Invalid segment `'title'`"),
     ],
-    ids=["two-segment-typo", "trailing-dot", "invalid-name", "positional-index"],
+    ids=["two-segment-typo", "trailing-dot", "invalid-name", "positional-index", "quoted-name"],
 )
 def test_invalid_binding_keys(key, expected):
     with pytest.raises(ConfigError, match=expected):

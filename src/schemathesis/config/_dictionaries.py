@@ -26,6 +26,10 @@ WILDCARD = "*"
 ITEMS_SUFFIX = "[*]"
 ITEMS_LOCATIONS = ("query", "header", "cookie")
 _GRAPHQL_NAME = re.compile(r"[_A-Za-z][_0-9A-Za-z]*")
+# A name with any characters, as in `body.'@odata.type'`.
+_QUOTED_NAME = re.compile(r"""'[^']+'|"[^"]+\"""")
+# Up to a dot outside of quotes.
+_BODY_PATH_PART = re.compile(rf"((?:{_QUOTED_NAME.pattern})?[^.]*)\.")
 
 
 @dataclass(slots=True, frozen=True)
@@ -47,7 +51,8 @@ def parse_body_path(expr: str) -> str:
     rest = expr[len(BODY_PREFIX) :]
     if not rest:
         raise ConfigError(f"Body binding key has empty path: `{expr}`")
-    return format_body_path(_parse_path_segments(rest.split("."), expr, _is_valid_body_segment))
+    parts = _BODY_PATH_PART.findall(f"{rest}.")
+    return format_body_path(_parse_path_segments(parts, expr, _is_valid_body_segment))
 
 
 def parse_graphql_path(expr: str) -> GraphQLBindingPath:
@@ -73,25 +78,27 @@ def _parse_path_segments(parts: list[str], expr: str, is_valid: Callable[[str], 
     for part in parts:
         if not part:
             raise ConfigError(f"Empty segment in path: `{expr}`")
-        if part == "[*]":
+        if part == ITEMS_SUFFIX:
             segments.append(WILDCARD)
             continue
-        name, bracket, after = part.partition("[")
+        quoted = _QUOTED_NAME.match(part)
+        name = quoted[0] if quoted else part.partition("[")[0]
         if not is_valid(name):
             raise ConfigError(f"Invalid segment `{name}` in path: `{expr}`")
-        segments.append(name)
-        if bracket:
-            if after != "*]":
-                raise ConfigError(f"Only `[*]` is supported in paths (got `[{after}` in `{expr}`)")
+        segments.append(name[1:-1] if quoted else name)
+        after = part[len(name) :]
+        if after:
+            if after != ITEMS_SUFFIX:
+                raise ConfigError(f"Only `[*]` is supported in paths (got `{after}` in `{expr}`)")
             segments.append(WILDCARD)
     return segments
 
 
 def _is_valid_body_segment(name: str) -> bool:
-    if not name:
-        return False
-    # SOAP messages have `$header`, `@attribute` and `name#2` keys.
-    return all(c.isalnum() or c in "_-$@#" for c in name)
+    if _QUOTED_NAME.fullmatch(name):
+        return name[1:-1] != WILDCARD
+    # Names with a character of the path syntax are written in quotes.
+    return bool(name) and name[0] not in "'\"" and "]" not in name and WILDCARD not in name
 
 
 def _is_valid_graphql_name(name: str) -> bool:

@@ -249,13 +249,13 @@ def split_body_key(key: str) -> list[str]:
 
 
 def format_body_path(path: Iterable[str]) -> str:
-    """`("items", "id")` -> `"/items/id"`, the path a body binding or a body draw is recorded under."""
-    return "/" + format_body_key(path)
+    """`("items", "and/or")` -> `"/items/and~1or"`, the path a body binding or a body draw is recorded under."""
+    return "/" + format_body_key(map(encode_pointer_segment, path))
 
 
 def split_body_path(body_path: str) -> list[str]:
-    """`"/items/id"` -> `["items", "id"]`, every segment kept as text."""
-    return split_body_key(body_path[1:])
+    """`"/items/and~1or"` -> `["items", "and/or"]`, every segment kept as text."""
+    return list(iter_decoded_pointer_segments(body_path))
 
 
 def iter_decoded_pointer_segments(pointer: str) -> Iterator[str]:
