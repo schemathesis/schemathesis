@@ -8,13 +8,16 @@ from itertools import groupby, islice
 from typing import TYPE_CHECKING
 
 from xmlschema.exceptions import XMLSchemaException
+from xmlschema.utils.qnames import get_extended_qname, get_prefixed_qname
 from xmlschema.validators import (
     XMLSchemaDecodeError,
     XsdAnyAttribute,
     XsdAnyElement,
     XsdAtomicBuiltin,
+    XsdAttribute,
     XsdComplexType,
     XsdElement,
+    XsdEnumerationFacets,
     XsdGroup,
     XsdPatternFacets,
     XsdSimpleType,
@@ -32,7 +35,7 @@ from schemathesis.specs.soap.wsdl import UnsupportedMessage, local_name
 from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, MutableMapping
     from xml.etree.ElementTree import Element
 
     from xmlschema import XMLSchemaValidationError
@@ -53,6 +56,8 @@ _PREFIXES = re.compile(r"\{[^}]*\}|[^/:\[\]]+:")
 _POSITIONS = re.compile(r"\[\d+\]")
 # How the validator writes decimal limits.
 _DECIMALS = re.compile(r"Decimal\('([^']+)'\)")
+# How the validator starts errors about values of attributes, with the name of the attribute.
+_ATTRIBUTE = re.compile(r"attribute (\S+?)=")
 
 
 def validate_message(label: str, operation: Operation, message: SoapMessage) -> None:
@@ -204,7 +209,7 @@ def _violations(
         described = (
             (error.path, _describe(error))
             for error in errors
-            if not _is_undeclared(error) and not _is_large_decimal(error)
+            if not _is_undeclared(error) and not _is_large_decimal(error) and not _is_misread_name(error)
         )
         # The validator can refuse one value several times for the same reason.
         yield from (violation for violation, _ in groupby(described))
@@ -318,3 +323,28 @@ def _is_undeclared(error: XMLSchemaValidationError) -> bool:
 def _is_large_decimal(error: XMLSchemaValidationError) -> bool:
     """Whether the error is about a valid decimal that a 64-bit float cannot hold, which the validator refuses."""
     return error.validator is decimal_validator and isinstance(error.obj, Decimal)
+
+
+def _is_misread_name(error: XMLSchemaValidationError) -> bool:
+    """Whether the error is only about the prefix of a default or fixed name.
+
+    The validator reads the prefix as one of the message, or compares it as text, while it is one of the schema.
+    """
+    validator = error.validator
+    if isinstance(validator, (XsdElement, XsdAttribute)):
+        fixed = validator.fixed
+        if fixed is None or not validator.type.is_qname() or not (error.reason or "").endswith(f"value {fixed!r}"):
+            return False
+        text = error.obj if isinstance(validator, XsdAttribute) else error.obj.text
+        return _expand(text, error.namespaces) == _expand(fixed, validator.schema.namespaces)
+    if not isinstance(validator, (XsdAtomicBuiltin, XsdEnumerationFacets)) or error.elem is None:
+        return False
+    attribute = _ATTRIBUTE.match(error.reason or "")
+    if attribute is not None:
+        return attribute[1] not in {get_prefixed_qname(name, error.namespaces) for name in error.elem.attrib}
+    # An empty value is the one of the message.
+    return not error.elem.text and bool(error.obj)
+
+
+def _expand(name: str, namespaces: MutableMapping[str, str] | None) -> str:
+    return get_extended_qname(name.strip(), namespaces)
