@@ -177,12 +177,6 @@ def _malformed_json(fixed):
     return Response('{"id": 1}' if fixed else "{", content_type="application/json")
 
 
-def _slow_response(fixed):
-    if not fixed:
-        time.sleep(1.5)
-    return jsonify({"id": 1})
-
-
 @pytest.mark.parametrize(
     ("respond", "options", "symptom"),
     [
@@ -208,11 +202,6 @@ def _slow_response(fixed):
             ("--checks=response_schema_conformance",),
             "    with pytest.raises(ValueError):\n        response.json()\n",
         ),
-        (
-            _slow_response,
-            ("--checks=not_a_server_error", "--max-response-time=1.0"),
-            "    assert response.elapsed.total_seconds() > 1.0\n",
-        ),
     ],
     ids=[
         "missing-content-type",
@@ -221,7 +210,6 @@ def _slow_response(fixed):
         "missing-headers",
         "schema-violation",
         "malformed-json",
-        "response-time",
     ],
 )
 def test_symptom_is_asserted_until_fixed(ctx, cli, tmp_path, pytester, respond, options, symptom):
@@ -270,6 +258,19 @@ def test_symptom_is_asserted_until_fixed(ctx, cli, tmp_path, pytester, respond, 
     pytester.runpytest().assert_outcomes(passed=1)
     state["fixed"] = True
     pytester.runpytest().assert_outcomes(failed=1)
+
+
+def test_slow_response_becomes_passing_test(ctx, cli, tmp_path, pytester):
+    api = ctx.openapi.apps.slow()
+    path = tmp_path / "test_regressions.py"
+    options = ("--phases=fuzzing", "--max-examples=1", "--max-response-time=0.1")
+    cli.run(api.schema_url, f"--report-pytest-path={path}", *options)
+    content = path.read_text(encoding="utf-8")
+    assert content.endswith(
+        "    assert response.status_code == 200\n    assert response.elapsed.total_seconds() > 0.1\n"
+    )
+    pytester.makepyfile(test_regressions=content)
+    pytester.runpytest().assert_outcomes(passed=1)
 
 
 def test_default_report_is_collected_by_pytest(ctx, cli, tmp_path, pytester):
