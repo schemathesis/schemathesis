@@ -972,6 +972,24 @@ SHAPES = """<wsdl:definitions name="Shapes" targetNamespace="urn:shapes" xmlns:t
         <xs:restriction base="xs:decimal"><xs:maxInclusive value="1"/></xs:restriction>
       </xs:simpleType></xs:element>
       <xs:element name="built" type="xs:date" minOccurs="0"/>
+      <xs:element name="sold" minOccurs="0"><xs:simpleType><xs:restriction base="xs:date">
+        <xs:minInclusive value="2026-01-01"/><xs:maxInclusive value="99999999999-01-01"/>
+      </xs:restriction></xs:simpleType></xs:element>
+      <xs:element name="ratio" minOccurs="0"><xs:simpleType>
+        <xs:restriction base="xs:double"><xs:minExclusive value="0"/></xs:restriction>
+      </xs:simpleType></xs:element>
+      <xs:element name="word" minOccurs="0"><xs:simpleType>
+        <xs:restriction base="xs:string"><xs:pattern value="\\w+"/></xs:restriction>
+      </xs:simpleType></xs:element>
+      <xs:element name="text" minOccurs="0"><xs:simpleType>
+        <xs:restriction base="xs:string"><xs:pattern value="\\S+"/></xs:restriction>
+      </xs:simpleType></xs:element>
+      <xs:element name="mark" minOccurs="0"><xs:simpleType>
+        <xs:restriction base="xs:string"><xs:pattern value="\\W"/></xs:restriction>
+      </xs:simpleType></xs:element>
+      <xs:element name="gap" minOccurs="0"><xs:simpleType>
+        <xs:restriction base="xs:string"><xs:pattern value="\\s"/></xs:restriction>
+      </xs:simpleType></xs:element>
       <xs:element name="any" minOccurs="0"><xs:complexType>
         <xs:sequence><xs:any namespace="##other" minOccurs="0" maxOccurs="9"/></xs:sequence>
         <xs:anyAttribute namespace="##other"/>
@@ -1038,6 +1056,12 @@ def violations(operation, response):
         got(ICON),
         got(f"<area>{LARGE}.5</area>"),
         got("<built>99999999999-01-01</built>"),
+        got("<built>99999999996-02-29</built>"),
+        got("<sold>99999999998-01-01</sold>"),
+        got("<word>a+b</word>"),
+        got("<word>\u0939\u093f\u0928\u094d\u0926\u0940</word>"),
+        got("<text>10\u00a0000</text>"),
+        got("<mark>_</mark>"),
         # Nothing tells how elements and attributes the WSDL does not declare should look.
         got('<any app:x="1" xmlns:app="urn:app"><app:y/></any>'),
         got('<any xmlns:xlink="http://www.w3.org/1999/xlink" xlink:type="own"/>'),
@@ -1057,6 +1081,12 @@ def violations(operation, response):
         "attachment",
         "large-decimal",
         "large-year",
+        "large-leap-year",
+        "large-year-in-its-limits",
+        "symbol-in-a-word",
+        "combining-mark-in-a-word",
+        "no-break-space-outside-of-whitespace",
+        "underscore-outside-of-a-word",
         "wildcard",
         "wildcard-with-a-well-known-namespace",
     ],
@@ -1105,6 +1135,12 @@ def test_response_that_follows_the_schema(respond, content):
         (got("<any><plain/></any>"), "plain"),
         (got("<share>1.5</share>"), "/Got/share: value has to be less than or equal than 1, got 1.5"),
         (got(f"<share>{LARGE}</share>"), "/Got/share: value has to be less than or equal"),
+        (got("<sold>2025-12-31</sold>"), "/Got/sold: value has to be greater or equal than 2026-01-01"),
+        (got("<built>99999999999-01-01</built><area>wide</area>"), "/Got/area: "),
+        (got("<ratio>NaN</ratio>"), "/Got/ratio: `NaN` is outside of every limit"),
+        (got("<word>a_b</word>"), "/Got/word: value doesn't match any pattern of ['\\\\w+'], got 'a_b'"),
+        (got("<mark>+</mark>"), "/Got/mark: value doesn't match any pattern"),
+        (got("<gap>\u00a0</gap>"), "/Got/gap: value doesn't match any pattern"),
         (got(WIDE * 3), "/Got/shape[3]: attribute radius='wide': invalid value 'wide' for xs:int"),
         (got(WIDE * 4), "for xs:int\n- ... and more"),
         (got("<area>1e400</area>"), "/Got/area: "),
@@ -1132,6 +1168,12 @@ def test_response_that_follows_the_schema(respond, content):
         "element-outside-of-wildcard",
         "above-its-limit",
         "large-decimal-above-its-limit",
+        "date-below-its-limit",
+        "violation-after-a-large-year",
+        "not-a-number-with-a-limit",
+        "underscore-in-a-word",
+        "symbol-outside-of-a-word",
+        "no-break-space-in-whitespace",
         "all-violations-shown",
         "more-violations-than-shown",
         "decimal-with-an-exponent",

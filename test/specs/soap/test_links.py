@@ -191,6 +191,9 @@ FOLDER = object_type("Folder", ID)
 FOLDER_ELEMENT, TARGET = element("folder", "tns:Folder"), element("target", "tns:Folder")
 PERSON = text_type("Person", attribute("realm", "xs:string", use="required"))
 OWNER = element("owner", "tns:Person")
+RATIO = """<xs:simpleType name="Ratio">
+  <xs:restriction base="xs:double"><xs:minInclusive value="0"/></xs:restriction>
+</xs:simpleType>"""
 
 
 def restricted_type(base, kind, content):
@@ -419,6 +422,7 @@ def test_value_from_a_response(resolve, path, content, expected):
         (PERSON, '<owner realm="users"/>', UNRESOLVABLE),
         (text_type("Person", attribute("age", "xs:int")), "<owner>U-1</owner>", {"$value": "U-1"}),
         (text_type("Person", attribute("age", "xs:int")), '<owner age="old">U-1</owner>', UNRESOLVABLE),
+        (RATIO + text_type("Person", attribute("age", "xs:int"), base="tns:Ratio"), "<owner>NaN</owner>", UNRESOLVABLE),
         (object_type("Person", attribute("age", "xs:int"), content=""), '<owner age="7"/>', {"@age": 7}),
         (
             text_type("Person", attribute("realm", "xs:string", form="qualified")),
@@ -440,6 +444,7 @@ def test_value_from_a_response(resolve, path, content, expected):
         "without-text",
         "without-an-optional-attribute",
         "invalid-attribute",
+        "not-a-number-with-a-limit",
         "only-attributes",
         "attribute-with-a-namespace",
         "nothing-inside",
@@ -543,6 +548,8 @@ def test_values_only_from_the_output(resolve, response_factory, use, version, na
     ("type_", "text", "expected"),
     [
         ("xs:decimal", "12345678901234567890.10", "12345678901234567890.10"),
+        # More than a 64-bit float can hold.
+        ("xs:decimal", f"{'9' * 320}.5", f"{'9' * 320}.5"),
         ("xs:integer", "12345678901234567890", 12345678901234567890),
         ("xs:double", "1e3", "1e3"),
         ("xs:date", "2026-12-26", "2026-12-26"),

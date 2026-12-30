@@ -22,6 +22,7 @@ from xmlschema.validators import XsdElement, XsdType
 
 from schemathesis.core.errors import LoaderError
 from schemathesis.specs.soap.library_texts import in_plain_words
+from schemathesis.specs.soap.xml_schema import XMLSchema10, XMLSchema11
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -359,9 +360,9 @@ class _Reader:
         # Schemas that need XML Schema 1.1 fail to build as 1.0. Ambiguous content is invalid in both, but widely used
         # services have it.
         try:
-            self.schema = self._build_schema(xmlschema.XMLSchema10, validation="strict")
+            self.schema = self._build_schema(XMLSchema10, validation="strict")
         except xmlschema.XMLSchemaException:
-            self.schema = self._build_schema(xmlschema.XMLSchema11, validation="lax")
+            self.schema = self._build_schema(XMLSchema11, validation="lax")
         self.messages = self._index("message")
 
     def _load(self, document: xmlschema.XMLResource, seen: set[str | None]) -> None:

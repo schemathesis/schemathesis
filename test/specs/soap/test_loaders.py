@@ -182,6 +182,15 @@ def test_schema_mistakes_are_described_in_plain_words(types, expected):
     assert exc.value.extras[0] == expected
 
 
+def test_malformed_pattern_is_named_as_the_document_has_it():
+    types = r"""<xs:simpleType name="Code"><xs:restriction base="xs:string">
+      <xs:pattern value="\w("/></xs:restriction></xs:simpleType>"""
+    document = orders.calculator_wsdl(ADDRESS).replace("</xs:schema>", f"{types}</xs:schema>")
+    with pytest.raises(LoaderError) as exc:
+        schemathesis.soap.from_file(document)
+    assert r'value="\w("' in "".join(exc.value.extras)
+
+
 HTTP_TRANSPORT = 'transport="http://schemas.xmlsoap.org/soap/http"'
 JMS_TRANSPORT = 'transport="http://www.w3.org/2010/soapjms/"'
 

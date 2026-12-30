@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal
 from itertools import groupby, islice
 from typing import TYPE_CHECKING
 
@@ -24,7 +23,6 @@ from xmlschema.validators import (
     XsdSimpleType,
     XsdType,
 )
-from xmlschema.validators.helpers import decimal_validator
 
 from schemathesis.core.output import truncate_text
 from schemathesis.soap.checks import SoapSchemaViolation
@@ -238,7 +236,7 @@ def _violations(
         described = (
             (error.path, _describe(error))
             for error in errors
-            if not _is_undeclared(error) and not _is_large_decimal(error) and not _is_misread_name(error)
+            if not _is_undeclared(error) and not _is_misread_name(error)
         )
         # The validator can refuse one value several times for the same reason.
         yield from (violation for violation, _ in groupby(described))
@@ -247,9 +245,6 @@ def _violations(
     # The message names a type that does not fit.
     except (XMLSchemaException, TypeError) as exc:
         yield None, in_plain_words(str(exc.args[0]) if exc.args else str(exc))
-    # The validator stops at valid dates and durations that Python cannot hold, without the errors found before.
-    except OverflowError:
-        return
 
 
 def _describe(error: XMLSchemaValidationError) -> str:
@@ -358,11 +353,6 @@ def _is_undeclared(error: XMLSchemaValidationError) -> bool:
         # The value is absent when no schema with its namespace is loaded.
         return error.obj is None or error.validator.is_matching(error.obj[0])
     return isinstance(error.validator, XsdAnyElement)
-
-
-def _is_large_decimal(error: XMLSchemaValidationError) -> bool:
-    """Whether the error is about a valid decimal that a 64-bit float cannot hold, which the validator refuses."""
-    return error.validator is decimal_validator and isinstance(error.obj, Decimal)
 
 
 def _is_misread_name(error: XMLSchemaValidationError) -> bool:

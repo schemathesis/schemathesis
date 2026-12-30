@@ -348,9 +348,6 @@ def _read_text(text: str | None, type_: XsdSimpleType | XsdAttribute) -> str | i
         value = type_.decode(text)
     except XMLSchemaException:
         return None
-    # A valid date or duration that Python cannot hold.
-    except OverflowError:
-        return text
     # The text of other numbers does not lose digits.
     return value if isinstance(value, int) else text
 

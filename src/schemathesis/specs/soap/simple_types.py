@@ -19,9 +19,8 @@ from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, local_name
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from xmlschema.validators import XsdPatternFacets
-
     from schemathesis.core.jsonschema.types import JsonSchemaObject
+    from schemathesis.specs.soap.xml_schema import PatternFacets
 
 _LIMITS = frozenset({"minInclusive", "minExclusive", "maxInclusive", "maxExclusive"})
 _DIGITS = frozenset({"totalDigits", "fractionDigits"})
@@ -54,6 +53,7 @@ _ESCAPES = {
     r"\w": "[A-Za-z0-9]",
     r"\W": r"""[ !"#%&'()*,./:;?@\-]""",
     r"\D": r"[^\p{Nd}]",
+    r"\s": r"[ \t\n\r]",
     r"\S": _NOT_WHITESPACE,
 }
 # Decimal digits a 64-bit float always keeps.
@@ -228,8 +228,8 @@ def _duration(facets: dict[str, list[Any]]) -> JsonSchemaObject:
     return schema
 
 
-def _pattern(facet: XsdPatternFacets) -> str:
-    source = "|".join(pattern.pattern.removesuffix(_LINE_END) for pattern in facet.patterns)
+def _pattern(facet: PatternFacets) -> str:
+    source = "|".join(expression.removesuffix(_LINE_END) for expression in facet.as_written())
     return re.sub(r"\\.", lambda escape: _ESCAPES.get(escape[0], escape[0]), source)
 
 
@@ -316,9 +316,7 @@ def _number(type_: XsdSimpleType, primitive: str, facets: dict[str, list[Any]]) 
         if primitive == "float":
             schema["minimum"] = max(schema.get("minimum", -_FLOAT_LIMIT), -_FLOAT_LIMIT)
             schema["maximum"] = min(schema.get("maximum", _FLOAT_LIMIT), _FLOAT_LIMIT)
-        # Every limit excludes `NaN`, as it compares with nothing. The schema library accepts it.
-        candidates = ("INF", "-INF") if _LIMITS & facets.keys() else ("INF", "-INF", "NaN")
-        not_finite = [value for value in candidates if type_.is_valid(value)]
+        not_finite = [value for value in ("INF", "-INF", "NaN") if type_.is_valid(value)]
         if not not_finite:
             return schema
         pattern = f"^(?:{'|'.join(not_finite)})$"
