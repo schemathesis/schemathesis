@@ -77,12 +77,7 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
     if output.use != "literal":
         return
     if operation.style == "rpc":
-        wrapper = f"{operation.name}Response"
-        if output.namespace:
-            _require_body(label, message, [f"{{{output.namespace}}}{wrapper}"])
-        else:
-            _require_body(label, message, [wrapper], is_qualified=False)
-        accessors = {element.tag: element for element in message.payloads[0]}
+        accessors = {element.tag: element for element in _require_output(label, operation, output, message)}
         for part in output.parts:
             if part.name not in accessors:
                 text = f"The response lacks the `{part.name}` part of the output message"
@@ -90,11 +85,43 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
             if part.declaration is not None:
                 _validate(label, part.declaration, accessors[part.name], message.namespaces)
     elif not output.parts:
-        _require_body(label, message, [])
+        if message.payloads:
+            raise _unexpected_body(label, message, None)
     elif len(output.parts) == 1 and output.parts[0].element is not None:
-        element = output.parts[0].element
-        _require_body(label, message, [element.name])
-        _validate(label, element, message.payloads[0], message.namespaces)
+        response = _require_output(label, operation, output, message)
+        _validate(label, output.parts[0].element, response, message.namespaces)
+
+
+def output_element(operation: Operation, message: SoapMessage) -> Element | None:
+    """Element of the body with the output of the operation, in any namespace; `None` if it has none."""
+    output = operation.output
+    assert output is not None
+    tag = _output_tag(operation, output)
+    for payload in message.payloads:
+        if tag is not None and local_name(payload.tag) == local_name(tag):
+            return payload
+    if output.use != "encoded":
+        return None
+    # The SOAP encoding gives no meaning to the name. A fault may come in the namespace of another SOAP version.
+    return next((payload for payload in message.payloads if local_name(payload.tag) != "Fault"), None)
+
+
+def _output_tag(operation: Operation, output: Message) -> str | None:
+    if operation.style == "rpc":
+        wrapper = f"{operation.name}Response"
+        return f"{{{output.namespace}}}{wrapper}" if output.namespace else wrapper
+    return output.parts[0].element.name if len(output.parts) == 1 and output.parts[0].element is not None else None
+
+
+def _require_output(label: str, operation: Operation, output: Message, message: SoapMessage) -> Element:
+    """The output of the operation; raises a failure if the body has something else."""
+    tag = _output_tag(operation, output)
+    response = output_element(operation, message)
+    # A wrapper without a declared namespace can have any.
+    is_any_namespace = operation.style == "rpc" and not output.namespace
+    if response is None or len(message.payloads) != 1 or not (is_any_namespace or response.tag == tag):
+        raise _unexpected_body(label, message, tag)
+    return response
 
 
 def _validate_encoded(label: str, operation: Operation, output: Message, message: SoapMessage) -> None:
@@ -149,11 +176,11 @@ def _declared_details(operation: Operation) -> dict[str, XsdElement]:
     return {element.name: element for element in operation.faults.values() if element is not None}
 
 
-def _require_body(label: str, message: SoapMessage, expected: list[str], *, is_qualified: bool = True) -> None:
-    tags = [payload.tag for payload in message.payloads]
-    if (tags if is_qualified else [local_name(tag) for tag in tags]) != expected:
-        text = f"The response has {_names(tags)} in its body, the output message declares {_names(expected)}"
-        raise SoapSchemaViolation(operation=label, location="", message=text)
+def _unexpected_body(label: str, message: SoapMessage, expected: str | None) -> SoapSchemaViolation:
+    found = _names([payload.tag for payload in message.payloads])
+    declared = _names([expected] if expected is not None else [])
+    text = f"The response has {found} in its body, the output message declares {declared}"
+    return SoapSchemaViolation(operation=label, location="", message=text)
 
 
 def _names(tags: list[str]) -> str:

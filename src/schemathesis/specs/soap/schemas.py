@@ -795,10 +795,11 @@ class SoapSchema(BaseSchema):
         excluded_labels: set[str],
     ) -> list[LinkCandidate]:
         candidates = []
+        source, types = self.operations[operation.label], self._types_in_response(operation.label)
         for link in self._links_by_source.get(operation.label, []):
             if link.target not in operations_by_label or link.target in excluded_labels:
                 continue
-            for linked in linked_items(response, link.fields, self._types_in_response(operation.label)):
+            for linked in linked_items(source, response, link.fields, types):
                 body = LinkedValues({name: field.value for name, field in linked.items()})
                 target = operations_by_label[link.target]
                 candidates.append(link_candidate(link, target, parent=case, body=body, linked=linked))
@@ -811,14 +812,16 @@ class SoapSchema(BaseSchema):
 
     @override
     def linked_items(self, fields: Mapping[str, str], output: StepOutput) -> list[dict[str, LinkedField]]:
-        return linked_items(output.response, fields, self._types_in_response(output.case.operation.label))
+        label = output.case.operation.label
+        return linked_items(self.operations[label], output.response, fields, self._types_in_response(label))
 
     @override
     def resolve_link_value(
         self, location: ParameterLocation, definition: object, output: StepOutput, recorded: object
     ) -> object:
         assert isinstance(definition, str)
-        value = response_value(output.response, definition, self._types_in_response(output.case.operation.label))
+        label = output.case.operation.label
+        value = response_value(self.operations[label], output.response, definition, self._types_in_response(label))
         return UNRESOLVABLE if value is None else value
 
     @override

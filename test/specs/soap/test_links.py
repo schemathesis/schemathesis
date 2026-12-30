@@ -477,6 +477,68 @@ def test_no_value_from_a_fault_or_an_empty_body(resolve):
     assert [resolve(load(), "item/ticket", content) for content in (empty, fault)] == [UNRESOLVABLE, UNRESOLVABLE]
 
 
+DETAIL_FAULT = f"""<f:Fault xmlns:f="{orders.ENVELOPES["1.1"]}"><faultcode>f:Client</faultcode>
+  <faultstring>No</faultstring><detail>No ticket</detail></f:Fault>"""
+DETAIL_FAULT_12 = f"""<f:Fault xmlns:f="{orders.ENVELOPES["1.2"]}"><f:Code><f:Value>f:Sender</f:Value></f:Code>
+  <f:Reason><f:Text xml:lang="en">No</f:Text></f:Reason><f:Detail>No ticket</f:Detail></f:Fault>"""
+
+
+@pytest.mark.parametrize(
+    ("use", "version", "name", "body", "expected"),
+    [
+        ("literal", "1.1", "detail", DETAIL_FAULT, None),
+        ("literal", "1.2", "Detail", DETAIL_FAULT_12, None),
+        ("literal", "1.2", "detail", DETAIL_FAULT, None),
+        ("literal", "1.1", "Detail", DETAIL_FAULT_12, None),
+        ("literal", "1.1", "detail", "<Fault><detail>No ticket</detail></Fault>", None),
+        ("literal", "1.1", "detail", '<Error xmlns="urn:tickets"><detail>No ticket</detail></Error>', None),
+        ("literal", "1.1", "detail", "<OpenTicketResponse><detail>Opened</detail></OpenTicketResponse>", "Opened"),
+        ("encoded", "1.1", "detail", DETAIL_FAULT, None),
+        ("encoded", "1.1", "Detail", DETAIL_FAULT_12, None),
+        ("encoded", "1.1", "detail", "<Fault><detail>No ticket</detail></Fault>", None),
+        ("encoded", "1.1", "detail", "<Result><detail>Opened</detail></Result>", "Opened"),
+        (
+            "encoded",
+            "1.1",
+            "detail",
+            "<multiRef><detail>Other</detail></multiRef><OpenTicketResponse><detail>Opened</detail></OpenTicketResponse>",
+            "Opened",
+        ),
+    ],
+    ids=[
+        "fault-1.1",
+        "fault-1.2",
+        "fault-1.1-in-the-other-envelope",
+        "fault-1.2-in-the-other-envelope",
+        "fault-without-a-namespace",
+        "another-element",
+        "output-without-its-namespace",
+        "encoded-fault",
+        "encoded-fault-1.2-in-the-other-envelope",
+        "encoded-fault-without-a-namespace",
+        "encoded-output-with-another-name",
+        "encoded-output-after-another-element",
+    ],
+)
+def test_values_only_from_the_output(resolve, response_factory, use, version, name, body, expected):
+    text = element(name, "xs:string")
+    operations = {"OpenTicket": (SUBJECT, text), "CloseTicket": (text, "")}
+    style = "rpc" if use == "encoded" else "document"
+    schema = schemathesis.soap.from_file(tickets.tickets_wsdl(operations=operations, style=style, use=use))
+    content = f'<s:Envelope xmlns:s="{orders.ENVELOPES[version]}"><s:Body>{body}</s:Body></s:Envelope>'.encode()
+    operations = {label: schema["Tickets"][label.partition(".")[2]] for label in (OPEN, CLOSE)}
+    candidates = schema.iter_link_candidates(
+        operation=operations[OPEN],
+        case=operations[OPEN].Case(body={"subject": ""}),
+        response=response_factory.core(content=content, content_type="text/xml"),
+        operations_by_label=operations,
+        excluded_labels=set(),
+    )
+    linked = [candidate.overrides["body"].values for candidate in candidates]
+    assert linked == ([] if expected is None else [{name: expected}])
+    assert resolve(schema, name, content) == (UNRESOLVABLE if expected is None else expected)
+
+
 @pytest.mark.parametrize(
     ("type_", "text", "expected"),
     [
