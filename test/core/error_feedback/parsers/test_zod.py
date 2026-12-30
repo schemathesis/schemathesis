@@ -376,6 +376,45 @@ _HONO_ZOD4_BAD_FORMAT = _hono_zod4(
 )
 
 
+_HONO_ZOD4_BAD_STANDARD_FORMATS = _hono_zod4(
+    {
+        "origin": "string",
+        "code": "invalid_format",
+        "format": "date",
+        "pattern": "/^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$/",
+        "path": ["arrival"],
+        "message": "Invalid ISO date",
+    },
+    {
+        "origin": "string",
+        "code": "invalid_format",
+        "format": "duration",
+        "pattern": "/^P(?:(\\d+W)|(?!.*W)(?=\\d|T\\d)(\\d+Y)?(\\d+M)?(\\d+D)?(T(?=\\d)(\\d+H)?(\\d+M)?(\\d+([.,]\\d+)?S)?)?)$/",
+        "path": ["duration"],
+        "message": "Invalid ISO duration",
+    },
+    {
+        "origin": "string",
+        "code": "invalid_format",
+        "format": "ipv4",
+        "pattern": "/^(?:(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])\\.){3}(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])$/",
+        "path": ["ipv4"],
+        "message": "Invalid IPv4 address",
+    },
+    {"code": "invalid_format", "format": "ipv6", "path": ["ipv6"], "message": "Invalid IPv6 address"},
+    {
+        "origin": "string",
+        "code": "invalid_format",
+        "format": "guid",
+        "pattern": "/^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/",
+        "path": ["guid"],
+        "message": "Invalid GUID",
+    },
+    {"code": "invalid_format", "format": "base64", "path": ["base64"], "message": "Invalid base64-encoded string"},
+    {"code": "invalid_format", "format": "hostname", "path": ["hostname"], "message": "Invalid hostname"},
+)
+
+
 _HONO_ZOD4_BODIES = [
     pytest.param(_HONO_ZOD4_MISSING_REQUIRED, id="hono-zod4-missing-required"),
     pytest.param(_HONO_ZOD4_WRONG_TYPE, id="hono-zod4-wrong-type"),
@@ -898,7 +937,7 @@ def test_zod_parser_skips_issue_with_non_list_path(ctx, case_factory):
         {"code": "invalid_string", "validation": "email", "path": [None]},
         {"code": "invalid_value", "values": [1, 2], "path": ["level"]},
         {"code": "invalid_format", "format": "regex", "path": ["code"]},
-        {"code": "invalid_format", "format": "ipv4", "path": ["addr"]},
+        {"code": "invalid_format", "format": "time", "path": ["opens_at"]},
         {"code": "unrecognized_keys", "keys": [], "path": []},
     ],
     ids=[
@@ -983,6 +1022,19 @@ def test_zod_parser_parse_drops_malformed_issue(ctx, issue, case_factory):
             _HONO_ZOD4_BAD_FORMAT,
             [(("email",), ObservationKind.FORMAT, FormatPayload(name="email"))],
             id="bad-format",
+        ),
+        pytest.param(
+            _HONO_ZOD4_BAD_STANDARD_FORMATS,
+            [
+                (("arrival",), ObservationKind.FORMAT, FormatPayload(name="date")),
+                (("base64",), ObservationKind.FORMAT, FormatPayload(name="byte")),
+                (("duration",), ObservationKind.FORMAT, FormatPayload(name="duration")),
+                (("guid",), ObservationKind.FORMAT, FormatPayload(name="uuid")),
+                (("hostname",), ObservationKind.FORMAT, FormatPayload(name="hostname")),
+                (("ipv4",), ObservationKind.FORMAT, FormatPayload(name="ipv4")),
+                (("ipv6",), ObservationKind.FORMAT, FormatPayload(name="ipv6")),
+            ],
+            id="bad-standard-formats",
         ),
     ],
 )
