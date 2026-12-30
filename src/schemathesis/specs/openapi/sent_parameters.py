@@ -9,9 +9,9 @@ from urllib.parse import unquote
 from schemathesis.core import media_types
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
+    collect_object_properties,
     iter_composed,
     make_validator,
-    property_schemas,
     resolve_ref_keeping_bundle,
     schema_with_bundle,
     try_make_validator,
@@ -154,9 +154,8 @@ def _query_parameter_reads_as_valid(
         if definition["in"] == "query" and not allows_container_type(schema) and (texts or parameter.is_required):
             return None if reads_one_text else False
         # The whole query is the one `querystring` parameter, so a form in it is read as an object.
-        properties = property_schemas(resolve_ref_keeping_bundle(as_object_schema(schema)))
         is_form = parameter.content_media_type == "application/x-www-form-urlencoded"
-        return True if is_form and is_valid(_bracketed_members(parameter, query, properties)) else None
+        return True if is_form and is_valid(_bracketed_members(parameter, query, _member_schemas(parameter))) else None
     if reads_one_text and (len(texts) == 1 or "array" not in types or not _tells_how_to_read_text(schema)):
         return True
     if not _tells_how_to_read_text(schema):
@@ -420,7 +419,7 @@ def _nested_member_is_valid(
     if "object" not in types:
         return False
     resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    members = property_schemas(resolved)
+    members = _declared_members(resolved)
     names = _nested_names(key, query)
     if _has_forbidden_member(resolved, members, names):
         return False
@@ -461,8 +460,12 @@ def _sent_member_texts(parameter: OpenApiParameter, container: Mapping[str, obje
 
 
 def _member_schemas(parameter: OpenApiParameter) -> dict[str, JsonSchema]:
-    schema = parameter.validation_schema
-    return property_schemas(resolve_ref_keeping_bundle(schema)) if isinstance(schema, dict) else {}
+    return _declared_members(as_object_schema(parameter.validation_schema))
+
+
+def _declared_members(schema: JsonSchemaObject) -> dict[str, JsonSchema]:
+    """Members an object schema declares, `allOf` branches included, each keeping the bundle its references point into."""
+    return {name: schema_with_bundle(member, schema) for name, member in collect_object_properties(schema)[0].items()}
 
 
 def _nested_names(key: str, query: Mapping[str, object]) -> set[str]:
@@ -490,7 +493,7 @@ def _object_from_text(
 
 
 def _object_from_pairs(pairs: list[list[str]], schema: dict[str, Any]) -> dict[str, object]:
-    properties = property_schemas(schema)
+    properties = _declared_members(schema)
     additional = schema.get("additionalProperties")
     fallback = schema_with_bundle(additional, schema) if isinstance(additional, dict) else {}
     parsed: dict[str, object] = {}
@@ -528,7 +531,10 @@ def _sent_value(container: Mapping[str, object], name: str, location: ParameterL
 
 def _tells_how_to_read_text(schema: JsonSchema) -> bool:
     """Whether item and property schemas, if any, are known; under `anyOf` and alike they are not."""
-    return "type" in resolve_ref_keeping_bundle(as_object_schema(schema)) or not allows_container_type(schema)
+    resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
+    if "type" in resolved or not allows_container_type(schema):
+        return True
+    return parameter_types(schema) == ["object"] and bool(_declared_members(resolved))
 
 
 def merge_bracketed_names(

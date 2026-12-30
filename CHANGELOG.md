@@ -133,6 +133,7 @@
 - Missed `negative_data_rejection` failures for arrays and objects in query parameters.
 - False positive `negative_data_rejection` for omitted required headers that the session still sends.
 - False positive `negative_data_rejection` and `positive_data_acceptance` for array cookies.
+- Missed and false `negative_data_rejection` failures for object query parameters that declare members in `allOf`.
 - False positive `positive_data_acceptance` for array cookies that servers read as a single item.
 - False positive `negative_data_rejection` for invalid `Authorization` headers replaced by a login in the session.
 - False positive `ignored_auth` for credentials kept in a session or test client.
