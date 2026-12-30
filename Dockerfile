@@ -28,6 +28,11 @@ RUN wget https://www.python.org/ftp/python/${PYTHON_VERSION}/Python-${PYTHON_VER
 
 WORKDIR /tmp/Python-${PYTHON_VERSION}
 
+# musl can change `errno` while a thread waits to resume, and only debug builds of Python restore it. Without this edit,
+# healthy connections fail with `BlockingIOError`. https://github.com/python/cpython/issues/161769
+RUN sed -i '/^_PyThreadState_Attach(/,/^}/s/^#if defined(Py_DEBUG)$/#if 1/' Python/pystate.c && \
+    test "$(grep -c '^#if 1$' Python/pystate.c)" -eq 2
+
 # PGO (--enable-optimizations) disabled: hangs on Alpine/musl in test_datetime
 # Still optimized with: -O2, LTO, stripped binaries
 # `--disable-gil`: `--workers` are threads, so the GIL caps them. Measured 2.85x at 8 workers;

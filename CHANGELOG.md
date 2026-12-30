@@ -258,6 +258,7 @@
 - `--max-time` overrun by waits for `Retry-After` with `--rate-limit=auto`.
 - Configured credentials sent to other hosts listed in `servers` of an operation or path.
 - Runs ending early when a crashed server takes a second or longer to restart.
+- Sporadic `[Errno 11] Resource temporarily unavailable` errors in the Alpine Docker image.
 - Ctrl-C sometimes ignored while `st run` or `st fuzz` prepares to send requests.
 - `--include-by` and `--exclude-by` misreading `!=` expressions whose value contains `==`.
 - `key values mismatch` errors when `request-cert` overrides a certificate configured with a separate key.
