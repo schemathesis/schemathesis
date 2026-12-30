@@ -64,8 +64,9 @@ _ENUMERATIONS: WeakKeyDictionary[XsdSimpleType, list[str]] = WeakKeyDictionary()
 def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
     """Schema of the values of a type; raises `UnsupportedMessage`."""
     facets = _facets(type_)
-    if type_.is_list():
-        return _list(type_, facets)
+    items = item_type(type_)
+    if items is not None:
+        return _list(type_, items, facets)
     if type_.is_union():
         return _union(type_, facets)
     builtin = _builtin_name(type_)
@@ -88,9 +89,10 @@ def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
     return _string(type_, builtin, facets)
 
 
-def item_type(type_: XsdSimpleType) -> XsdSimpleType:
-    """Type of the items of a list type, which a restriction has from its base."""
-    return next(ancestor.item_type for ancestor in _chain(type_) if isinstance(ancestor, XsdList))
+def item_type(type_: XsdSimpleType) -> XsdSimpleType | None:
+    """Type of the items of a list type, which a restriction has from its base; `None` for other types."""
+    # `is_list()` is also true for a union if all its members are lists.
+    return next((ancestor.item_type for ancestor in _chain(type_) if isinstance(ancestor, XsdList)), None)
 
 
 def _chain(type_: XsdSimpleType) -> Iterator[XsdSimpleType]:
@@ -188,12 +190,12 @@ def _pattern(facet: XsdPatternFacets) -> str:
     return re.sub(r"\\.", lambda escape: _ESCAPES.get(escape[0], escape[0]), source)
 
 
-def _list(type_: XsdSimpleType, facets: dict[str, list[Any]]) -> JsonSchemaObject:
+def _list(type_: XsdSimpleType, items: XsdSimpleType, facets: dict[str, list[Any]]) -> JsonSchemaObject:
     if "enumeration" in facets:
         return _enumeration(type_)
     _refuse_other(facets, _LENGTHS, "a list type")
     low, high = _length_limits(facets)
-    schema: JsonSchemaObject = {"type": "array", "items": _without_whitespace(simple_type(item_type(type_)))}
+    schema: JsonSchemaObject = {"type": "array", "items": _without_whitespace(simple_type(items))}
     if low:
         schema["minItems"] = low
     if high is not None:

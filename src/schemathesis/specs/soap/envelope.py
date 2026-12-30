@@ -284,7 +284,7 @@ def _value_text(type_: XsdType | None, value: object) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, list):
-        items = item_type(type_) if isinstance(type_, XsdSimpleType) and type_.is_list() else None
+        items = item_type(type_) if isinstance(type_, XsdSimpleType) else None
         return " ".join(_value_text(items, item) for item in value)
     if isinstance(value, float) and not (
         isinstance(type_, XsdAtomic) and local_name(type_.primitive_type.name or "") in ("float", "double")
