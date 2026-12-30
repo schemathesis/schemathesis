@@ -7,13 +7,15 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import TypeAlias
 
-from xmlschema.validators import XsdAnyElement, XsdElement, XsdGroup
+from xmlschema.validators import XsdAnyElement, XsdAttribute, XsdComplexType, XsdElement, XsdGroup
 
 from schemathesis.core.jsonschema.types import JsonValue
 from schemathesis.specs.soap.wsdl import Header
 
 # Property of a message schema with the members of a nested group. Names of XML elements never start with `$`.
 GROUP_KEY = "$group"
+# Property name prefix of attributes.
+ATTRIBUTE_PREFIX = "@"
 
 
 @dataclass(slots=True)
@@ -57,6 +59,24 @@ def read_content(content: XsdGroup) -> list[Particle]:
     return _read(content, Counter(), in_choice=False)
 
 
+def read_attributes(type_: XsdComplexType) -> dict[str, XsdAttribute]:
+    """Attributes of a type by key: the local name, numbered when it repeats."""
+    chain = [type_]
+    while isinstance(chain[-1].base_type, XsdComplexType):
+        chain.append(chain[-1].base_type)
+    used: Counter[str] = Counter()
+    keys: dict[str, str] = {}
+    # A type derived from the one that declares an attribute has it under the same key.
+    for ancestor in reversed(chain):
+        added = [
+            item for item in ancestor.attributes.values() if isinstance(item, XsdAttribute) and item.name not in keys
+        ]
+        # The attribute without a namespace comes first.
+        for attribute in sorted(added, key=lambda attribute: attribute.name.startswith("{")):
+            keys[attribute.name] = f"{ATTRIBUTE_PREFIX}{_key(attribute, used)}"
+    return {keys[item.name]: item for item in type_.attributes.values() if isinstance(item, XsdAttribute)}
+
+
 def members_of(particles: list[Particle]) -> Iterator[Member]:
     """Elements of the particles and the groups among them, in document order."""
     for particle in particles:
@@ -83,8 +103,8 @@ def merge_groups(value: JsonValue) -> JsonValue:
     return merged
 
 
-def _key(element: XsdElement, used: Counter[str]) -> str:
-    name = element.local_name or ""
+def _key(declaration: XsdElement | XsdAttribute, used: Counter[str]) -> str:
+    name = declaration.local_name or ""
     used[name] += 1
     return name if used[name] == 1 else f"{name}#{used[name]}"
 

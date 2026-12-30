@@ -16,7 +16,15 @@ from xmlschema.validators import (
     XsdSimpleType,
 )
 
-from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content, read_headers
+from schemathesis.specs.soap.content import (
+    GROUP_KEY,
+    Group,
+    Member,
+    members_of,
+    read_attributes,
+    read_content,
+    read_headers,
+)
 from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.simple_types import simple_type
@@ -33,8 +41,6 @@ if TYPE_CHECKING:
 
 ANY_TYPE = f"{XSD}anyType"
 DEFINITIONS = "#/$defs/"
-# Property name prefix of attributes.
-ATTRIBUTE_PREFIX = "@"
 # Property with the text of an element that also has attributes.
 TEXT_KEY = "$value"
 # Property of a request body with the SOAP headers. Bodies that are not objects go next to it as the text content.
@@ -281,10 +287,9 @@ class Converter:
             raise UnsupportedMessage("type with assertions")
         properties: dict[str, JsonSchemaObject] = {}
         required: list[str] = []
-        for name, attribute in type_.attributes.items():
-            if not isinstance(attribute, XsdAttribute) or attribute.use == "prohibited":
+        for key, attribute in read_attributes(type_).items():
+            if attribute.use == "prohibited":
                 continue
-            key = f"{ATTRIBUTE_PREFIX}{name}"
             try:
                 properties[key] = self._attribute(attribute)
             except UnsupportedMessage as exc:

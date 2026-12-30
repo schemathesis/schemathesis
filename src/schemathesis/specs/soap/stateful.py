@@ -19,8 +19,8 @@ from schemathesis.generation.stateful.links import (
     LinkedField,
     create_linked_body_state_machine,
 )
-from schemathesis.specs.soap.content import Member, members_of, read_content
-from schemathesis.specs.soap.converter import ATTRIBUTE_PREFIX, TEXT_KEY
+from schemathesis.specs.soap.content import ATTRIBUTE_PREFIX, Member, members_of, read_attributes, read_content
+from schemathesis.specs.soap.converter import TEXT_KEY
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.responses import MalformedEnvelope, read_message
 from schemathesis.specs.soap.wsdl import UnsupportedMessage, local_name
@@ -71,7 +71,7 @@ class _Value:
     """Value in a message that links can read or fill."""
 
     path: str
-    type_: XsdType
+    declaration: XsdType | XsdAttribute
     # Name, and the type that tells what the name means. Values that share both can fill each other.
     meaning: tuple[str, int]
 
@@ -118,11 +118,7 @@ def _has_elements(type_: XsdComplexType) -> bool:
 
 
 def _attributes(type_: XsdComplexType) -> dict[str, XsdAttribute]:
-    return {
-        name: attribute
-        for name, attribute in type_.attributes.items()
-        if name is not None and isinstance(attribute, XsdAttribute) and attribute.use != "prohibited"
-    }
+    return {key: attribute for key, attribute in read_attributes(type_).items() if attribute.use != "prohibited"}
 
 
 def _attribute_values(path: str, type_: XsdType) -> list[_Value]:
@@ -133,8 +129,8 @@ def _attribute_values(path: str, type_: XsdType) -> list[_Value]:
     if not isinstance(type_, XsdComplexType) or not _has_elements(type_):
         return []
     return [
-        _Value(f"{path}/{ATTRIBUTE_PREFIX}{name}", attribute.type, (name, id(type_)))
-        for name, attribute in _attributes(type_).items()
+        _Value(f"{path}/{key}", attribute, (key, id(type_)))
+        for key, attribute in _attributes(type_).items()
         if attribute.use == "required" and attribute.fixed is None and _is_linkable(attribute.type)
     ]
 
@@ -169,7 +165,8 @@ def _response_values(operation: Operation) -> list[_Value]:
             if isinstance(child.type_, XsdSimpleType):
                 if child.name not in names:
                     names.add(child.name)
-                    found.append(value)
+                    if _is_linkable(child.type_):
+                        found.append(value)
                 continue
             if _is_linkable(child.type_):
                 found.append(value)
@@ -177,12 +174,12 @@ def _response_values(operation: Operation) -> list[_Value]:
                 seen.add(id(child.type_))
                 found.extend(_attribute_values(path, child.type_))
                 queue.append((f"{path}/", _type_children(child.type_, in_groups=True)))
-    return [value for value in found if _is_linkable(value.type_)]
+    return found
 
 
-def response_types(operation: Operation) -> dict[str, XsdType]:
-    """Types of the values that links can read from a response, by path."""
-    return {value.path: value.type_ for value in _response_values(operation)}
+def response_types(operation: Operation) -> dict[str, XsdType | XsdAttribute]:
+    """Types and attributes of the values that links can read from a response, by path."""
+    return {value.path: value.declaration for value in _response_values(operation)}
 
 
 def _message_children(operation: Operation, message: Message | None, *, in_groups: bool) -> list[_Child]:
@@ -225,7 +222,7 @@ def _type_children(type_: XsdType, *, in_groups: bool) -> list[_Child]:
 
 
 def linked_items(
-    response: Response, fields: Mapping[str, str], types: Mapping[str, XsdType]
+    response: Response, fields: Mapping[str, str], types: Mapping[str, XsdType | XsdAttribute]
 ) -> list[dict[str, LinkedField]]:
     """Values of `fields` in the first items of a list, together with the other values in the same item.
 
@@ -247,8 +244,9 @@ class _Place:
     """Where a value is relative to an element."""
 
     steps: list[str]
+    # Key of the attribute, if the value is one.
     attribute: str | None
-    type_: XsdType
+    declaration: XsdType | XsdAttribute
 
 
 def _read_items(node: Element, places: Mapping[str, _Place]) -> list[dict[str, LinkedField]]:
@@ -257,11 +255,10 @@ def _read_items(node: Element, places: Mapping[str, _Place]) -> list[dict[str, L
     nested: dict[str, dict[str, _Place]] = {}
     for name, place in places.items():
         if place.steps:
-            inner = _Place(place.steps[1:], place.attribute, place.type_)
+            inner = _Place(place.steps[1:], place.attribute, place.declaration)
             nested.setdefault(place.steps[0], {})[name] = inner
-        elif (value := _read_value(node, place.attribute, place.type_)) is not None:
-            path = "" if place.attribute is None else f"{ATTRIBUTE_PREFIX}{place.attribute}"
-            direct[name] = LinkedField(path, value)
+        elif (value := _read_value(node, place.declaration)) is not None:
+            direct[name] = LinkedField(place.attribute or "", value)
     lists = [items for element, inner in nested.items() if (items := _read_children(node, element, inner))]
     if not lists:
         return [direct] if direct else []
@@ -291,16 +288,16 @@ def _read_children(node: Element, element: str, places: Mapping[str, _Place]) ->
     return found
 
 
-def response_value(response: Response, path: str, types: Mapping[str, XsdType]) -> LinkValue | None:
+def response_value(response: Response, path: str, types: Mapping[str, XsdType | XsdAttribute]) -> LinkValue | None:
     """Value at `path` of a response as generated bodies have it; `None` if there is no such value.
 
     Without the position of a list item, the first one with a value counts. If a list is shorter than the position, its
     last item counts, as a repeated call can return fewer items.
     """
     message = read_message(response)
-    elements, attribute = _split_path(path)
-    type_ = types.get(re.sub(r"\[\d+\]", "", elements) + path.removeprefix(elements))
-    if isinstance(message, MalformedEnvelope) or type_ is None:
+    elements, _ = _split_path(path)
+    declaration = types.get(re.sub(r"\[\d+\]", "", path))
+    if isinstance(message, MalformedEnvelope) or declaration is None:
         return None
     nodes = message.payloads
     for step in elements.split("/"):
@@ -308,21 +305,23 @@ def response_value(response: Response, path: str, types: Mapping[str, XsdType]) 
         nodes = [child for node in nodes for child in node if name in (local_name(child.tag), ANY_ELEMENT)]
         if position:
             nodes = nodes[: int(position.removesuffix("]"))][-1:]
-    values = (_read_value(node, attribute, type_) for node in nodes)
+    values = (_read_value(node, declaration) for node in nodes)
     return next((value for value in values if value is not None), None)
 
 
-def _read_value(node: Element, attribute: str | None, type_: XsdType) -> LinkValue | None:
-    if isinstance(type_, XsdComplexType):
-        return _read_object(node, type_)
-    assert isinstance(type_, XsdSimpleType)
-    return _read_text(node.text if attribute is None else node.get(attribute), type_)
+def _read_value(node: Element, declaration: XsdType | XsdAttribute) -> LinkValue | None:
+    if isinstance(declaration, XsdAttribute):
+        return _read_text(node.get(declaration.name), declaration.type)
+    if isinstance(declaration, XsdComplexType):
+        return _read_object(node, declaration)
+    assert isinstance(declaration, XsdSimpleType)
+    return _read_text(node.text, declaration)
 
 
 def _split_path(path: str) -> tuple[str, str | None]:
-    """Path of an element, and the name of its attribute if the path has one. The name can have a namespace."""
-    elements, separator, attribute = path.partition(f"/{ATTRIBUTE_PREFIX}")
-    return elements, attribute if separator else None
+    """Path of an element, and the key of its attribute if the path has one."""
+    elements, separator, name = path.partition(f"/{ATTRIBUTE_PREFIX}")
+    return elements, f"{ATTRIBUTE_PREFIX}{name}" if separator else None
 
 
 def _read_text(text: str | None, type_: XsdSimpleType) -> str | int | None:
@@ -342,14 +341,14 @@ def _read_text(text: str | None, type_: XsdSimpleType) -> str | int | None:
 def _read_object(node: Element, type_: XsdComplexType) -> dict[str, JsonValue] | None:
     """Text and attributes of an element; `None` if one of them is invalid or missing."""
     values: dict[str, JsonValue] = {}
-    for name, attribute in _attributes(type_).items():
-        written = node.get(name)
+    for key, attribute in _attributes(type_).items():
+        written = node.get(attribute.name)
         if written is None and attribute.use != "required":
             continue
         value = _read_text(written, attribute.type)
         if value is None:
             return None
-        values[f"{ATTRIBUTE_PREFIX}{name}"] = value
+        values[key] = value
     if isinstance(type_.content, XsdSimpleType):
         text = _read_text(node.text, type_.content)
         if text is None:
@@ -369,7 +368,7 @@ def with_values(body: Body | NotSet, values: Mapping[str, JsonValue]) -> Body | 
         if attribute is None:
             filled[element] = value
         elif isinstance(content, dict):
-            filled[element] = {**content, f"{ATTRIBUTE_PREFIX}{attribute}": value}
+            filled[element] = {**content, attribute: value}
     return filled
 
 
@@ -379,7 +378,7 @@ def value_in_request(body: Body | NotSet, path: str) -> object:
     content = body.get(element, NOT_SET) if isinstance(body, dict) else NOT_SET
     if attribute is None:
         return content
-    return content.get(f"{ATTRIBUTE_PREFIX}{attribute}", NOT_SET) if isinstance(content, dict) else NOT_SET
+    return content.get(attribute, NOT_SET) if isinstance(content, dict) else NOT_SET
 
 
 def create_state_machine(schema: SoapSchema, feedback: FeedbackSources | None = None) -> type[LinkedBodyStateMachine]:

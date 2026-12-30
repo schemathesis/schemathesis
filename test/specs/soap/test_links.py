@@ -360,6 +360,11 @@ def test_value_from_a_response(resolve, path, content, expected):
         (text_type("Person", attribute("age", "xs:int")), "<owner>U-1</owner>", {"$value": "U-1"}),
         (text_type("Person", attribute("age", "xs:int")), '<owner age="old">U-1</owner>', UNRESOLVABLE),
         (object_type("Person", attribute("age", "xs:int"), content=""), '<owner age="7"/>', {"@age": 7}),
+        (
+            text_type("Person", attribute("realm", "xs:string", form="qualified")),
+            '<owner xmlns:t="urn:tickets" t:realm="users">U-1</owner>',
+            {"@realm": "users", "$value": "U-1"},
+        ),
         (object_type("Person", attribute("age", "xs:int"), content=""), "<owner/>", UNRESOLVABLE),
     ],
     ids=[
@@ -371,6 +376,7 @@ def test_value_from_a_response(resolve, path, content, expected):
         "without-an-optional-attribute",
         "invalid-attribute",
         "only-attributes",
+        "attribute-with-a-namespace",
         "nothing-inside",
     ],
 )
@@ -384,11 +390,12 @@ def test_attribute_with_a_namespace(resolve):
     types = tickets.TYPES + object_type("Folder", qualified)
     schema = load(types=types, OpenTicket=(SUBJECT, FOLDER_ELEMENT), CloseTicket=(TARGET, ""))
     [link] = links_of(schema)
-    assert link.fields == {"target/@{urn:tickets}id": "folder/@{urn:tickets}id"}
-    value = resolve(schema, "folder/@{urn:tickets}id", returned('<folder xmlns:t="urn:tickets" t:id="F-1"/>'))
+    assert link.fields == {"target/@id": "folder/@id"}
+    value = resolve(schema, "folder/@id", returned('<folder xmlns:t="urn:tickets" t:id="F-1"/>'))
     case = schema["Tickets"]["CloseTicket"].Case(body={"target": {"title": "New"}})
-    schema.write_link_value(case, ParameterLocation.BODY, "target/@{urn:tickets}id", None, value)
-    assert case.body == {"target": {"title": "New", "@{urn:tickets}id": "F-1"}}
+    schema.write_link_value(case, ParameterLocation.BODY, "target/@id", None, value)
+    assert case.body == {"target": {"title": "New", "@id": "F-1"}}
+    assert schema.read_link_value(case, ParameterLocation.BODY, "target/@id", "folder/@id", "") == "F-1"
 
 
 def test_attribute_of_an_element_that_a_hook_removed():

@@ -79,7 +79,7 @@ if TYPE_CHECKING:
     from xml.etree.ElementTree import Element
 
     from hypothesis.strategies import SearchStrategy
-    from xmlschema.validators import XsdElement, XsdType
+    from xmlschema.validators import XsdAttribute, XsdElement, XsdType
 
     from schemathesis.auths import AuthContext, AuthStorage
     from schemathesis.checks import CheckContext
@@ -116,8 +116,8 @@ class SoapSchema(BaseSchema):
     _request_schemas: dict[str, RequestSchema | UnsupportedMessage] = field(default_factory=dict)
     # Request bodies that break the schema of an operation, by its label and the options they depend on.
     _invalid_values: dict[tuple[str, Alphabet, bool], SearchStrategy[GeneratedValue]] = field(default_factory=dict)
-    # Types of the response values links can read, by operation label and path.
-    _response_types: dict[str, dict[str, XsdType]] = field(default_factory=dict)
+    # Types and attributes of the response values links can read, by operation label and path.
+    _response_types: dict[str, dict[str, XsdType | XsdAttribute]] = field(default_factory=dict)
     # Values of enumerations in the request of an operation, by its label.
     _listed_values: dict[str, set[str]] = field(default_factory=dict)
     # Operations that leave responses open after the envelope, e.g. to send notifications later.
@@ -810,7 +810,7 @@ class SoapSchema(BaseSchema):
                 candidates.append(link_candidate(link, target, parent=case, body=body, linked=linked))
         return candidates
 
-    def _types_in_response(self, label: str) -> dict[str, XsdType]:
+    def _types_in_response(self, label: str) -> dict[str, XsdType | XsdAttribute]:
         if label not in self._response_types:
             self._response_types[label] = response_types(self.operations[label])
         return self._response_types[label]
