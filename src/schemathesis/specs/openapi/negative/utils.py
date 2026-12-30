@@ -1,6 +1,3 @@
-from collections.abc import Mapping
-from typing import Any, TypeGuard
-
 import jsonschema_rs
 from jsonschema_rs import canonical
 
@@ -38,10 +35,3 @@ def can_negate(schema: Schema) -> bool:
     if key is not None:
         canonical_form_cache[key] = canonical_schema
     return not isinstance(canonical_schema.view(), canonical.TrueView)
-
-
-def is_binary_format(schema: object) -> TypeGuard[Mapping[str, Any]]:
-    """Whether the schema is a binary format that accepts any bytes."""
-    if not isinstance(schema, Mapping):
-        return False
-    return schema.get("type") == "string" and schema.get("format") in ("binary", "byte")

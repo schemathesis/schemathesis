@@ -5,7 +5,7 @@ import math
 import re
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeGuard
 from urllib.parse import quote, unquote
 
 from packaging import version
@@ -473,3 +473,10 @@ def _segments_fit_parameters(operation: APIOperation, values: dict[str, str]) ->
         if not sent_text_is_valid(value, validator.is_valid, parameter_types(schema)):
             return False
     return True
+
+
+def is_binary_format(schema: object) -> TypeGuard[Mapping[str, Any]]:
+    """Whether the schema is a binary format that accepts any bytes."""
+    if not isinstance(schema, Mapping):
+        return False
+    return schema.get("type") == "string" and schema.get("format") in ("binary", "byte")

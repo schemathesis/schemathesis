@@ -222,11 +222,6 @@ def _serialize_event(event: object) -> str:
     return "".join(lines) + "\n"
 
 
-def json_sequence_readings(value: object) -> list[object]:
-    """Values a server may read from a JSON sequence body: a non-array value is also a one-item array."""
-    return [value] if isinstance(value, list) else [value, [value]]
-
-
 def _replace_binary(value: dict) -> dict:
     return {key: value.data if isinstance(value, Binary) else value for key, value in value.items()}
 

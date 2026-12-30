@@ -98,7 +98,7 @@ from schemathesis.specs.openapi.negative import (
     wrap_flatmap_hook_for_generated_value,
     wrap_map_hook_for_generated_value,
 )
-from schemathesis.specs.openapi.negative.utils import is_binary_format
+from schemathesis.specs.openapi.utils import is_binary_format
 from schemathesis.transport.serialization import Binary, quote_all
 
 if TYPE_CHECKING:
