@@ -1501,6 +1501,26 @@ def test_negative_rpc_requests_break_the_declared_parts():
 
 
 @pytest.mark.parametrize(
+    ("scale", "expected"),
+    [
+        (3, None),
+        (
+            {"unit": 3},
+            "- /scale: a simple content element can't have child elements\n- /scale: invalid value '' for xs:short",
+        ),
+    ],
+    ids=["text", "elements"],
+)
+def test_validity_of_a_simple_part_in_an_rpc_request(scale, expected):
+    schema = schemathesis.soap.from_file(calculator_wsdl(ADDRESS))
+    (case,) = negative_cases(schema["Calculator"]["Add"], 1)
+    case.body = {"pair": {"left": 1, "right": 2}, "scale": scale}
+    assert case.meta.generation.mode.is_negative is (expected is not None)
+    if expected is not None:
+        assert case.meta.phase.data.description == expected
+
+
+@pytest.mark.parametrize(
     "type_",
     ["xs:int", "xs:string", "tns:Contact", "tns:Labels", "tns:Tickets", "tns:Request", "tns:Animal"],
     ids=["int", "string", "struct", "array", "array-of-structs", "nested-array", "derived-type"],

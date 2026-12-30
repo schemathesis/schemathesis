@@ -87,8 +87,8 @@ def validate_message(label: str, operation: Operation, message: SoapMessage) -> 
             if part.name not in accessors:
                 text = f"The response lacks the `{part.name}` part of the output message"
                 raise SoapSchemaViolation(operation=label, location=part.name, message=text)
-            if part.type is not None:
-                _validate(label, part.type, accessors[part.name], message.namespaces)
+            if part.declaration is not None:
+                _validate(label, part.declaration, accessors[part.name], message.namespaces)
     elif not output.parts:
         _require_body(label, message, [])
     elif len(output.parts) == 1 and output.parts[0].element is not None:
@@ -119,11 +119,15 @@ def describe_violations(operation: Operation, message: SoapMessage) -> str | Non
     parts = operation.input.parts
     if operation.style == "rpc":
         accessors = {element.tag: element for payload in message.payloads for element in payload}
-        types = {part.name: part.type for part in parts if part.type is not None}
         is_encoded = operation.input.use == "encoded"
-        for name, type_ in types.items():
+        declarations = {
+            part.name: declaration
+            for part in parts
+            if (declaration := part.type if is_encoded else part.declaration) is not None
+        }
+        for name, declaration in declarations.items():
             if name in accessors:
-                violations.extend(_read_violations(type_, accessors.pop(name), message.namespaces, is_encoded))
+                violations.extend(_read_violations(declaration, accessors.pop(name), message.namespaces, is_encoded))
             elif not is_encoded:
                 violations.append((f"/{name}", f"- /{name}: The part is missing"))
         if not is_encoded:
@@ -200,9 +204,7 @@ def _violations(
         if isinstance(declaration, XsdSimpleType):
             errors = declaration.iter_errors(element.text or "", namespaces=namespaces)
         else:
-            if isinstance(declaration, XsdComplexType) and XSI_TYPE in element.attrib:
-                declaration = declaration.maps.get_instance_type(element.attrib[XSI_TYPE], declaration, namespaces)
-            assert isinstance(declaration, (XsdElement, XsdComplexType))
+            assert isinstance(declaration, XsdElement)
             errors = declaration.iter_errors(
                 element, namespaces=namespaces, max_depth=MAX_DEPTH, validation_hook=_is_attached
             )
