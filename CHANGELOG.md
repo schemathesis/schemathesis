@@ -51,6 +51,7 @@
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.
 - Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.
 - Runs hanging while collecting examples from nested or recursive `oneOf`, `anyOf` and `allOf` schemas.
+- Generators registered with `schemathesis.openapi.format` ignored for `regex`, `json-pointer` and `relative-json-pointer`.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
 - Coverage phase hanging or missing boundary-length strings for patterns with groups of different lengths, like `^([a-z]|%[0-9]{2})*$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.

@@ -274,8 +274,6 @@ class ApiSchema(SchemaMetadata, Protocol):
     # Adaptations the engine invokes after probes uncover server behavior.
     def create_extra_data_source(self) -> ExtraDataSource | None: ...  # pragma: no cover
 
-    def adapt_to_null_byte_in_header_failure(self) -> None: ...  # pragma: no cover
-
     def adapt_to_path_decoder_rejection(self) -> None: ...  # pragma: no cover
 
     # Spec-aware authentication for generated cases.

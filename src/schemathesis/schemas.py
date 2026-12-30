@@ -942,9 +942,6 @@ class BaseSchema(Mapping):
             return CallOutcome.REJECTED
         return CallOutcome.UNINFORMATIVE
 
-    def adapt_to_null_byte_in_header_failure(self) -> None:
-        """React to the engine probe finding that null bytes in headers crash the app under test."""
-
     def adapt_to_path_decoder_rejection(self) -> None:
         """React to the engine probe finding that the app rejects unsafe characters in URL paths."""
         self._probe_state.path_decoder_strict = True

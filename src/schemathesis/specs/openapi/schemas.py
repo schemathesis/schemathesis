@@ -577,19 +577,6 @@ class OpenApiSchema(BaseSchema):
     def iter_schema_warnings(self) -> list[SchemaWarning]:
         return list(self.analysis.iter_warnings())
 
-    @override
-    def adapt_to_null_byte_in_header_failure(self) -> None:
-        from schemathesis.specs.openapi import formats
-        from schemathesis.specs.openapi.formats import (
-            DEFAULT_HEADER_EXCLUDE_CHARACTERS,
-            HEADER_FORMAT,
-            header_values,
-        )
-
-        formats.register_string_format(
-            HEADER_FORMAT, header_values(exclude_characters=DEFAULT_HEADER_EXCLUDE_CHARACTERS + "\x00")
-        )
-
     def __repr__(self) -> str:
         info = self.raw_schema["info"]
         return f"<{self.__class__.__name__} for {info['title']} {info['version']}>"
