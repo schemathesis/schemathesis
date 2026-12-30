@@ -973,7 +973,7 @@ def _declared_fields(schema: Mapping[str, Any], resolver: Resolver) -> frozenset
     if not _may_be_object(resolved):
         # Binary or scalar bodies have no fields at all
         return frozenset()
-    alternative_fields, is_open = _alternative_fields(resolved, schema_resolver, frozenset())
+    alternative_fields, is_open = _alternative_fields(resolved, schema_resolver)
     fields = frozenset(_collect_properties(resolved, schema_resolver)) | alternative_fields
     if not fields:
         return None
@@ -997,55 +997,53 @@ def _may_be_object(schema: Mapping[str, Any]) -> bool:
     return "object" in get_types(cast(dict, schema)) or "properties" in schema
 
 
-def _alternative_fields(
-    schema: Mapping[str, Any], resolver: Resolver, seen: frozenset[str]
-) -> tuple[frozenset[str], bool]:
+def _alternative_fields(schema: Mapping[str, Any], resolver: Resolver) -> tuple[frozenset[str], bool]:
     """Fields the `oneOf` / `anyOf` alternatives within `schema` declare, and whether one may hold any field."""
     fields: frozenset[str] = frozenset()
     is_open = False
-    for is_alternative, branch_resolver, branch, branch_seen in _iter_composition_branches(schema, resolver, seen):
-        branch_fields, branch_open = _alternative_fields(branch, branch_resolver, branch_seen)
-        if is_alternative and _may_be_object(branch):
-            branch_fields |= frozenset(_collect_properties(branch, branch_resolver))
-            # An object alternative listing no fields may hold any, as a bare object response may
-            branch_open |= not branch_fields
-        fields |= branch_fields
-        is_open |= branch_open
+    for branch_resolver, branch in _iter_object_alternatives(schema, resolver):
+        declared = frozenset(_collect_properties(branch, branch_resolver))
+        fields |= declared
+        # An object alternative listing no fields may hold any, as a bare object response may
+        is_open = is_open or not (
+            declared
+            or any(
+                _collect_properties(nested, nested_resolver)
+                for nested_resolver, nested in _iter_object_alternatives(branch, branch_resolver)
+            )
+        )
     return fields, is_open
 
 
-def _iter_composition_branches(
-    schema: Mapping[str, Any], resolver: Resolver, seen: frozenset[str]
-) -> Iterator[tuple[bool, Resolver, Mapping[str, Any], frozenset[str]]]:
-    """Each `allOf` / `oneOf` / `anyOf` branch of `schema`, resolved and flagged when it is a `oneOf` / `anyOf` one."""
-    for keyword in ("allOf", "oneOf", "anyOf"):
-        branches = schema.get(keyword)
-        if not isinstance(branches, list):
-            continue
-        is_alternative = keyword != "allOf"
-        for branch in branches:
-            if branch is True:
-                branch = {}
-            if not isinstance(branch, dict):
+def _iter_object_alternatives(
+    schema: Mapping[str, Any], resolver: Resolver
+) -> Iterator[tuple[Resolver, Mapping[str, Any]]]:
+    """Object schemas that `oneOf` / `anyOf` at any depth of the composition of `schema` list, each reference once."""
+    seen: set[tuple[str, bool]] = set()
+    pending = [(resolver, schema)]
+    while pending:
+        current_resolver, current = pending.pop()
+        for keyword in ("allOf", "oneOf", "anyOf"):
+            branches = current.get(keyword)
+            if not isinstance(branches, list):
                 continue
-            resolved = _resolve_branch(branch, resolver, seen)
-            if resolved is not None:
-                yield is_alternative, *resolved
-
-
-def _resolve_branch(
-    branch: Mapping[str, Any], resolver: Resolver, seen: frozenset[str]
-) -> tuple[Resolver, Mapping[str, Any], frozenset[str]] | None:
-    """`branch` resolved, with the references followed to reach it; `None` when it closes a reference cycle."""
-    reference = branch.get("$ref")
-    if isinstance(reference, str):
-        uri = resolve_reference_uri(resolver.base_uri, reference)
-        if uri in seen:
-            return None
-        seen = seen | {uri}
-    try:
-        branch_resolver, resolved = maybe_resolve_with_resolver(branch, resolver)
-    except (RefResolutionError, InvalidSchema):
-        # Nothing rules out a field of a branch that cannot be read
-        return resolver, {}, seen
-    return branch_resolver, resolved, seen
+            is_alternative = keyword != "allOf"
+            for branch in branches:
+                if branch is True:
+                    branch = {}
+                if not isinstance(branch, dict):
+                    continue
+                reference = branch.get("$ref")
+                if isinstance(reference, str):
+                    key = (resolve_reference_uri(current_resolver.base_uri, reference), is_alternative)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                try:
+                    resolved = maybe_resolve_with_resolver(branch, current_resolver)
+                except (RefResolutionError, InvalidSchema):
+                    # Nothing rules out a field of a branch that cannot be read
+                    resolved = current_resolver, {}
+                pending.append(resolved)
+                if is_alternative and _may_be_object(resolved[1]):
+                    yield resolved

@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
-from schemathesis.core.jsonschema import get_types, resolve_ref_in_bundle_of
+from schemathesis.core.jsonschema import get_types, iter_branches, resolve_ref_in_bundle_of
 from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.transforms import in_content_order
 from schemathesis.specs.openapi.formats import HEADER_FORMAT
@@ -192,56 +192,64 @@ class IngestionLeaf(NamedTuple):
     value: PoolValue
 
 
-def _resolve_combinator_branch(
-    branch: JsonSchemaObject, root: JsonSchemaObject, seen: frozenset[str]
-) -> tuple[JsonSchemaObject, frozenset[str]] | None:
-    reference = branch.get("$ref")
-    if isinstance(reference, str):
-        if reference in seen:
-            return None
-        seen = seen | {reference}
-    return resolve_ref_in_bundle_of(branch, root), seen
-
-
-def resolve_combinator(
-    schema: JsonSchemaObject, root: JsonSchemaObject, seen: frozenset[str] = frozenset()
-) -> JsonSchemaObject:
+def resolve_combinator(schema: JsonSchemaObject, root: JsonSchemaObject) -> JsonSchemaObject:
     """Merge ``allOf`` branches; for ``oneOf``/``anyOf``, pick the first branch with declared ``properties``."""
+    parts = list(_iter_merged_parts(schema, root, frozenset(), set()))
+    if len(parts) == 1:
+        return parts[0]
+    merged: JsonSchemaObject = {}
+    merged_properties: dict[str, Any] = {}
+    for part in reversed(parts):
+        for key, value in part.items():
+            if key == "properties" and isinstance(value, dict):
+                merged_properties.update(value)
+            else:
+                merged[key] = value
+    if merged_properties:
+        merged["properties"] = merged_properties
+    return merged
+
+
+def _iter_merged_parts(
+    schema: JsonSchemaObject, root: JsonSchemaObject, ancestors: frozenset[str], visited: set[str]
+) -> Iterator[JsonSchemaObject]:
+    """Schemas that make up `schema`, starting from the one whose keywords win; each reference is followed once."""
     if "allOf" in schema:
-        merged: JsonSchemaObject = {}
-        merged_properties: dict[str, Any] = {}
-        parts: list[JsonSchemaObject] = []
-        for branch in schema["allOf"]:
-            resolved = _resolve_combinator_branch(branch, root, seen) if isinstance(branch, dict) else None
-            if resolved is not None:
-                parts.append(resolve_combinator(resolved[0], root, resolved[1]))
-        # Keywords next to `allOf` win over the ones in its branches
-        parts.append({key: value for key, value in schema.items() if key != "allOf"})
-        for part in parts:
-            for key, value in part.items():
-                if key == "properties" and isinstance(value, dict):
-                    merged_properties.update(value)
-                else:
-                    merged[key] = value
-        if merged_properties:
-            merged["properties"] = merged_properties
-        return merged
-    for combinator in ("oneOf", "anyOf"):
-        branches = schema.get(combinator)
-        if not isinstance(branches, list):
-            continue
-        for branch in branches:
-            if not isinstance(branch, dict):
+        # Keywords next to `allOf` win over the ones in its branches, and later branches over earlier ones.
+        yield {key: value for key, value in schema.items() if key != "allOf"}
+        branches = [branch for branch in reversed(schema["allOf"]) if isinstance(branch, dict)]
+    else:
+        branch = _pick_alternative(schema, root, ancestors)
+        if branch is None:
+            yield schema
+            return
+        branches = [branch]
+    for branch in branches:
+        reference = branch.get("$ref")
+        inner = ancestors
+        if isinstance(reference, str):
+            if reference in visited:
                 continue
-            resolved = _resolve_combinator_branch(branch, root, seen)
-            if resolved is not None and isinstance(resolved[0].get("properties"), dict):
-                return resolve_combinator(resolved[0], root, resolved[1])
+            visited.add(reference)
+            inner = ancestors | {reference}
+        yield from _iter_merged_parts(resolve_ref_in_bundle_of(branch, root), root, inner, visited)
+
+
+def _pick_alternative(
+    schema: JsonSchemaObject, root: JsonSchemaObject, ancestors: frozenset[str]
+) -> JsonSchemaObject | None:
+    for combinator in ("oneOf", "anyOf"):
+        branches = [
+            branch
+            for branch in iter_branches(schema, (combinator,))
+            if isinstance(branch, dict) and branch.get("$ref") not in ancestors
+        ]
         for branch in branches:
-            if isinstance(branch, dict):
-                resolved = _resolve_combinator_branch(branch, root, seen)
-                if resolved is not None:
-                    return resolve_combinator(resolved[0], root, resolved[1])
-    return schema
+            if isinstance(resolve_ref_in_bundle_of(branch, root).get("properties"), dict):
+                return branch
+        if branches:
+            return branches[0]
+    return None
 
 
 def _first_non_null_type(schema: JsonSchemaObject) -> str | None:

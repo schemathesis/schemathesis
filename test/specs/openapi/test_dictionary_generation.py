@@ -24,7 +24,7 @@ from schemathesis.hooks import HookContext
 from schemathesis.resources import SemanticDraw
 from schemathesis.transport.serialization import contains_binary
 from test.specs.openapi.coverage.helpers import collect_cases
-from test.utils import always_suggest, run_given
+from test.utils import always_suggest, run_given, shared_branches
 
 
 def _load_schema_with_dictionaries(ctx, config: dict, paths: dict, **kwargs):
@@ -1571,7 +1571,15 @@ def test_body_binding_skipped_when_descending_past_boolean_leaf(ctx):
 
 
 @pytest.mark.hypothesis_nested
-def test_body_binding_skipped_for_self_referencing_schema(ctx):
+@pytest.mark.parametrize(
+    "schemas",
+    [
+        {"A": {"allOf": [{"$ref": "#/components/schemas/A"}]}},
+        {"A": {"$ref": "#/components/schemas/Left0"}, **shared_branches("allOf", {"type": "object"})},
+    ],
+    ids=["self-reference", "shared-branches"],
+)
+def test_body_binding_skipped_for_undeclared_field(ctx, schemas):
     schema = _load_schema_with_dictionaries(
         ctx,
         {
@@ -1579,7 +1587,7 @@ def test_body_binding_skipped_for_self_referencing_schema(ctx):
             "parameters": {"body.a": {"dictionary": "vals"}},
         },
         _path_with_body({"$ref": "#/components/schemas/A"}),
-        components={"schemas": {"A": {"allOf": [{"$ref": "#/components/schemas/A"}]}}},
+        components={"schemas": schemas},
     )
     operation = schema["/items"]["POST"]
     leaks = 0

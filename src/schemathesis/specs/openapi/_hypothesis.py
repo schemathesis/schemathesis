@@ -555,20 +555,20 @@ def _maybe_allow_omitted_body(
 
 
 def _accept_any_value_for(
-    schema: dict[str, Any], names: Container[str], bundled: object, ancestors: tuple[dict[str, Any], ...] = ()
+    schema: dict[str, Any], names: Container[str], bundled: object, visited: set[int] | None = None
 ) -> dict[str, Any]:
     """`schema` with `names` accepting any value wherever it or its `allOf` branches declare them."""
+    visited = set() if visited is None else visited
     resolved = resolve_bundled_ref(schema, bundled)
-    # A branch referencing one of its ancestors closes a cycle and stays as declared.
-    if any(resolved is ancestor for ancestor in ancestors):
-        return schema
+    if id(resolved) in visited:
+        # Every branch applies to the same value, so repeating one adds nothing.
+        return {}
+    visited.add(id(resolved))
     result = _accept_any_value_in_properties(resolved, names)
     branches = resolved.get("allOf")
     if isinstance(branches, list):
         result["allOf"] = [
-            _accept_any_value_for(branch, names, bundled, (*ancestors, resolved))
-            if isinstance(branch, dict)
-            else branch
+            _accept_any_value_for(branch, names, bundled, visited) if isinstance(branch, dict) else branch
             for branch in branches
         ]
     return result

@@ -71,7 +71,7 @@ from schemathesis.specs.openapi.checks import (
 from schemathesis.specs.openapi.negative.mutations import Mutation, MutationChannel
 from schemathesis.specs.openapi.validation import _check_discriminator
 from test.apps import builders
-from test.utils import EventStream, check_context, make_case, run_given
+from test.utils import EventStream, check_context, make_case, run_given, shared_branches
 
 
 @pytest.mark.parametrize(
@@ -7792,6 +7792,15 @@ _NAME_PROPERTY = {"type": "object", "properties": {"name": {"type": "string"}}}
             "application/json",
             _EXTRA_PROPERTY_HINT,
             id="recursive-ref",
+        ),
+        pytest.param(
+            "3.0.2",
+            {"application/json": {"schema": {"$ref": "#/components/schemas/Left0"}}},
+            {"schemas": shared_branches("anyOf", _NAME_PROPERTY)},
+            {"name": "x", "extra": "yes"},
+            "application/json",
+            _EXTRA_PROPERTY_HINT,
+            id="shared-branches",
         ),
         pytest.param(
             "3.1.0",
