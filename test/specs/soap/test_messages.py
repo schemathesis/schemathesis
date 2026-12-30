@@ -598,6 +598,24 @@ def test_elements_of_a_repeated_choice_are_lists():
     ]
 
 
+@pytest.mark.parametrize(
+    ("occurs", "body", "expected"),
+    [
+        ({"maxOccurs": 2}, {"b": [2, 3]}, [("b", "2"), ("b", "3")]),
+        ({"minOccurs": 2, "maxOccurs": 2}, {"a": [1, 2]}, [("a", "1"), ("a", "2")]),
+        ({"minOccurs": 0, "maxOccurs": "unbounded"}, {"b": [3], "a": [1, 2]}, [("a", "1"), ("a", "2"), ("b", "3")]),
+    ],
+    ids=["limited", "required-twice", "unbounded"],
+)
+def test_elements_of_a_repeated_group_reference_are_lists(occurs, body, expected):
+    attributes = "".join(f' {name}="{value}"' for name, value in occurs.items())
+    group = f'<xs:group name="Pair">{choice(numbers("a", "b"))}</xs:group>'
+    operation = load_operation(request_with(sequence(f'<xs:group ref="tns:Pair"{attributes}/>'), group))
+    payload = sent_payload(operation.Case(body=body))
+    assert [(child.tag.removeprefix("{urn:probe}"), child.text) for child in payload] == expected
+    assert max(len(payload) for payload in valid_payloads(operation, 30)) > 1
+
+
 def test_nil_empty_and_omitted_elements_are_generated():
     note = '<xs:element name="note" type="xs:string" minOccurs="0" nillable="true"/>'
     seen = set()
