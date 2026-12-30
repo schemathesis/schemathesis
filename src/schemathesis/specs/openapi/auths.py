@@ -131,6 +131,7 @@ class DynamicTokenAuthProvider:
                 headers=headers,
                 settings=schema.config.request_settings_for(operation=ctx.operation),
                 allow_redirects=True,
+                time_budget=schema.time_budget,
             )
         except InProcessAuthRequestError as exc:
             raise _token_error(f"{exc.interface} auth request failed: {exc.cause}") from exc.cause

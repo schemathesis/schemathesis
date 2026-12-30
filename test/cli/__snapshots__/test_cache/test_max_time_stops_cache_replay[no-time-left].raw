@@ -1,0 +1,41 @@
+Exit code: 0
+---
+Stdout:
+Schemathesis dev
+━━━━━━━━━━━━━━━━
+
+ ✅  Loaded specification from http://127.0.0.1/openapi.json (in 0.00s)
+
+     Base URL:         http://127.0.0.1/
+     Specification:    Open API 3.0.2
+     Operations:       3 selected / 3 total
+     Configuration:    /tmp/config.toml
+
+ ✅  API capabilities:
+
+     Supports NULL byte in headers:    ⊘
+
+ 🕛  Fuzzing (in 0.00s)
+
+     No tests were run
+
+=================================== SUMMARY ====================================
+
+API Operations:
+  Selected: 3/3
+  Tested: 0
+  Skipped: 3
+    - Time limit reached
+
+Test Phases:
+  ⏭  Examples (disabled)
+  ⏭  Coverage (disabled)
+  ⏭  Fuzzing
+  ⏭  Stateful (disabled)
+
+Test cases:
+  No test cases were generated
+
+Seed: 42
+
+=============================== Empty test suite ===============================

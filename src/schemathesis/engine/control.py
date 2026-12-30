@@ -6,12 +6,10 @@ from collections.abc import Hashable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from schemathesis.core.time_budget import TimeBudget
+
 if TYPE_CHECKING:
     from schemathesis.engine import StopReason
-
-
-class BudgetExpired(KeyboardInterrupt):
-    """Raised when the run's time budget is out, either for this operation's share or overall."""
 
 
 @dataclass(slots=True)
@@ -20,15 +18,13 @@ class ExecutionControl:
 
     stop_event: threading.Event
     max_failures: int | None
-    max_time: int | None
+    time_budget: TimeBudget
     is_continuous: bool
     _counted_failures: set[Hashable]
     has_reached_the_failure_limit: bool
     is_server_unavailable: bool
     # Set by the signal handler. A plain flag, because the lock in `stop_event` may already be held when Ctrl-C arrives.
     has_received_interrupt: bool
-    _is_time_budget_spent: bool
-    _start_time: float
 
     def __init__(
         self,
@@ -40,41 +36,30 @@ class ExecutionControl:
     ) -> None:
         self.stop_event = stop_event
         self.max_failures = max_failures
-        self.max_time = max_time
+        self.time_budget = TimeBudget(limit=max_time, start=time.monotonic() if start_time is None else start_time)
         self.is_continuous = is_continuous
         self._counted_failures = set()
         self.has_reached_the_failure_limit = False
         self.is_server_unavailable = False
         self.has_received_interrupt = False
-        self._is_time_budget_spent = False
-        self._start_time = time.monotonic() if start_time is None else start_time
+
+    @property
+    def max_time(self) -> float | None:
+        return self.time_budget.limit
 
     @property
     def deadline(self) -> float | None:
         """Monotonic instant the run must stop at; `None` when unbounded."""
-        if self.max_time is None:
-            return None
-        return self._start_time + self.max_time
+        return self.time_budget.deadline
 
     @property
     def remaining_time(self) -> float | None:
         """Seconds left before the run must stop; `None` when unbounded."""
-        deadline = self.deadline
-        if deadline is None:
-            return None
-        if self._is_time_budget_spent:
-            return 0.0
-        return max(deadline - time.monotonic(), 0.0)
+        return self.time_budget.remaining
 
     @property
     def has_reached_time_limit(self) -> bool:
-        if self.max_time is None:
-            return False
-        return self._is_time_budget_spent or time.monotonic() - self._start_time >= self.max_time
-
-    def spend_time_budget(self) -> None:
-        """Treat the time budget as spent, e.g. when a request timed out at the deadline a little early."""
-        self._is_time_budget_spent = True
+        return self.time_budget.is_spent
 
     @property
     def is_stopped(self) -> bool:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core import SpecificationFeature
 from schemathesis.core.errors import HookExecutionError
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.engine import Status, events
 from schemathesis.hooks import dispatch_setup
 
@@ -34,7 +35,9 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
 
     specification = ctx.schema.specification
     # A run that has to stop, e.g. because probing spent the time budget, skips the remaining steps.
-    payload = SetupPayload(probes=[] if ctx.has_to_stop else probes.probe(ctx), cache=ctx.cache.run())
+    payload = SetupPayload(probes=[] if ctx.has_to_stop else probes.probe(ctx))
+    if not ctx.has_to_stop:
+        payload.cache = ctx.cache.run()
     hook_failed = False
     if specification.supports_feature(SpecificationFeature.SCHEMA_ANALYSIS) and not ctx.has_to_stop:
         hook_failed = yield from analysis.analyze(ctx, phase)
@@ -46,8 +49,13 @@ def execute(ctx: EngineContext, phase: Phase) -> EventGenerator:
         yield from dictionary_loading.load_errors(payload.dictionaries)
     # Tests may rely on what the hook prepares, so it runs whenever any test follows.
     if ctx.control.can_start_testing:
+        # The scenario that continuous fuzzing sends even without time left.
+        ctx.control.time_budget.allows_overtime = ctx.control.is_continuous
         try:
             dispatch_setup(ctx.schema)
+        except BudgetExpired:
+            # The hook sent a request that the time limit cut off.
+            pass
         except HookExecutionError as exc:
             hook_failed = True
             yield events.hook_error(phase.name, exc)

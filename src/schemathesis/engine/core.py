@@ -17,6 +17,7 @@ from schemathesis.core.errors import (
     format_app_exception,
 )
 from schemathesis.core.result import Ok
+from schemathesis.core.time_budget import BudgetExpired, TimeBudget
 from schemathesis.engine import Status, StopReason, events, run
 from schemathesis.engine._check_context import run_after_run_checks
 from schemathesis.engine.context import EngineContext
@@ -175,6 +176,7 @@ class ExecutionPlan:
                 yield from self._finish(engine)
                 return
 
+            engine.schema.time_budget = engine.control.time_budget
             self._enable_stateful_if_links_inferred(engine)
             # Examples and coverage enumerate the schema once; repeating them re-sends the same cases.
             # Fuzzing and stateful keep drawing new ones, so only they are worth another turn.
@@ -182,12 +184,20 @@ class ExecutionPlan:
             yield from self._run_unrepeated_phases(engine)
             yield from self._run_cycles(engine)
             engine.control.raise_dropped_interrupt()
-        except KeyboardInterrupt:
-            engine.stop()
-            yield events.Interrupted(phase=None)
-            # Ctrl-C outside a phase's own handling, e.g. while the phase sets up, must still close the phase
+        except KeyboardInterrupt as exc:
+            if isinstance(exc, BudgetExpired):
+                # The time limit cut off a request of a hook or of auth.
+                status = Status.SKIP
+            else:
+                status = Status.INTERRUPTED
+                engine.stop()
+                yield events.Interrupted(phase=None)
+            # Either can come outside a phase's own handling, e.g. while the phase sets up, and must still close the phase
             if self.unfinished is not None:
-                yield events.PhaseFinished(phase=self.unfinished, status=Status.INTERRUPTED, payload=None)
+                yield events.PhaseFinished(phase=self.unfinished, status=status, payload=None)
+        finally:
+            # Cleanup and the user's own calls after the run have no time limit.
+            engine.schema.time_budget = TimeBudget()
 
         # Always finish
         yield from self._finish(engine)

@@ -23,6 +23,7 @@ from schemathesis.core.failures import (
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.registries import Registry
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transport import CallOutcome, Response, has_header
 from schemathesis.engine import Status
 from schemathesis.generation.meta import MEDIA_TYPE_PROBES, REQUEST_SHAPE_PROBES, CoverageScenario, coverage_scenario
@@ -134,6 +135,17 @@ class CheckInternals:
         if self.recorder is not None:
             self.recorder.record_case(parent_id=parent_id, case=case, is_probe=True)
 
+    @contextmanager
+    def recorded(self, parent: Case, case: Case) -> Iterator[None]:
+        """Record a request a check is about to send; one the time limit cuts off leaves no trace."""
+        self.record_case(parent_id=parent.id, case=case)
+        try:
+            yield
+        except BudgetExpired:
+            if self.recorder is not None:
+                self.recorder.forget_case(case_id=case.id)
+            raise
+
     def record_response(self, *, case_id: str, response: Response) -> None:
         if self.recorder is not None:
             self.recorder.record_response(case_id=case_id, response=response)
@@ -151,9 +163,9 @@ class CheckInternals:
                 for name, value in headers.items()
                 if name in in_effect or (has_header(parent.headers, name) and not has_header(probe.headers, name))
             }
-        self.record_case(parent_id=parent.id, case=probe)
-        probe.settle_metadata()
-        response = parent.operation.schema.transport.send(probe, **kwargs)
+        with self.recorded(parent, probe):
+            probe.settle_metadata()
+            response = parent.operation.schema.transport.send(probe, **kwargs)
         self.record_response(case_id=probe.id, response=response)
         return response
 
@@ -275,8 +287,8 @@ class CheckContext:
             # Hooks may set credentials, so the copy skips them and goes straight to the transport.
             response = self.internals.send_probe(case, copy, kwargs)
         else:
-            self.internals.record_case(parent_id=case.id, case=copy)
-            response = copy.call(**kwargs)
+            with self.internals.recorded(case, copy):
+                response = copy.call(**kwargs)
             self.internals.record_response(case_id=copy.id, response=response)
         self.internals.sent.append(SentRequest(case=copy, response=response, label=label))
         return response
@@ -696,6 +708,9 @@ def run_checks(
                 skip_check = check(ctx, response, case)
             except (Failure, AssertionError, FailureGroup) as exc:
                 raised = exc
+            except BudgetExpired:
+                # Without all its responses the check has no verdict; what other checks find still counts.
+                continue
             except (Exception, SystemExit) as exc:
                 import requests
 

@@ -8,10 +8,10 @@ from warnings import catch_warnings
 
 from schemathesis.config._generation import GenerationConfig
 from schemathesis.core.control import SkipTest
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine._baseline import has_new_failures
 from schemathesis.engine.context import EngineContext
-from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.run import TESTING_PHASES, PhaseName
 from schemathesis.engine.run.unit._case import ServerWentAway
 from schemathesis.engine.run.unit._errors import classify_test_exception

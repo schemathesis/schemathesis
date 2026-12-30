@@ -6,13 +6,14 @@ from unittest.mock import ANY
 
 import jsonschema_rs
 import pytest
-from flask import Flask, Response, jsonify
+from flask import Flask, Response, jsonify, request
 from hypothesis import Phase, given
 from hypothesis import strategies as st
 
 import schemathesis
 from schemathesis.core import NOT_SET
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.time_budget import TimeBudget
 from schemathesis.engine import events
 from schemathesis.engine.run import PhaseName
 from schemathesis.generation.drivers import ExamplesGenerator
@@ -1322,9 +1323,11 @@ def test_examples_validity(ctx):
 
 def test_external_value(ctx, app_runner):
     answer_app = Flask(__name__)
+    received = []
 
     @answer_app.route("/answer.json")
     def answer():
+        received.append(request.path)
         return Response(b"42", content_type="application/json")
 
     operation = ctx.openapi.load_operation(
@@ -1348,6 +1351,8 @@ def test_external_value(ctx, app_runner):
     assert example.body == b"42"
     assert_requests_call(example)
     assert WSGI_TRANSPORT.serialize_case(example)["data"] == b"42"
+    assert operation.get_strategies_from_examples()
+    assert received == ["/answer.json"]
 
 
 def test_external_value_network_error(ctx):
@@ -1682,7 +1687,7 @@ def test_example_reference_in_schema_examples(ctx, components):
     ],
 )
 def test_empty_example(value, expected):
-    assert list(extract_inner_examples(value, None)) == expected
+    assert list(extract_inner_examples(value, None, TimeBudget())) == expected
 
 
 def test_example_override(ctx):

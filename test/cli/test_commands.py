@@ -36,11 +36,13 @@ from schemathesis.cli.commands.run.context import ExecutionContext
 from schemathesis.cli.commands.run.handlers.output import OutputHandler
 from schemathesis.config import SchemathesisConfig
 from schemathesis.config._output import MAX_PAYLOAD_SIZE
+from schemathesis.core import time_budget
 from schemathesis.core.hooks import HOOKS_MODULE_ENV_VAR
 from schemathesis.core.shell import ShellType
 from schemathesis.core.transport import StatusClass
-from schemathesis.engine import Status, control, events
+from schemathesis.engine import Status, events
 from schemathesis.engine.run import Phase, PhaseName
+from schemathesis.engine.run.probes import HEADER_NAME
 from test.apps.catalog.graphql import bookstore as graphql_bookstore
 from test.apps.catalog.openapi import basic as openapi_basic
 from test.apps.catalog.openapi import stateful
@@ -1009,19 +1011,133 @@ def test_max_time_cuts_hanging_request(ctx, cli, snapshot_cli, stall, run_clock)
 def test_max_time_cuts_hanging_request_in_coverage_phase(ctx, cli, snapshot_cli, run_clock):
     app = ctx.openapi.make_flask_app({"/hanging": {"get": {}}})
     release = threading.Event()
+    received = []
 
     @app.route("/hanging")
     def hanging():
+        received.append(request.path)
         release.wait()
         return jsonify({})
 
     try:
         result = cli.run_openapi_app(
-            app, "--max-time=2", "--request-timeout=30", "--phases=coverage", "--checks=not_a_server_error"
+            app,
+            "--max-time=2",
+            "--request-timeout=30",
+            "--request-retries=1",
+            "--phases=coverage",
+            "--checks=not_a_server_error",
         )
     finally:
         release.set()
+    assert received == ["/hanging"]
     assert result == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("run", "--phases=examples"), ("run", "--phases=fuzzing"), ("run", "--phases=stateful"), ("fuzz",)],
+    ids=["examples", "fuzzing", "stateful", "fuzz"],
+)
+def test_max_time_cuts_hanging_external_example(ctx, cli, snapshot_cli, app_runner, command, run_clock):
+    release = threading.Event()
+    received = []
+    examples_app = Flask("examples")
+
+    @examples_app.route("/<name>")
+    def example(name):
+        received.append(name)
+        release.wait(timeout=5)
+        run_clock.advance_to(2)
+        return "42"
+
+    examples_url = app_runner.openapi_url(examples_app, path="")
+    paths = linked_users()
+    examples = {name: {"externalValue": f"{examples_url}/{name}"} for name in ("first", "second")}
+    paths["/users"]["post"]["requestBody"] = {
+        "content": {"application/json": {"schema": {"type": "integer"}, "examples": examples}}
+    }
+    app = ctx.openapi.make_flask_app(paths)
+
+    @app.route("/users", methods=["POST"])
+    def create_user():
+        return jsonify({"id": 1}), 201
+
+    @app.route("/users/<int:user_id>")
+    def get_user(user_id):
+        return jsonify({"id": user_id})
+
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    try:
+        result = cli.main(subcommand, url, *args, "--max-time=2", "--checks=not_a_server_error")
+    finally:
+        release.set()
+    assert received == ["first"]
+    assert result == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=coverage"),
+        ("run", "--phases=fuzzing", "--max-examples=2"),
+        ("run", "--phases=stateful", "--max-examples=2"),
+        ("fuzz",),
+    ],
+    ids=["coverage", "fuzzing", "stateful", "fuzz"],
+)
+def test_max_time_cuts_wait_for_rate_limit(ctx, cli, snapshot_cli, command, run_clock):
+    app = ctx.openapi.make_flask_app(linked_users())
+    received = []
+
+    @app.route("/users", methods=["POST"])
+    @app.route("/users/<user_id>")
+    def users(user_id=1):
+        received.append(request.path)
+        # The wait for the next request lasts as long as the time left on this clock.
+        run_clock.advance_to(1.9)
+        return jsonify({"id": 1}), 201
+
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    result = cli.main(subcommand, url, *args, "--max-time=2", "--rate-limit=1/m", "--checks=not_a_server_error")
+    assert len(received) == 1
+    assert result == snapshot_cli
+
+
+# `st fuzz` sends one scenario even without time left, but its requests must not wait for the rate limit.
+def test_rate_limit_adds_no_wait_after_max_time(ctx, cli, snapshot_cli, run_clock):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"security": [{"Basic": []}]}}},
+        components={"securitySchemes": {"Basic": {"type": "http", "scheme": "basic"}}},
+    )
+    received = []
+
+    @app.before_request
+    def spend_time_on_probe():
+        if request.headers.get(HEADER_NAME) is not None:
+            run_clock.advance_to(2)
+
+    @app.route("/items")
+    def items():
+        received.append(request.path)
+        return jsonify({})
+
+    url = ctx.openapi.serve(app).schema_url
+    result = cli.main("fuzz", url, "--max-time=2", "--rate-limit=1/m", "--auth=user:password", "--checks=ignored_auth")
+    assert received == ["/items"]
+    assert result == snapshot_cli
+
+
+def test_max_time_cuts_wait_before_request_retry(cli, snapshot_cli, raw_http_server, run_clock):
+    url = raw_http_server(lambda connection: None)
+    # The first wait lasts 1 second and the second one 2 seconds.
+    assert (
+        cli.run(url, "--max-time=2", "--request-retries=2", "--phases=fuzzing", "--checks=not_a_server_error")
+        == snapshot_cli
+    )
+    assert run_clock.elapsed == pytest.approx(2)
 
 
 def test_max_time_does_not_count_the_request_it_cuts_in_stateful_phase(ctx, cli, run_clock):
@@ -6498,14 +6614,14 @@ def test_stateful_flaky_replay_keeps_network_error(ctx, cli, snapshot_cli):
 @pytest.mark.snapshot(replace_test_cases=False)
 def test_max_time_does_not_count_unsent_stateful_case(ctx, cli, snapshot_cli, monkeypatch):
     # The hook moves the engine clock past the deadline; restore the real one afterwards
-    monkeypatch.setattr(control, "time", time)
+    monkeypatch.setattr(time_budget, "time", time)
     api = ctx.openapi.apps.linked_users()
 
     module = ctx.write_pymodule(
         """
 import time
 
-from schemathesis.engine import control
+from schemathesis.core import time_budget
 
 draws = 0
 
@@ -6520,7 +6636,7 @@ def expire_before_second_case(case):
     global draws
     draws += 1
     if draws == 2:
-        control.time = ExpiredClock
+        time_budget.time = ExpiredClock
     return case
 
 

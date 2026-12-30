@@ -14,6 +14,7 @@ from flask import jsonify, request
 from urllib3.exceptions import ProtocolError
 
 import schemathesis
+from schemathesis.core.time_budget import BudgetExpired, TimeBudget
 from schemathesis.transport.requests import _is_dropped_before_response
 from test.apps.catalog.soap.orders import RequiredLogin, calculator_wsdl
 from test.fixtures.app_runner import accept_connections
@@ -185,3 +186,13 @@ def test_http_transport_does_not_import_asgi_client():
     probe = "import sys, schemathesis.transport; schemathesis.transport.get(None); print('anyio' in sys.modules)"
     output = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, check=True).stdout
     assert output.strip() == "False"
+
+
+@pytest.mark.parametrize("timeout", [None, 1, (1, 1)], ids=["none", "single", "connect-and-read"])
+def test_no_request_starts_without_time_left(ctx, timeout):
+    api = ctx.openapi.apps.success()
+    schema = schemathesis.openapi.from_url(api.schema_url)
+    schema.time_budget = TimeBudget(limit=0)
+    with pytest.raises(BudgetExpired):
+        schema["/api/success"]["GET"].Case().call(timeout=timeout)
+    assert api.requests == []

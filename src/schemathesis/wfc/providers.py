@@ -81,6 +81,7 @@ class LoginEndpointAuthProvider:
                 settings=context.operation.schema.config.request_settings_for(operation=context.operation),
                 # A session cookie rides on the redirect itself, so following it would discard the sign-in.
                 allow_redirects=False,
+                time_budget=context.operation.schema.time_budget,
             )
         except InProcessAuthRequestError as exc:
             raise WFCLoginError(f"{exc.interface} login request failed: {exc.cause}") from exc.cause

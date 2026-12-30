@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from schemathesis.core.result import Result
     from schemathesis.core.schema_analysis import SchemaWarning
     from schemathesis.core.statistic import ApiStatistic, StatefulInference
+    from schemathesis.core.time_budget import TimeBudget
     from schemathesis.core.transport import CallOutcome, HttpMethod, Response, StatusClass
     from schemathesis.engine.link_calibration import LinkCalibrationState
     from schemathesis.engine.observations import Observations
@@ -48,6 +49,7 @@ class SchemaMetadata(Protocol):
     behavior_sources: BehaviorSources
     app: object
     raise_app_exceptions: bool
+    time_budget: TimeBudget
 
     @property
     def specification(self) -> Specification: ...  # pragma: no cover

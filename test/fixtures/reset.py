@@ -18,7 +18,7 @@ from schemathesis.python._constants.registry import default_registry
 from schemathesis.specs.graphql.scalars import CUSTOM_SCALARS
 from schemathesis.specs.openapi import media_types
 from schemathesis.specs.openapi._caches import clear_all
-from schemathesis.specs.openapi.examples import load_external_example
+from schemathesis.specs.openapi.examples import _EXTERNAL_EXAMPLES
 from schemathesis.specs.openapi.formats import STRING_FORMATS
 from schemathesis.transport.asgi import ASGI_TRANSPORT
 from schemathesis.transport.requests import REQUESTS_TRANSPORT
@@ -44,7 +44,7 @@ CLEARS = (
     # Test servers and files go away with their test, so a later test must not see a cached document or failure.
     _load_remote_uri.cache_clear,
     _REMOTE_FAILURES.clear,
-    load_external_example.cache_clear,
+    _EXTERNAL_EXAMPLES.clear,
     load_file.cache_clear,
     load_file_uri.cache_clear,
 )

@@ -11,17 +11,24 @@ from schemathesis.core.errors import InvalidRateLimit
 if TYPE_CHECKING:
     from pyrate_limiter import Duration, Limiter
 
+    from schemathesis.core.time_budget import TimeBudget
+
 RATE_LIMIT_AUTO_MAX_WAIT = 60
 RATE_LIMIT_AUTO_MAX_RETRIES = 3
 RATE_LIMIT_AUTO_REPORT_THRESHOLD = 5
 
 
-def ratelimit(rate_limiter: Limiter | str | None, base_url: str | None) -> AbstractContextManager[None]:
+def ratelimit(
+    rate_limiter: Limiter | str | None, base_url: str | None, time_budget: TimeBudget
+) -> AbstractContextManager[None]:
+    """Wait until the rate limit allows one more request, but not past the time limit of the run."""
     from pyrate_limiter import Limiter
 
     label = urlparse(base_url or "").netloc
     if isinstance(rate_limiter, Limiter):
-        rate_limiter.try_acquire(label)
+        remaining = time_budget.remaining
+        if not rate_limiter.try_acquire(label, timeout=-1 if remaining is None else remaining):
+            time_budget.end()
     return nullcontext()
 
 

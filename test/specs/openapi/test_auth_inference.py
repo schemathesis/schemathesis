@@ -1,4 +1,7 @@
+import threading
+
 import pytest
+from flask import jsonify, request
 
 import schemathesis
 from schemathesis.config._auth import AuthConfig
@@ -188,6 +191,34 @@ def test_engine_run_attaches_token_after_inference(ctx, load):
     after_inference = credentials[credentials.index(token) + 1 :]
     assert after_inference
     assert set(after_inference) == {token}, credentials
+
+
+def test_rejected_response_is_checked_when_max_time_cuts_the_retry_with_credentials(ctx, cli, snapshot_cli, run_clock):
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"get": {"responses": {"200": {"description": "OK"}}}}},
+        components={"securitySchemes": {"BearerAuth": {"type": "http", "scheme": "bearer"}}},
+    )
+    release = threading.Event()
+
+    @app.route("/items")
+    def items():
+        if request.headers.get("Authorization") == f"Bearer {VALID_TOKEN}":
+            release.wait(timeout=5)
+            run_clock.advance_to(2)
+        return jsonify({}), 401
+
+    try:
+        result = cli.run_openapi_app(
+            app,
+            "--phases=fuzzing",
+            "--max-time=2",
+            "--request-timeout=30",
+            "--checks=status_code_conformance",
+            config={"auth": {"openapi": {"BearerAuth": {"bearer": VALID_TOKEN}}}},
+        )
+    finally:
+        release.set()
+    assert result == snapshot_cli
 
 
 def test_engine_run_keeps_hook_authorization_header_after_inference(ctx):

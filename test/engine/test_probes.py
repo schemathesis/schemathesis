@@ -189,6 +189,37 @@ def test_ctrl_c(ctx, cli, snapshot_cli):
     assert cli.run_openapi_app(app) == snapshot_cli
 
 
+# The server rejects probes, but only long after the time limit.
+@pytest.mark.parametrize("command", [("run", "--phases=fuzzing"), ("fuzz",)], ids=["run", "fuzz"])
+def test_max_time_cuts_hanging_probe(ctx, cli, snapshot_cli, command, run_clock):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {}}})
+    release = threading.Event()
+    received = []
+
+    @app.before_request
+    def hang_on_probe():
+        name = request.headers.get(probes.HEADER_NAME)
+        if name is None:
+            return None
+        received.append(name)
+        release.wait(timeout=5)
+        run_clock.advance_to(2)
+        return "", 400
+
+    @app.route("/items")
+    def items():
+        return "{}"
+
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    try:
+        result = cli.main(subcommand, url, *args, "--max-time=2", "--request-timeout=30", "--checks=not_a_server_error")
+    finally:
+        release.set()
+    assert received == ["Supports NULL byte in headers"]
+    assert result == snapshot_cli
+
+
 def test_grpc_schemas_send_no_http_probes(tmp_path):
     schema = load_descriptor_set(tmp_path, users_descriptor_set())
     assert probes.run(EngineContext(schema=schema, stop_event=threading.Event())) == []

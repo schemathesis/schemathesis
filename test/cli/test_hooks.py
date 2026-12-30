@@ -1,5 +1,6 @@
 import _thread
 import re
+import threading
 import time
 from collections import Counter
 from itertools import groupby
@@ -743,6 +744,119 @@ def test_setup_hook_runs_only_before_tests_when_time_runs_out(ctx, cli, command,
     url = ctx.openapi.serve(app).schema_url
     cli.main(command, url, f"--max-time={max_time}", hooks=ctx.write_pymodule(LIFECYCLE_HOOKS))
     assert [call for call, _ in groupby(calls)] == expected
+
+
+# Cleanup must not be cut short: it runs after the limit and takes as long as it needs.
+@pytest.mark.parametrize(
+    ("command", "call", "expected"),
+    [
+        (("run", "--phases=fuzzing"), "call()", ["setup", "teardown"]),
+        (("run", "--phases=fuzzing"), "call_and_validate(checks=[resend])", ["setup", "setup", "teardown"]),
+        (("fuzz",), "call()", ["setup", "teardown"]),
+    ],
+    ids=["call", "check", "fuzz"],
+)
+def test_max_time_cuts_hanging_call_in_setup_hook_but_not_in_teardown(
+    ctx, cli, snapshot_cli, command, call, expected, run_clock
+):
+    calls = []
+    release = threading.Event()
+    app = _lifecycle_app(ctx, calls)
+
+    @app.before_request
+    def hang():
+        if request.args.get("from") == "setup":
+            calls.append("setup")
+            if calls == expected[:-1]:
+                release.wait(timeout=5)
+                run_clock.advance_to(2)
+            return ""
+        if request.args.get("from") == "teardown":
+            calls.append("teardown")
+            return ""
+        return None
+
+    module = ctx.write_pymodule(
+        f"""
+def resend(context, response, case):
+    context.send(case)
+
+@schemathesis.hook
+def setup(context, schema):
+    schema["/items"]["GET"].Case(query={{"from": "setup"}}).{call}
+
+@schemathesis.hook
+def teardown(context, schema):
+    schema["/items"]["GET"].Case(query={{"from": "teardown"}}).call()
+"""
+    )
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    try:
+        result = cli.main(subcommand, url, *args, "--max-time=2", "--request-timeout=30", hooks=module)
+    finally:
+        release.set()
+    assert calls == expected
+    assert result == snapshot_cli
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("run", "--phases=fuzzing"), ("run", "--phases=stateful"), ("fuzz", "--workers=1")],
+    ids=["fuzzing", "stateful", "fuzz"],
+)
+def test_max_time_cuts_hanging_call_in_generation_hook(ctx, cli, snapshot_cli, command, run_clock):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "operationId": "getItems",
+                    "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK", "links": {"Again": {"operationId": "getItems"}}}},
+                }
+            },
+            "/names": {"get": {}},
+        }
+    )
+    release = threading.Event()
+    received = []
+
+    @app.route("/items")
+    def items():
+        received.append(request.path)
+        return jsonify([])
+
+    @app.route("/names")
+    def names():
+        received.append(request.path)
+        release.wait(timeout=5)
+        run_clock.advance_to(2)
+        return jsonify([])
+
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def before_generate_case(context, strategy):
+    context.operation.schema["/names"]["GET"].Case().call()
+    return strategy
+"""
+    )
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    try:
+        result = cli.main(
+            subcommand,
+            url,
+            *args,
+            "--include-path=/items",
+            "--max-time=2",
+            "--request-timeout=30",
+            hooks=module,
+        )
+    finally:
+        release.set()
+    assert received == ["/names"]
+    assert result == snapshot_cli
 
 
 def test_teardown_hook_interrupt(ctx, cli, snapshot_cli):

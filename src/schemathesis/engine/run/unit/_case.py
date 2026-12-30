@@ -5,13 +5,13 @@ from typing import TYPE_CHECKING, NoReturn
 from schemathesis.core.error_feedback.collector import parse_observations
 from schemathesis.core.errors import InvalidSchema, MalformedMediaType
 from schemathesis.core.failures import Failure, FailureGroup, as_reported_failure
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.engine import StopReason
 from schemathesis.engine._rate_limit_retry import (
     TRANSPORT_ERRORS,
     send_tracked,
     validate_case,
 )
-from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import (
     UnexpectedError,
     UnrecoverableNetworkError,

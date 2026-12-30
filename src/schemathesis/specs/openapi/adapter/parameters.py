@@ -1431,7 +1431,8 @@ class OpenApiComponent(ABC):
 
         container = self.definition.get(self.adapter.examples_container_keyword)
         if container is not None:
-            examples.extend(extract_inner_examples(container, self.resolver or operation.schema.root_resolver))
+            resolver = self.resolver or operation.schema.root_resolver
+            examples.extend(extract_inner_examples(container, resolver, operation.schema.time_budget))
         examples.extend(self._iter_single_and_schema_examples())
         return examples
 

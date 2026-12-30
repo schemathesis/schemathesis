@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import itertools
 import json
 import os
+import threading
 import time
 from collections import Counter
 from xml.etree import ElementTree
@@ -17,6 +19,7 @@ from schemathesis.auths import AuthContext
 from schemathesis.core.cache import Manifest, write
 from schemathesis.core.cache.models import FORMAT_VERSION
 from schemathesis.core.errors import LoaderError
+from schemathesis.core.time_budget import BudgetExpired, TimeBudget
 from schemathesis.specs.openapi.object_authorization import apply_as
 from schemathesis.wfc.converter import wfc_to_auth_provider
 from schemathesis.wfc.errors import WFCLoginError, WFCTokenExtractionError, WFCValidationError
@@ -364,6 +367,15 @@ def test_wfc_wsgi_login_applies_token():
     assert case.headers["Authorization"] == f"Bearer {WFC_TOKEN}"
 
 
+def test_wfc_wsgi_login_does_not_start_without_time_left(ctx):
+    api = ctx.openapi.serve(wfc_apps.wfc_login())
+    operation = schemathesis.openapi.from_wsgi("/openapi.json", api.wsgi_app)["/api/protected"]["GET"]
+    operation.schema.time_budget = TimeBudget(limit=0)
+    with pytest.raises(BudgetExpired):
+        _logged_in_case(operation, _login(token=_token()), app=api.wsgi_app)
+    assert api.calls_to("/api/login") == []
+
+
 def test_wfc_wsgi_login_missing_header_lists_header_names():
     app = wfc_apps.wfc_login().server
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/api/protected"]["GET"]
@@ -440,6 +452,24 @@ def test_wfc_wsgi_login_redirect_yields_cookies(ctx):
     operation = schemathesis.openapi.from_wsgi("/openapi.json", app)["/api/protected"]["GET"]
     case = _logged_in_case(operation, _login(expectCookies=True), app=app)
     assert case.cookies == {"JSESSIONID": WFC_SESSION}
+
+
+def test_max_time_cuts_hanging_wfc_asgi_login(run_clock):
+    app = FastAPI()
+
+    @app.get("/api/protected")
+    def protected() -> object:
+        return {"ok": True}
+
+    @app.post("/api/login")
+    async def login() -> object:
+        await asyncio.sleep(3)
+        return {"access_token": WFC_TOKEN}
+
+    operation = schemathesis.openapi.from_asgi("/openapi.json", app)["/api/protected"]["GET"]
+    operation.schema.time_budget = TimeBudget(limit=0.5)
+    with pytest.raises(BudgetExpired):
+        _logged_in_case(operation, _login(token=_token()), app=app)
 
 
 def test_wfc_asgi_login_redirect_yields_cookies():
@@ -2085,3 +2115,65 @@ def test_unknown_peer_is_rejected(ctx, tmp_path):
 def test_peers_need_two_distinct_users(cli, ctx, tmp_path, snapshot_cli, peers):
     api = ctx.openapi.apps.wfc_login()
     assert _run_wfc(cli, api, _write(tmp_path, PEER_AUTH), peers=peers) == snapshot_cli
+
+
+def test_max_time_cuts_hanging_wfc_login(cli, ctx, tmp_path, snapshot_cli, run_clock):
+    app = wfc_apps.wfc_login()
+    release = threading.Event()
+
+    @app.server.before_request
+    def hang():
+        if request.path == "/api/login":
+            release.wait(timeout=5)
+            run_clock.advance_to(2)
+
+    api = ctx.openapi.serve(app)
+    auth = _write_login(tmp_path, _login(token=_token()))
+    try:
+        result = _run_wfc(
+            cli,
+            api,
+            auth,
+            "--include-path=/api/protected",
+            "--phases=fuzzing",
+            "--max-time=2",
+            "--request-timeout=30",
+            "--checks=not_a_server_error",
+        )
+    finally:
+        release.set()
+    assert [call.path for call in api.requests if call.path != "/"] == ["/api/login"]
+    assert result == snapshot_cli
+
+
+# The token expires at once, so the next case logs in again while the first one already has its response.
+@pytest.mark.parametrize("command", [("run", "--phases=fuzzing"), ("fuzz", "--workers=1")], ids=["run", "fuzz"])
+def test_max_time_cuts_hanging_wfc_login_during_testing(cli, ctx, tmp_path, snapshot_cli, command, run_clock):
+    app = wfc_apps.wfc_login()
+    release = threading.Event()
+    hanging = []
+
+    @app.server.before_request
+    def hang():
+        if request.path == "/api/login" and api.calls_to("/api/protected"):
+            hanging.append(request.path)
+            release.wait(timeout=5)
+            run_clock.advance_to(2)
+
+    api = ctx.openapi.serve(app)
+    subcommand, *args = command
+    try:
+        result = cli.main(
+            subcommand,
+            api.schema_url,
+            *args,
+            "--include-path=/api/protected",
+            "--max-time=2",
+            "--request-timeout=30",
+            "--checks=not_a_server_error",
+            config={"auth": {"wfc": {"path": _write_login(tmp_path, _login(token=_token())), "refresh_interval": 0}}},
+        )
+    finally:
+        release.set()
+    assert (hanging, len(api.calls_to("/api/protected"))) == (["/api/login"], 1)
+    assert result == snapshot_cli

@@ -30,6 +30,7 @@ from schemathesis.specs.openapi.auths import (
     DynamicTokenAuthProvider,
     HttpBearerAuthProvider,
 )
+from test.apps.fragments.schemas import linked_users
 from test.apps.runtime import GraphQLApp
 from test.utils import refusing_url
 
@@ -1788,3 +1789,53 @@ class TokenAuth:
     # The first request, its replay, and later requests that reuse the replay's token.
     assert len(sent) > 2
     assert sent == ["Bearer 1"] + ["Bearer 2"] * (len(sent) - 1)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("run", "--phases=fuzzing", "--workers=2"),
+        ("run", "--phases=coverage", "--workers=2"),
+        ("run", "--phases=stateful"),
+        ("fuzz", "--workers=2"),
+    ],
+    ids=["fuzzing", "coverage", "stateful", "fuzz"],
+)
+def test_max_time_cuts_hanging_token_request(ctx, cli, snapshot_cli, command, run_clock):
+    paths = linked_users()
+    for path_item in paths.values():
+        for definition in path_item.values():
+            definition["security"] = [{"OAuth2": []}]
+    app = ctx.openapi.make_flask_app(paths, components={"securitySchemes": {"OAuth2": OAUTH2_SCHEME}})
+    release = threading.Event()
+    received = []
+
+    @app.route("/api/auth", methods=["POST"])
+    def auth_endpoint():
+        received.append(request.path)
+        release.wait(timeout=5)
+        run_clock.advance_to(2)
+        return "", 500
+
+    @app.route("/users", methods=["POST"], defaults={"user_id": 1})
+    @app.route("/users/<user_id>")
+    def users(user_id):
+        received.append(request.path)
+        return jsonify({"id": 1})
+
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    try:
+        result = cli.main(
+            subcommand,
+            url,
+            *args,
+            "--max-time=2",
+            "--request-timeout=30",
+            "--checks=not_a_server_error",
+            config={"auth": _dynamic_auth("OAuth2")},
+        )
+    finally:
+        release.set()
+    assert received == ["/api/auth"]
+    assert result == snapshot_cli

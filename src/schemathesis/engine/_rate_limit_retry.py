@@ -14,10 +14,10 @@ from schemathesis.core.rate_limit import (
     RATE_LIMIT_AUTO_REPORT_THRESHOLD,
     parse_retry_after,
 )
-from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, StatusClass
+from schemathesis.core.time_budget import BudgetExpired
+from schemathesis.core.transport import StatusClass
 from schemathesis.engine import events
 from schemathesis.engine._validate import validate_response
-from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.outage import ServerStatus
 
 if TYPE_CHECKING:
@@ -78,20 +78,6 @@ def _call_with_retry(
     return rate_limited, response
 
 
-def _limit_timeout_to_remaining_time(
-    ctx: EngineContext, transport_kwargs: TransportKwargs
-) -> tuple[TransportKwargs, bool]:
-    """Shorten the request timeout to the time the run has left; also tells whether it was shortened."""
-    remaining = ctx.control.remaining_time
-    # A budget spent before the first request still lets it through, under the usual timeout.
-    if remaining is None or remaining <= 0:
-        return transport_kwargs, False
-    timeout = transport_kwargs.get("timeout", DEFAULT_RESPONSE_TIMEOUT)
-    if timeout is not None and timeout <= remaining:
-        return transport_kwargs, False
-    return {**transport_kwargs, "timeout": remaining}, True
-
-
 def send_tracked(
     ctx: EngineContext,
     case: Case,
@@ -112,16 +98,9 @@ def send_tracked(
 
     def call_fn() -> Response:
         while True:
-            kwargs, is_shortened = _limit_timeout_to_remaining_time(ctx, transport_kwargs)
             try:
-                response = ctx.server.track(case, lambda: call(kwargs), transport_kwargs=kwargs)  # noqa: B023
+                response = ctx.server.track(case, lambda: call(transport_kwargs), transport_kwargs=transport_kwargs)
                 break
-            except requests.Timeout:
-                if is_shortened:
-                    # The clock may still show a few milliseconds left; every later check must agree the run is over.
-                    ctx.control.spend_time_budget()
-                    raise BudgetExpired from None
-                raise
             except requests.ConnectionError as exc:
                 # Another request crashed the server, so this one is sent again once the server is back.
                 if ctx.check_server_status(exc) is ServerStatus.RESTARTED and ctx.server.is_after_outage(exc):

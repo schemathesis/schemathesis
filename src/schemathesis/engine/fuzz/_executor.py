@@ -19,12 +19,12 @@ from schemathesis.core.control import SkipTest
 from schemathesis.core.errors import UnexpectedExit
 from schemathesis.core.failures import FailureGroup
 from schemathesis.core.result import Ok
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transport import Response
 from schemathesis.engine import Status, events
 from schemathesis.engine._baseline import has_new_failures
 from schemathesis.engine._check_context import CheckContextCache
 from schemathesis.engine._rate_limit_retry import TRANSPORT_ERRORS, send_tracked, validate_case
-from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import is_inconsistent_replay, replayable_case_id
 from schemathesis.engine.outage import build_crash_sample
 from schemathesis.engine.recorder import ScenarioRecorder
@@ -372,6 +372,9 @@ def _draw_case(
     except UnsatisfiedAssumption:
         # Let Hypothesis handle filtered examples.
         raise
+    except BudgetExpired:
+        # Auth could not get its token before the time limit.
+        return None
     except SkipTest:
         # Values pinned by a link can leave nothing to negate; the operation still runs in other steps.
         excluded_operations.add(operation.label)
@@ -415,6 +418,9 @@ def _send_step(
 ) -> tuple[list[Response], Response] | None:
     """Send the step's request, waiting out rate limits; `None` when a transport error skips the step."""
     transport_kwargs = ctx.get_transport_kwargs(operation=operation)
+    if ctx.control.remaining_time:
+        # The first request still has time, so nothing goes out after the limit.
+        ctx.control.time_budget.allows_overtime = False
     try:
         return send_tracked(ctx, case, recorder=recorder, transport_kwargs=transport_kwargs, emit=event_queue.put)
     except BudgetExpired:

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import os
 import platform
+import threading
 from pathlib import Path
 
 import pytest
+from flask import request
 
 from schemathesis.core.cache import Entry, Kind, Manifest, Request, load, write
 from schemathesis.core.version import SCHEMATHESIS_VERSION
+from schemathesis.engine.run.probes import HEADER_NAME
 from test.utils import load_ndjson
 
 
@@ -153,3 +156,52 @@ def test_run_succeeds_when_cache_directory_is_read_only(ctx, cli, snapshot_cli, 
         cache_dir.chmod(0o755)
     assert result == snapshot_cli
     assert [entry.operation for entry in load(cache_dir)[1]] == ["POST /vanished", "POST /api/success"]
+
+
+@pytest.mark.parametrize(
+    ("is_hanging", "replayed", "next_run_id"),
+    [
+        (lambda: request.path == "/first", ["/first"], 2),
+        (lambda: HEADER_NAME in request.headers, [], 1),
+    ],
+    ids=["replay-cut", "no-time-left"],
+)
+def test_max_time_stops_cache_replay(ctx, cli, snapshot_cli, tmp_path, is_hanging, replayed, next_run_id, run_clock):
+    paths = ["/first", "/second", "/third"]
+    app = ctx.openapi.make_flask_app({path: {"get": {}} for path in paths})
+    release = threading.Event()
+    received = []
+
+    @app.before_request
+    def hang():
+        if request.path in paths:
+            received.append(request.path)
+        if is_hanging():
+            release.wait(timeout=5)
+            run_clock.advance_to(2)
+        if request.path not in paths:
+            return None
+        return "", 405
+
+    url = ctx.openapi.serve(app).schema_url
+    cache_dir = tmp_path / "cache"
+    entries = [
+        Entry(id=id_, kind=Kind.METHOD_NOT_ALLOWED, operation=f"GET {path}", request=Request(method="GET"))
+        for id_, path in enumerate(paths, start=1)
+    ]
+    _seed(cache_dir, entries)
+    try:
+        result = cli.run(
+            url,
+            "--phases=fuzzing",
+            "--max-time=2",
+            "--request-timeout=30",
+            "--checks=not_a_server_error",
+            config={"cache": {"directory": str(cache_dir)}},
+        )
+    finally:
+        release.set()
+    assert received == replayed
+    manifest, kept = load(cache_dir)
+    assert (manifest.next_run_id, kept) == (next_run_id, entries)
+    assert result == snapshot_cli
