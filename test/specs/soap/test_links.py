@@ -16,7 +16,7 @@ from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.meta import TestPhase
 from schemathesis.generation.stateful.links import BodyLink
 from schemathesis.generation.stateful.state_machine import StepOutput
-from schemathesis.specs.soap.stateful import LinkedValues, infer_links
+from schemathesis.specs.soap.stateful import LinkedValues
 from test.apps.catalog.soap import orders, tickets
 
 OPEN, CLOSE, RECEIPT = "Tickets.OpenTicket", "Tickets.CloseTicket", "Tickets.GetReceipt"
@@ -33,7 +33,7 @@ def load(style="document", types=tickets.TYPES, **operations):
 
 
 def links_of(schema):
-    return infer_links({label: schema.operations[label] for label in schema.operations})
+    return schema.links
 
 
 def element(name, type_, **attributes):
@@ -133,6 +133,20 @@ SIZE = '<xs:element name="size"><xs:simpleType><xs:restriction base="xs:int"/></
             {"OpenTicket": (SUBJECT, CODE + TOTAL + CODE), "CloseTicket": (CODE + SUBJECT + CODE, "")},
             [BodyLink(OPEN, CLOSE, {"ticket": "ticket"})],
         ),
+        (
+            {"CloseTicket": (element("ticket", "tns:Code", fixed=FIRST) + element("queue", "xs:int"), "")},
+            [BodyLink(OPEN, CLOSE, {"queue": "item/queue"})],
+        ),
+        ({"GetReceipt": (element("receipt", "tns:Code", fixed="R-00000000000a"), "")}, [CLOSE_LINK]),
+        ({"OpenTicket": (element("subject", "xs:string", fixed="New"), SUBJECT), "CloseTicket": (SUBJECT, "")}, []),
+        (
+            {
+                "types": tickets.TYPES + element("kind", "xs:string", abstract="true"),
+                "OpenTicket": (SUBJECT, element("kind", "xs:string")),
+                "CloseTicket": ('<xs:element ref="tns:kind" minOccurs="0"/>', ""),
+            },
+            [],
+        ),
     ],
     ids=[
         "tickets",
@@ -147,6 +161,10 @@ SIZE = '<xs:element name="size"><xs:simpleType><xs:restriction base="xs:int"/></
         "types-of-their-own",
         "same-name-at-several-depths",
         "repeated-names",
+        "one-of-the-values-is-fixed",
+        "fixed-value",
+        "only-repeats-a-fixed-value",
+        "abstract-element",
     ],
 )
 def test_infer_links(operations, expected):
@@ -175,6 +193,20 @@ PERSON = text_type("Person", attribute("realm", "xs:string", use="required"))
 OWNER = element("owner", "tns:Person")
 
 
+def restricted_type(base, kind, content):
+    return (
+        f'<xs:complexType name="Restricted"><xs:{kind}Content><xs:restriction base="tns:{base}">{content}'
+        f"</xs:restriction></xs:{kind}Content></xs:complexType>"
+    )
+
+
+def restricted_folder(id_):
+    return restricted_type("Folder", "complex", f"<xs:sequence>{element('title', 'xs:string')}</xs:sequence>{id_}")
+
+
+ONE_ID = restricted_folder(attribute("id", "xs:string", use="required", fixed="1"))
+
+
 @pytest.mark.parametrize(
     ("types", "returned", "taken", "expected"),
     [
@@ -195,6 +227,28 @@ OWNER = element("owner", "tns:Person")
         (PERSON, OWNER, element("owner", "tns:Person", maxOccurs="2"), None),
         (PERSON.replace("<xs:complexType", '<xs:complexType abstract="true"'), OWNER, OWNER, None),
         (object_type("Person", content=""), OWNER, OWNER, None),
+        (PERSON, OWNER, element("owner", "tns:Person", fixed="U-1"), None),
+        (
+            PERSON + element("owner", "tns:Person", abstract="true"),
+            OWNER,
+            '<xs:element ref="tns:owner" minOccurs="0"/>',
+            None,
+        ),
+        (FOLDER + ONE_ID, FOLDER_ELEMENT, TARGET, None),
+        (
+            FOLDER + restricted_folder(attribute("id", "tns:Priority", use="required")),
+            FOLDER_ELEMENT,
+            TARGET,
+            None,
+        ),
+        (FOLDER.replace("<xs:complexType", '<xs:complexType abstract="true"') + ONE_ID, FOLDER_ELEMENT, TARGET, None),
+        # The linked element has the declared type.
+        (
+            PERSON + restricted_type("Person", "simple", '<xs:enumeration value="U-1"/>'),
+            OWNER,
+            OWNER,
+            {"owner": "owner"},
+        ),
     ],
     ids=[
         "attribute",
@@ -214,6 +268,12 @@ OWNER = element("owner", "tns:Person")
         "list-of-texts-with-attributes",
         "abstract-type",
         "nothing-inside",
+        "fixed-text-with-attributes",
+        "abstract-element",
+        "derived-type-with-a-fixed-attribute",
+        "derived-type-with-fewer-values",
+        "abstract-type-with-a-fixed-attribute-in-the-derived-one",
+        "text-with-attributes-in-a-derived-type",
     ],
 )
 def test_infer_links_from_attributes(types, returned, taken, expected):
@@ -366,6 +426,11 @@ def test_value_from_a_response(resolve, path, content, expected):
             {"@realm": "users", "$value": "U-1"},
         ),
         (object_type("Person", attribute("age", "xs:int"), content=""), "<owner/>", UNRESOLVABLE),
+        (
+            text_type("Person", attribute("realm", "xs:string", fixed="users")),
+            '<owner realm="a">U-1</owner><owner realm="users">U-2</owner>',
+            {"@realm": "users", "$value": "U-2"},
+        ),
     ],
     ids=[
         "text-and-attribute",
@@ -378,6 +443,7 @@ def test_value_from_a_response(resolve, path, content, expected):
         "only-attributes",
         "attribute-with-a-namespace",
         "nothing-inside",
+        "another-value-of-a-fixed-attribute",
     ],
 )
 def test_text_with_attributes_from_a_response(resolve, type_, content, expected):
@@ -508,8 +574,21 @@ def test_invalid_request_with_linked_values():
         assert case.meta.generation.mode.is_negative
 
 
-def test_no_links():
-    schema = schemathesis.soap.from_file(orders.calculator_wsdl("http://127.0.0.1:1/soap"))
+@pytest.mark.parametrize(
+    "document",
+    [
+        orders.calculator_wsdl("http://127.0.0.1:1/soap"),
+        tickets.tickets_wsdl(
+            operations={
+                "OpenTicket": (SUBJECT, element("ref", "xs:ENTITY")),
+                "CloseTicket": (element("ref", "xs:ENTITY"), ""),
+            }
+        ),
+    ],
+    ids=["no-common-values", "request-that-cannot-be-generated"],
+)
+def test_no_links(document):
+    schema = schemathesis.soap.from_file(document)
     assert schema.apply_stateful_inference(None).total == 0
     with pytest.raises(NoLinksFound, match="No operations pass values to each other"):
         schema.as_state_machine()

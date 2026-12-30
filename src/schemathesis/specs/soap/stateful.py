@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.stateful.links import LinkedBodyStateMachine
     from schemathesis.schemas import APIOperation
     from schemathesis.specs.soap.content import Particle
+    from schemathesis.specs.soap.converter import RequestSchema
     from schemathesis.specs.soap.schemas import SoapSchema
     from schemathesis.specs.soap.wsdl import Message, Operation
 
@@ -76,7 +77,7 @@ class _Value:
     meaning: tuple[str, int]
 
 
-def infer_links(operations: Mapping[str, Operation]) -> list[BodyLink]:
+def infer_links(operations: Mapping[str, Operation], requests: Mapping[str, RequestSchema]) -> list[BodyLink]:
     """Links between operations by the values that mean the same in a response and a request.
 
     An operation that only returns what its own request has gives nothing new to others.
@@ -85,12 +86,18 @@ def infer_links(operations: Mapping[str, Operation]) -> list[BodyLink]:
         label: {value.path: value.meaning for value in _request_values(operation)}
         for label, operation in operations.items()
     }
+    fillable = {
+        label: {
+            path: meaning for path, meaning in meanings.items() if requests[label].takes_any_value(path.split("/", 1))
+        }
+        for label, meanings in requested.items()
+    }
     links = []
     for source, operation in operations.items():
         returned: dict[tuple[str, int], str] = {}
         for value in _response_values(operation):
             returned.setdefault(value.meaning, value.path)
-        for target, meanings in requested.items():
+        for target, meanings in fillable.items():
             if target == source:
                 continue
             fields = {path: returned[meaning] for path, meaning in meanings.items() if meaning in returned}
@@ -131,7 +138,7 @@ def _attribute_values(path: str, type_: XsdType) -> list[_Value]:
     return [
         _Value(f"{path}/{key}", attribute, (key, id(type_)))
         for key, attribute in _attributes(type_).items()
-        if attribute.use == "required" and attribute.fixed is None and _is_linkable(attribute.type)
+        if attribute.use == "required" and _is_linkable(attribute.type)
     ]
 
 
@@ -324,7 +331,7 @@ def _split_path(path: str) -> tuple[str, str | None]:
     return elements, f"{ATTRIBUTE_PREFIX}{name}" if separator else None
 
 
-def _read_text(text: str | None, type_: XsdSimpleType) -> str | int | None:
+def _read_text(text: str | None, type_: XsdSimpleType | XsdAttribute) -> str | int | None:
     if not text:
         return None
     try:
@@ -345,7 +352,7 @@ def _read_object(node: Element, type_: XsdComplexType) -> dict[str, JsonValue] |
         written = node.get(attribute.name)
         if written is None and attribute.use != "required":
             continue
-        value = _read_text(written, attribute.type)
+        value = _read_text(written, attribute)
         if value is None:
             return None
         values[key] = value
@@ -391,7 +398,7 @@ def create_state_machine(schema: SoapSchema, feedback: FeedbackSources | None = 
 
 
 def _no_links(schema: SoapSchema) -> NoLinksFound:
-    if infer_links(schema.operations):
+    if schema.links_between(schema.operations):
         return NoLinksFound(
             "All operations that pass values to each other are excluded by filters",
             "Review your filters to include linked operations",

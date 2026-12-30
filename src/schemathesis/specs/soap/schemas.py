@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import string
 from collections import Counter
-from collections.abc import Callable, Generator, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, NoReturn, Self
@@ -764,8 +764,13 @@ class SoapSchema(BaseSchema):
     @cached_property
     def links(self) -> list[BodyLink]:
         """Links between the operations that filters leave."""
-        labels = [result.ok().label for result in self.get_all_operations() if isinstance(result, Ok)]
-        return infer_links({label: self.operations[label] for label in labels})
+        return self.links_between(result.ok().label for result in self.get_all_operations() if isinstance(result, Ok))
+
+    def links_between(self, labels: Iterable[str]) -> list[BodyLink]:
+        """Links between the given operations, without those whose requests cannot be generated."""
+        requests = {label: self._request_schema(label) for label in labels}
+        supported = {label: request for label, request in requests.items() if isinstance(request, RequestSchema)}
+        return infer_links({label: self.operations[label] for label in supported}, supported)
 
     @cached_property
     def _links_by_source(self) -> dict[str, list[BodyLink]]:
