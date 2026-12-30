@@ -24,7 +24,7 @@ from schemathesis.core import NOT_SET, Body, NotSet, media_types
 from schemathesis.core.errors import IncorrectUsage, SerializationNotPossible, is_read_timeout, read_timeout_error
 from schemathesis.core.file_samples import MEDIA_TYPE_FILE_SAMPLES
 from schemathesis.core.jsonschema import get_types, resolve_ref_in_bundle_of
-from schemathesis.core.jsonschema.types import JsonSchemaObject, declared_types
+from schemathesis.core.jsonschema.types import JsonSchemaObject
 from schemathesis.core.output.sanitization import sanitize_url
 from schemathesis.core.rate_limit import ratelimit
 from schemathesis.core.transforms import to_wire_text
@@ -37,6 +37,7 @@ from schemathesis.core.transport import (
 )
 from schemathesis.generation.overrides import Override
 from schemathesis.transport import BaseTransport, SerializationContext, retry_on_transport_errors
+from schemathesis.transport.multipart import FormField, default_positional_content_type, holds_bytes
 from schemathesis.transport.prepare import (
     body_with_credentials,
     drops_auth,
@@ -676,28 +677,6 @@ def _positional_entry(container: Mapping[str, object], prefix_key: str, rest_key
     return entry if isinstance(entry, dict) else {}
 
 
-def _default_part_content_type(schema: JsonSchemaObject, root_schema: JsonSchemaObject) -> str:
-    # An array item is one part, so an array of primitives is JSON too, unlike a named field sent as repeated parts.
-    if any(
-        all(_declares_structure(resolve_ref_in_bundle_of(branch, root_schema)) for branch in group)
-        for group in _alternative_groups(schema)
-    ):
-        return "application/json"
-    if _holds_bytes(schema):
-        return "application/octet-stream"
-    return "text/plain"
-
-
-def _holds_bytes(schema: JsonSchemaObject) -> bool:
-    """Whether a part is raw bytes: a value of any type, or an encoded or binary string."""
-    return "type" not in schema or _declares_binary(schema)
-
-
-def _declares_binary(schema: JsonSchemaObject) -> bool:
-    """Whether the schema describes bytes: a `contentEncoding` or `format: binary` string, or a Swagger 2.0 file."""
-    return "contentEncoding" in schema or schema.get("format") == "binary" or schema.get("type") == "file"
-
-
 def _encode_positional_parts(
     ctx: SerializationContext,
     items: list[object],
@@ -713,7 +692,7 @@ def _encode_positional_parts(
         item_schema = resolve_ref_in_bundle_of(_positional_entry(schema, "prefixItems", "items", index), root_schema)
         # Without a declared content type, the item schema picks the default; with several, the first is sent.
         content_type = next(iter(media_types.parse_list(encoding.get("contentType"))), None)
-        content_type = content_type or _default_part_content_type(item_schema, root_schema)
+        content_type = content_type or default_positional_content_type(item_schema, root_schema)
         content: Body
         if isinstance(item, list) and media_types.is_multipart(content_type):
             # A nested multipart document takes the encodings of its own parts from this item's encoding.
@@ -728,70 +707,6 @@ def _encode_positional_parts(
     return payload.getvalue(), boundary
 
 
-def _part_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    # An array part takes the default of its items; absent or `{}` items default to bytes like any untyped part.
-    items = schema.get("items")
-    if isinstance(items, dict):
-        return items
-    if [ty for ty in get_types(schema) if ty != "null"] == ["array"]:
-        return {}
-    return schema
-
-
-def _declares_structure(schema: dict[str, Any]) -> bool:
-    types = declared_types(schema)
-    if types is not None:
-        return not types.isdisjoint({"object", "array"})
-    return "properties" in schema or "items" in schema or "additionalProperties" in schema
-
-
-def _part_declares(schema: dict[str, Any], declares: Callable[[dict[str, Any]], bool]) -> bool:
-    """Whether every schema in at least one of the part's alternative groups passes `declares`."""
-    return any(all(declares(_part_schema(branch)) for branch in group) for group in _alternative_groups(schema))
-
-
-def _alternative_groups(schema: dict[str, Any]) -> list[list[dict[str, Any]]]:
-    """Groups to test: the schema alone, each `allOf` member alone, the non-null `anyOf`/`oneOf` branches together."""
-    groups = [[schema]]
-    all_of = schema.get("allOf")
-    if isinstance(all_of, list):
-        groups.extend([branch] for branch in all_of if isinstance(branch, dict))
-    # Optional fields declare their structure in an `anyOf` branch next to `null`; a mixed union may hold raw text.
-    for keyword in ("anyOf", "oneOf"):
-        branches = schema.get(keyword)
-        if isinstance(branches, list):
-            alternatives = [branch for branch in branches if isinstance(branch, dict) and branch.get("type") != "null"]
-            if alternatives:
-                groups.append(alternatives)
-    return groups
-
-
-def _field_content_types(ctx: SerializationContext, properties: Mapping[str, object]) -> dict[str, str]:
-    """Multipart field names mapped to their content types, declared via `encoding` or defaults."""
-    operation = ctx.case.operation
-    selected = ctx.case.multipart_content_types or {}
-    result: dict[str, str] = {}
-    body = operation.get_body_for_media_type(ctx.case.media_type or "multipart/form-data")
-    if body is None:
-        return result
-    for name in body.definition.get("encoding", {}):
-        # Without a recorded choice, a part is sent with the first listed media type.
-        content_type = selected.get(name) or next(iter(body.get_property_content_types(name)), None)
-        if content_type is not None:
-            result[name] = content_type
-    for name, prop in properties.items():
-        # Swagger 2.0 arrays are joined into plain text.
-        if name in result or name in body.form_arrays or not isinstance(prop, dict):
-            continue
-        # Default nested-object / array form-parts to JSON so the wire payload is parsable.
-        if _part_declares(prop, _declares_structure):
-            result[name] = "application/json"
-        # Binary and untyped parts default to bytes; receivers read a part without a media type as text.
-        elif _part_declares(prop, _declares_binary) or not _part_declares(prop, lambda part: "type" in part):
-            result[name] = "application/octet-stream"
-    return result
-
-
 def _is_already_serialized(value: object) -> bool:
     """Whether the value is already in a form that can be sent as a multipart part."""
     if isinstance(value, (bytes, str, Binary)):
@@ -799,12 +714,6 @@ def _is_already_serialized(value: object) -> bool:
     if isinstance(value, list):
         return all(isinstance(item, (bytes, str, Binary)) for item in value)
     return False
-
-
-def _form_properties(ctx: SerializationContext) -> dict[str, Any]:
-    """Return the schemas of multipart properties, with `$ref` resolved."""
-    body = ctx.case.operation.get_body_for_media_type(ctx.case.media_type or "multipart/form-data")
-    return {} if body is None else body.form_properties
 
 
 def _serialize_part_value(
@@ -827,7 +736,7 @@ def _serialize_part_value(
         return content, f"{main}/{sub}; boundary={boundary}"
     pair = REQUESTS_TRANSPORT.get_first_matching_media_type(content_type)
     if pair is None:
-        if _holds_bytes(schema):
+        if holds_bytes(schema):
             # Raw bytes need no serializer, so they go out as they are under any media type, e.g. `image/jpg`.
             return serialize_binary(value), content_type
         if not isinstance(value, list) and "array" in get_types(schema):
@@ -852,18 +761,14 @@ def _serialize_part_value(
 
 
 def _serialize_form_field(
-    ctx: SerializationContext, value: object, schema: JsonSchemaObject, name: str, content_type: str
+    ctx: SerializationContext, value: object, field: FormField, name: str, content_type: str
 ) -> tuple[object, str]:
     """Serialize a named form field, whose array items are separate parts under the field's media type."""
-    if isinstance(value, list):
-        # Optional arrays declare the array alone in an `anyOf` branch next to `null`.
-        for group in _alternative_groups(schema):
-            branch = group[0]
-            items = branch.get("items", {})
-            if len(group) == 1 and "type" in branch and "array" in get_types(branch) and isinstance(items, dict):
-                # The field's media type describes each item, e.g. one JSON document per item.
-                return [_serialize_part_value(ctx, item, items, name, content_type)[0] for item in value], content_type
-    return _serialize_part_value(ctx, value, schema, name, content_type)
+    item_schema = field.item_schema if isinstance(value, list) else None
+    if isinstance(value, list) and item_schema is not None:
+        # The field's media type describes each item, e.g. one JSON document per item.
+        return [_serialize_part_value(ctx, item, item_schema, name, content_type)[0] for item in value], content_type
+    return _serialize_part_value(ctx, value, field.schema, name, content_type)
 
 
 def prepare_multipart_parts(
@@ -872,18 +777,23 @@ def prepare_multipart_parts(
     """Split a form payload into file parts and plain form fields."""
     # Fields are replaced with their wire form; the case body must keep its generated values.
     value = dict(value)
-    properties = _form_properties(ctx)
-    content_types = _field_content_types(ctx, properties)
-    for name, content_type in content_types.items():
-        if name in value:
-            schema = properties.get(name)
-            value[name], content_types[name] = _serialize_form_field(
-                ctx, value[name], schema if isinstance(schema, dict) else {}, name, content_type
-            )
-    multipart = _prepare_form_data(value)
+    operation = ctx.case.operation
+    media_type = ctx.case.media_type or "multipart/form-data"
+    selected = ctx.case.multipart_content_types or {}
+    content_types = {}
+    body = operation.get_body_for_media_type(media_type)
+    if body is not None:
+        encoding = body.definition.get("encoding", {})
+        for name, field in body.form_fields.items():
+            # Without a recorded choice, a part is sent with the first listed media type.
+            content_type = (selected.get(name) if name in encoding else None) or field.content_type
+            if content_type is None:
+                continue
+            if name in value:
+                value[name], content_type = _serialize_form_field(ctx, value[name], field, name, content_type)
+            content_types[name] = content_type
     # Surface auto-discovered per-part content types on the wire; case-level overrides still win.
-    selected = {**content_types, **(ctx.case.multipart_content_types or {})}
-    return ctx.case.operation.prepare_multipart(multipart, ctx.case.media_type or "multipart/form-data", selected)
+    return operation.prepare_multipart(_prepare_form_data(value), media_type, {**content_types, **selected})
 
 
 @REQUESTS_TRANSPORT.serializer("multipart/form-data", "multipart/mixed")

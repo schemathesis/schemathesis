@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from schemathesis.core.file_samples import file_extension
-from schemathesis.core.jsonschema import iter_branches
 from schemathesis.core.media_types import is_form, is_multipart
+from schemathesis.transport.multipart import is_sent_as_file
 from schemathesis.transport.serialization import Binary
 
 if TYPE_CHECKING:
@@ -44,43 +44,13 @@ def prepare_multipart_v2(
     for name, value in form_data.items():
         parameter_schema = known_fields.get(name)
         is_file = isinstance(parameter_schema, dict) and (
-            parameter_schema.get("type") == "file" or _is_file_part(parameter_schema)
+            parameter_schema.get("type") == "file" or is_sent_as_file(parameter_schema)
         )
         if is_file or sends_multipart or parameter_schema is None:
             add_part(name, value, is_file)
         else:
             data[name] = value
     return files or None, data or None
-
-
-def _is_file_part(property_schema: object) -> bool:
-    """Whether a form property is sent as a file, with a filename in its `Content-Disposition`."""
-    return any(_declares_file(schema) for schema in _alternatives(property_schema))
-
-
-def _holds_file_items(property_schema: object) -> bool:
-    """Whether a form array property sends each item as a file."""
-    return any(
-        _declares_file(schema.get("items")) for schema in _alternatives(property_schema) if isinstance(schema, dict)
-    )
-
-
-def _alternatives(property_schema: object) -> list[object]:
-    # Optional uploads declare the file in one `anyOf` branch next to `null`.
-    branches = iter_branches(property_schema, ("anyOf", "oneOf", "allOf")) if isinstance(property_schema, dict) else ()
-    return [property_schema, *branches]
-
-
-def _declares_file(schema: object) -> bool:
-    if not isinstance(schema, dict):
-        return False
-    # OpenAPI 3.1 writes `format: binary` as `contentMediaType: application/octet-stream` and `format: byte` as
-    # `contentEncoding: base64`. Any other media type annotates string content and stays a plain form field.
-    return (
-        schema.get("format") in ("binary", "base64")
-        or schema.get("contentMediaType") == "application/octet-stream"
-        or schema.get("contentEncoding") == "base64"
-    )
 
 
 def _filename(name: str, value: object) -> str:
@@ -98,9 +68,9 @@ def prepare_multipart_v3(
 ) -> tuple[list[tuple[str, Any]] | None, dict[str, Any] | None]:
     files: list[tuple[str, Any]] = []
     body_param = operation.get_body_for_media_type(media_type)
-    properties = body_param.form_properties if body_param is not None else {}
+    fields = body_param.form_fields if body_param is not None else {}
     for name, value in form_data.items():
-        property_schema = properties.get(name)
+        field = fields.get(name)
         content_type = None
         if selected_content_types and name in selected_content_types:
             content_type = selected_content_types[name]
@@ -108,9 +78,9 @@ def prepare_multipart_v3(
             content_type = next(iter(body_param.get_property_content_types(name)), None)
 
         if isinstance(value, list):
-            items, is_file = value, _holds_file_items(property_schema)
+            items, is_file = value, field is not None and field.holds_files
         else:
-            items, is_file = [value], _is_file_part(property_schema)
+            items, is_file = [value], field is not None and field.is_file
         declared = body_param.get_property_filename(name) if body_param and is_file else None
         for item in items:
             filename = (declared or _filename(name, item)) if is_file else None
