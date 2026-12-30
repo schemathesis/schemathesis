@@ -8,7 +8,6 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Literal, TypeGuard, get_args
 
-from schemathesis.config._env import resolve
 from schemathesis.config._error import ConfigError
 from schemathesis.core.transforms import format_body_path
 
@@ -224,9 +223,7 @@ def pair_groups(
 
 def _parse_one_dictionary(name: str, payload: dict, *, base_dir: str | None) -> DictionaryDefinition:
     if "values" in payload:
-        entries = tuple(
-            DictionaryEntry(value=resolve(item), index=index) for index, item in enumerate(payload["values"])
-        )
+        entries = tuple(DictionaryEntry(value=item, index=index) for index, item in enumerate(payload["values"]))
         return DictionaryDefinition(name=name, entries=entries, source_kind="values", source_path=None)
     if "from-operation" in payload:
         return DictionaryDefinition(
@@ -236,7 +233,7 @@ def _parse_one_dictionary(name: str, payload: dict, *, base_dir: str | None) -> 
             source_path=None,
             source=_parse_operation_source(name, payload),
         )
-    path_str: str = resolve(payload["from-file"])
+    path_str: str = payload["from-file"]
     resolved = _resolve_dictionary_path(path_str, base_dir=base_dir)
     file_entries = _parse_libfuzzer_file(resolved, name=name)
     if not file_entries:
@@ -265,7 +262,7 @@ def _parse_operation_source(name: str, payload: dict) -> OperationSource:
         if isinstance(value, dict):
             parameters[key] = ParameterDictionaryBinding(dictionary=value["dictionary"], probability=1.0)
         else:
-            parameters[key] = resolve(value)
+            parameters[key] = value
     return OperationSource(
         operation=payload["from-operation"], pointer=payload["pointer"], parameters=parameters, query=query
     )

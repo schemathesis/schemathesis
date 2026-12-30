@@ -4277,7 +4277,7 @@ def differential(ctx, response, case):
     ]
 
 
-def test_replay_reruns_class_based_check_with_configured_arguments(cli, ctx, snapshot_cli):
+def test_replay_reruns_class_based_check_with_configured_arguments(cli, ctx, snapshot_cli, monkeypatch):
     app = ctx.openapi.make_flask_app({"/quote": {"get": {}}})
 
     @app.route("/quote")
@@ -4301,7 +4301,8 @@ class SameAsCandidate:
         assert candidate.json() == response.json(), f"Candidate returned {candidate.json()}"
 """
     )
-    config = {"checks": {"SameAsCandidate": {"candidate_url": f"{api.base_url}/v2"}}}
+    monkeypatch.setenv("CANDIDATE_HOST", api.base_url)
+    config = {"checks": {"SameAsCandidate": {"candidate_url": "${CANDIDATE_HOST}/v2"}}}
     cli.run(
         api.schema_url, "-c", "SameAsCandidate", "--phases=fuzzing", "--max-examples=1", hooks=module, config=config
     )

@@ -114,10 +114,11 @@ class OpenApiAuthFlow:
         assert register is not None
         schema.bootstrapped_credentials = {spec.login_operation: credentials}
         config = DynamicTokenAuthConfig(
-            path=spec.login_path, payload_content_type=spec.login_media_type, extract_selector=spec.token_pointer
+            path=spec.login_path,
+            payload=credentials,
+            payload_content_type=spec.login_media_type,
+            extract_selector=spec.token_pointer,
         )
-        # Generated credentials are literal values, not `${NAME}` placeholders.
-        config.payload = credentials
         schema.bootstrapped_auth = {spec.target_scheme: config}
         schema.security.use_signed_up_account(
             spec.target_scheme,

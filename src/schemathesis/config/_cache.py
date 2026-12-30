@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve
 
 
 @dataclass(repr=False, slots=True)
@@ -15,8 +14,7 @@ class CacheConfig(DiffBase):
 
     def __init__(self, *, enabled: bool = True, directory: str | None = None) -> None:
         self.enabled = enabled
-        resolved = resolve(directory)
-        self.directory = Path(resolved) if resolved is not None else None
+        self.directory = Path(directory) if directory is not None else None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> CacheConfig:

@@ -11,7 +11,6 @@ from schemathesis.config._auth import AuthConfig
 from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve, resolve_headers
 from schemathesis.config._error import ConfigError
 from schemathesis.config._generation import GenerationConfig
 from schemathesis.config._parameters import load_parameters
@@ -393,17 +392,17 @@ class OperationConfig(DiffBase):
         return cls(
             filter_set=filter_set,
             enabled=data.get("enabled", True),
-            headers=resolve_headers(data),
-            proxy=resolve(data.get("proxy")),
+            headers=data.get("headers"),
+            proxy=data.get("proxy"),
             continue_on_failure=data.get("continue-on-failure", None),
-            tls_verify=resolve(data.get("tls-verify")),
-            rate_limit=resolve(data.get("rate-limit")),
+            tls_verify=data.get("tls-verify"),
+            rate_limit=data.get("rate-limit"),
             max_redirects=data.get("max-redirects"),
             max_stream_events=data.get("max-stream-events"),
             request_timeout=data.get("request-timeout"),
             request_retries=parse_request_retries(data.get("request-retries")),
-            request_cert=resolve(data.get("request-cert")),
-            request_cert_key=resolve(data.get("request-cert-key")),
+            request_cert=data.get("request-cert"),
+            request_cert_key=data.get("request-cert-key"),
             parameters=load_parameters(data, dictionaries=dictionaries or {}),
             warnings=warnings,
             auth=AuthConfig.from_dict(data.get("auth", {})),

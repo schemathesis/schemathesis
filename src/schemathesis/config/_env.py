@@ -38,17 +38,10 @@ def resolve(value: Any) -> Any:
     return resolved
 
 
-def resolve_headers(data: dict[str, Any]) -> dict | None:
-    """The `headers` table of a config section with `${NAME}` placeholders resolved; `None` without one."""
-    if "headers" not in data:
-        return None
-    return {resolve(key): resolve(value) for key, value in data["headers"].items()}
-
-
 def resolve_nested(value: Any) -> Any:
-    """Resolve `${NAME}` placeholders in every string inside lists and tables."""
+    """Resolve `${NAME}` placeholders in every string inside lists and tables, keys included."""
     if isinstance(value, dict):
-        return {key: resolve_nested(item) for key, item in value.items()}
+        return {resolve(key): resolve_nested(item) for key, item in value.items()}
     if isinstance(value, list):
         return [resolve_nested(item) for item in value]
     return resolve(value)
