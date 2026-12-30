@@ -838,6 +838,7 @@ def _coverage_context(
     *,
     is_required: bool,
     media_type: tuple[str, str] | None = None,
+    describes_whole_location: bool = False,
 ) -> CoverageContext:
     is_xml = media_type is not None and media_types.is_xml_parts(media_type)
     return CoverageContext(
@@ -854,6 +855,7 @@ def _coverage_context(
         update_pattern=run.update_pattern,
         alphabet=alphabet_for(location, run.generation_config, is_xml=is_xml),
         allow_extra_parameters=run.generation_config.allow_extra_parameters,
+        describes_whole_location=describes_whole_location,
     )
 
 
@@ -1601,7 +1603,14 @@ def _location_combinations(
     def negative(combination: dict[str, Any], dedup: Dedup) -> Generator[Case, None, None]:
         schema = _combination_schema(combination, required, parameter_set)
         declared = _container_without_wire_bounds(schema, parameter_set)
-        context = _coverage_context(run, schema, location, [GenerationMode.NEGATIVE], is_required=bool(required))
+        context = _coverage_context(
+            run,
+            schema,
+            location,
+            [GenerationMode.NEGATIVE],
+            is_required=bool(required),
+            describes_whole_location=True,
+        )
         iterator = cover_schema_iter(context, schema)
         if declared is not None:
             iterator = _drop_negatives_the_schema_accepts(iterator, declared, run.validator_cls)
