@@ -1649,6 +1649,30 @@ def _restrict_node(node: _Node, length: int, limit: int) -> list[_Node] | None:
     return None
 
 
+def _split_repeat_length(
+    inner: int, length: int, min_count: int, max_count: int
+) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """Two body lengths and how often to repeat each one to get `length` characters in total.
+
+    Splits that need three different body lengths are not found.
+    """
+    shortest = (inner & -inner).bit_length() - 1
+    max_count = min(max_count, length // max(shortest, 1))
+    for count in range(min_count, max(min_count, max_count) + 1):
+        # The body lengths closest to an even split, from below and from above.
+        shorter = (inner & ((1 << (length // count + 1)) - 1)).bit_length() - 1
+        even = -(-length // count)
+        above = inner >> even
+        longer = even + (above & -above).bit_length() - 1
+        missing = length - count * shorter
+        if missing == 0:
+            return (longer, 0), (shorter, count)
+        longer_count, remainder = divmod(missing, longer - shorter)
+        if remainder == 0:
+            return (longer, longer_count), (shorter, count - longer_count)
+    return None
+
+
 def _restrict_repeat(value: _RepeatValue, length: int, limit: int) -> list[_Node] | None:
     min_repeat, max_repeat, subpattern = value
     body = list(subpattern)
@@ -1663,14 +1687,15 @@ def _restrict_repeat(value: _RepeatValue, length: int, limit: int) -> list[_Node
         return None
     if length == 0:
         return [] if min_repeat == 0 or lowest == 0 else None
-    # Only gapless body lengths split evenly across repetitions; other shapes would need a search.
-    if highest == 0 or inner != ((1 << (highest - lowest + 1)) - 1) << lowest:
+    has_gaps = inner != ((1 << (highest - lowest + 1)) - 1) << lowest
+    # Values drawn for a lookahead repeat its text, so they miss the length computed here.
+    if has_gaps and _is_position_dependent(body):
         return None
-    # `length` came off this repeat's own reachable set, so a count that fits always exists.
-    count = max(min_repeat, 1, -(-length // highest))
-    base, remainder = divmod(length, count)
+    pieces = _split_repeat_length(inner, length, max(min_repeat, 1, -(-length // highest)), max_repeat)
+    if pieces is None:
+        return None
     parts: list[_Node] = []
-    for piece_length, piece_count in ((base + 1, remainder), (base, count - remainder)):
+    for piece_length, piece_count in pieces:
         if piece_count == 0 or piece_length == 0:
             continue
         piece = _restrict_nodes(body, piece_length, limit)
