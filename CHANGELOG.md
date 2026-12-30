@@ -63,6 +63,7 @@
 - Header changes in `before_call`, `map_*` and `flatmap_*` hooks ignored for headers set via `--header` or config.
 - Hangs and exhausted memory in negative testing when many schemas refer to each other.
 - `filter_too_much` errors and always-empty request bodies for `application/x-www-form-urlencoded` with a `string` schema.
+- `filter_too_much` errors in negative mode for form bodies whose fields accept any text.
 - Operations skipped in negative mode when a hook drops one of several parameter locations.
 - Valid parameter values in negative fuzzing-phase test cases, like lists for nullable query strings.
 - `filter_too_much` errors in negative mode for parameters that accept any text.

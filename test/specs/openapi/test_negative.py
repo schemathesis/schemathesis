@@ -994,8 +994,9 @@ def test_xml_null_is_not_negative_if_its_empty_form_is_valid(ctx, definition, re
         ("3.2.0", {"itemSchema": True}, False),
         ("3.2.0", {"itemSchema": {"type": "integer"}}, True),
         ("3.1.0", {"schema": {"type": "object"}}, True),
+        ("3.1.0", {"schema": {"required": ["id"]}}, True),
     ],
-    ids=["any-item", "true-item", "integer-item", "single-record-object"],
+    ids=["any-item", "true-item", "integer-item", "single-record-object", "single-record-untyped-object"],
 )
 def test_json_sequence_body_is_negatable_only_with_violations_on_the_wire(ctx, version, media_type_object, expected):
     # A non-array value goes out as one record, so with every item allowed any body reads as a valid stream.
@@ -1021,7 +1022,10 @@ def test_json_sequence_body_is_negatable_only_with_violations_on_the_wire(ctx, v
         ({"$ref": "#/components/schemas/Text"}, False),
         ({"type": "string", "minLength": 1}, True),
         ({"$ref": "#/components/schemas/Code"}, True),
-        ({"type": "object"}, True),
+        ({"type": "string", "format": "objectid"}, False),
+        ({"type": "string", "pattern": ".*"}, False),
+        ({"type": "object", "required": ["id"]}, True),
+        ({"properties": {"id": {"type": "integer"}}, "required": ["id"]}, True),
     ],
     ids=[
         "string",
@@ -1030,7 +1034,10 @@ def test_json_sequence_body_is_negatable_only_with_violations_on_the_wire(ctx, v
         "referenced-string",
         "min-length",
         "referenced-min-length",
+        "unknown-format",
+        "pattern-of-any-text",
         "object",
+        "untyped-object",
     ],
 )
 def test_text_body_is_negatable_only_by_its_constraints(ctx, media_type, schema, expected):
@@ -1042,6 +1049,29 @@ def test_text_body_is_negatable_only_by_its_constraints(ctx, media_type, schema,
         version="3.1.0",
     )
     assert [body.is_negatable for body in operation.body] == [expected]
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "object"},
+        {"type": "object", "properties": {"name": {"type": "string"}, "id": {"type": "string", "format": "objectid"}}},
+        {"type": "object", "additionalProperties": {"type": "string"}},
+    ],
+    ids=["any-fields", "optional-strings", "map-of-strings"],
+)
+def test_form_accepting_any_fields_leaves_nothing_to_negate(ctx, schema):
+    operation = ctx.openapi.load_operation(
+        "POST /contact",
+        {"requestBody": ctx.openapi.request_body(schema, media_type="application/x-www-form-urlencoded")},
+    )
+    operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+
+    with pytest.raises(SkipTest, match="Impossible to generate negative test cases"):
+
+        @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
+        def test(case):
+            pass
 
 
 @pytest.mark.hypothesis_nested
