@@ -549,6 +549,7 @@ class CoverageContext:
         "media_type",
         "generation_modes",
         "is_required",
+        "describes_whole_location",
         "current_path",
         "custom_formats",
         "validator_cls",
@@ -578,12 +579,15 @@ class CoverageContext:
         alphabet: Alphabet | None = None,
         allow_extra_parameters: bool = True,
         session: GenerationSession | None = None,
+        describes_whole_location: bool = False,
     ) -> None:
         self.root_schema = root_schema
         self.location = location
         self.media_type = media_type
         self.generation_modes = generation_modes if generation_modes is not None else list(GenerationMode)
         self.is_required = is_required
+        # The root schema has one property per parameter of the location, instead of being one parameter's schema.
+        self.describes_whole_location = describes_whole_location
         self.current_path = "/"
         self.custom_formats = custom_formats
         self.validator_cls = validator_cls
@@ -718,6 +722,7 @@ class CoverageContext:
         child.media_type = self.media_type
         child.generation_modes = generation_modes
         child.is_required = self.is_required
+        child.describes_whole_location = self.describes_whole_location
         child.current_path = current_path
         child.custom_formats = self.custom_formats
         child.validator_cls = self.validator_cls
@@ -732,6 +737,13 @@ class CoverageContext:
         child.walk_depths = self.walk_depths
         child.value_depths = self.value_depths
         return child
+
+    def is_at_parameter_type(self) -> bool:
+        """Whether the walk is at the `type` of a whole parameter, not of a value inside it."""
+        if not self.describes_whole_location:
+            return self.current_path == "/type"
+        name = self.current_path.removeprefix("/properties/").removesuffix("/type")
+        return self.current_path == f"/properties/{name}/type" and name in self.root_schema["properties"]
 
     def generate_from(self, strategy: st.SearchStrategy) -> Any:
         return cached_draw(self.session, strategy)
@@ -4554,10 +4566,12 @@ def _negative_type(
     # Form parts send every value as text, so non-strings read as valid strings.
     if "string" in types and ctx.wire.is_form_body():
         return
-    # Parameter shapes recur across operations; the key omits the path, which only labels yielded values.
+    is_whole_parameter = ctx.is_at_parameter_type()
+    # Parameter shapes recur across operations; the rest of the path only labels yielded values.
     try:
         cache_key = (
             "negative_type",
+            is_whole_parameter,
             tuple(sorted(types)),
             ctx.schema_key(schema),
             ctx.location,
@@ -4675,7 +4689,7 @@ def _negative_type(
     # Spring reads a blank numeric parameter as null; a path segment stays non-empty with a single space.
     if (
         ctx.wire.is_in_url()
-        and ctx.current_path == "/type"
+        and is_whole_parameter
         and {"integer", "number"} & set(types)
         and {"string", "null"} <= strategies.keys()
     ):

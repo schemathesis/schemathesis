@@ -8184,6 +8184,53 @@ def test_numeric_parameter_is_sent_blank(ctx):
     ] == [CoverageScenario.INCORRECT_TYPE]
 
 
+def test_numeric_parameters_are_sent_blank_after_an_operation_with_a_nested_number(ctx):
+    number = {"type": "number"}
+    schema = ctx.openapi.load_schema(
+        {
+            "/filter": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter("query", "where", {"type": "object", "properties": {"price": number}})
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+            "/items": {
+                "get": {
+                    "parameters": [
+                        ctx.openapi.parameter("query", "limit", number, required=False),
+                        ctx.openapi.parameter("query", "offset", number, required=False),
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
+        }
+    )
+    session = GenerationSession()
+
+    def blank_queries(path):
+        return [
+            case.query
+            for case in schema.iter_coverage_cases(
+                schema[path]["GET"],
+                generation_modes=[GenerationMode.NEGATIVE],
+                generation_config=schema.config.generation,
+                session=session,
+            )
+            if "" in case.query.values()
+        ]
+
+    blank_queries("/filter")
+
+    assert blank_queries("/items") == [
+        {"limit": "", "offset": "0"},
+        {"limit": "0", "offset": ""},
+        {"limit": ""},
+        {"offset": ""},
+    ]
+
+
 def test_nullable_numeric_query_parameter_is_not_sent_blank(ctx):
     operation = build_operation(
         ctx,
