@@ -7283,6 +7283,28 @@ def test_key_parameter_takes_keys_of_another_collection_writing_the_same_item_sc
     )
 
 
+def test_key_parameter_takes_keys_of_items_written_with_any_schema_of_its_collection(ctx):
+    kit_option, custom_option = (option_object(component_ref(name)) for name in ("KitOption", "CustomOption"))
+    paths = {
+        **operation_with_body("post", "/products/options", "200", kit_option, {"type": "integer"}),
+        **operation_with_body("put", "/kits/options/{optionId}", "204", kit_option, parameters=[OPTION_KEY]),
+        **operation_with_body("put", "/kits/options", "204", custom_option),
+    }
+    _, graph = analyze_dependencies(ctx, paths, components=OPTION_REQUEST_SCHEMAS)
+    assert links_into(graph, "#/paths/~1kits~1options~1{optionId}/put") == [
+        [
+            "#/paths/~1products~1options/post",
+            "200",
+            {
+                "operationRef": "#/paths/~1kits~1options~1{optionId}/put",
+                "parameters": {"path.optionId": "$response.body#"},
+                "requestBody": {"option": {"option_id": "$response.body#"}},
+                "x-schemathesis": {"is_inferred": True, "merge_body": True},
+            },
+        ]
+    ]
+
+
 def test_body_key_of_a_flat_collection_fills_the_same_item_under_its_parent(ctx):
     update = operation_with_body(
         "put",

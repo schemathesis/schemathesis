@@ -305,6 +305,7 @@
 - Up to 20% faster stateful testing when earlier responses provide thousands of reusable values.
 - Up to 1.7x faster processing of responses where many list items break the schema.
 - Up to 2% faster fuzzing of GraphQL APIs.
+- Up to 1.4x faster adding of inferred links on very large schemas.
 - Up to 8% faster fuzzing of APIs where many responses fail checks.
 - Up to 2x faster short runs in directories without a `.hypothesis` cache, like in CI.
 
