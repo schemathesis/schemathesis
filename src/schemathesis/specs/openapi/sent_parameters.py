@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping, Set
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 from schemathesis.core import media_types
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
+    bundled_target,
     collect_object_properties,
     iter_composed,
     make_validator,
@@ -459,6 +460,39 @@ def _sends_members_apart(parameter: OpenApiParameter) -> bool:
     )
 
 
+def read_object(
+    parameter: OpenApiParameter, container: Mapping[str, object], undeclared: Mapping[str, object] | None = None
+) -> object:
+    """The object a server gets from the members sent for a query parameter and the `undeclared` ones."""
+    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
+    members = {}
+    for name, value in {**(undeclared or {}), **(_sent_members(parameter, container) or {})}.items():
+        items = [_object_from_pairs([[name, text]], schema)[name] for text in query_texts(value)]
+        members[f"{parameter.name}[{name}]"] = items[0] if len(items) == 1 else items
+    merged = merge_bracketed_names(
+        members, {parameter.name: schema}, parameter.adapter.jsonschema_validator_cls, parameter.validation_schema
+    )
+    return merged.get(parameter.name, {})
+
+
+def names_of_members(parameter: OpenApiParameter, names: Set[str]) -> set[str]:
+    """The `names` that hold members of an object query parameter."""
+    if not _sends_members_apart(parameter):
+        return {name for name in names if name.startswith(f"{parameter.name}[")}
+    members = _member_schemas(parameter)
+    return {name for name in names if name.split("[", 1)[0] in members}
+
+
+def sends_undeclared_members_apart(parameter: OpenApiParameter) -> bool:
+    """Whether members an object query parameter does not declare are sent under their own names."""
+    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
+    return (
+        "object" in parameter_types(schema)
+        and schema.get("additionalProperties") is not False
+        and _sends_members_apart(parameter)
+    )
+
+
 def _sent_member_texts(parameter: OpenApiParameter, container: Mapping[str, object]) -> dict[str, object]:
     """Values sent for the declared members of an object query or cookie parameter."""
     members = _member_schemas(parameter)
@@ -598,3 +632,29 @@ def property_rules(schema: JsonSchemaObject) -> JsonSchemaObject:
         ]
     }
     return rules if bundled is None else {**rules, BUNDLE_STORAGE_KEY: bundled}
+
+
+def without_property_rules(schema: JsonSchemaObject, names: Collection[str]) -> JsonSchemaObject:
+    """`schema` that accepts any value of its declared properties `names`."""
+    if not names:
+        return schema
+    bundled = schema.get(BUNDLE_STORAGE_KEY) or {}
+    nodes = list(iter_composed(schema, bundled, ("allOf",)))
+    # Copies replace the originals only under `allOf`: other references need the original rules.
+    copy_names = {id(node): f"copy{index}" for index, node in enumerate(nodes)}
+
+    def refer_to_copy(node: JsonSchemaObject) -> JsonSchemaObject:
+        return {"$ref": f"#/{BUNDLE_STORAGE_KEY}/{copy_names[id(node)]}"}
+
+    copies: dict[str, JsonSchemaObject] = {}
+    for node in nodes:
+        copy = {keyword: value for keyword, value in node.items() if keyword != BUNDLE_STORAGE_KEY}
+        if "properties" in node:
+            copy["properties"] = {name: {} if name in names else value for name, value in node["properties"].items()}
+        if "allOf" in node:
+            copy["allOf"] = [refer_to_copy(branch) if isinstance(branch, dict) else branch for branch in node["allOf"]]
+        target = bundled_target(node["$ref"], bundled) if "$ref" in node else None
+        if isinstance(target, dict):
+            copy.update(refer_to_copy(target))
+        copies[copy_names[id(node)]] = copy
+    return {**refer_to_copy(schema), BUNDLE_STORAGE_KEY: {**bundled, **copies}}
