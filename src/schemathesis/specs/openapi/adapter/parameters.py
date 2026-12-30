@@ -2540,7 +2540,6 @@ class OpenApiParameterSet(ParameterSet):
         "_strategy_cache",
         "_base_strategy_cache",
         "_captured_strategy_cache",
-        "_strict_validator",
     )
 
     def __init__(
@@ -2565,7 +2564,6 @@ class OpenApiParameterSet(ParameterSet):
         self._base_strategy_cache: dict[tuple[frozenset[str], GenerationMode, StrategyCacheKey], st.SearchStrategy] = {}
         # The latest strategy with captured variants on top, reused until the variants change.
         self._captured_strategy_cache: dict[tuple[frozenset[str], GenerationMode], _CapturedStrategy] = {}
-        self._strict_validator: jsonschema_rs.Validator | NotSet = NOT_SET
 
     def add(self, parameter: OpenApiParameter) -> None:
         # An operation's own parameter is seen first and overrides a path item declaring the same name.
@@ -2604,11 +2602,6 @@ class OpenApiParameterSet(ParameterSet):
         if len(items) == len(self.items):
             return self
         return OpenApiParameterSet(self.location, items, adapter=self.adapter)
-
-    def get_strict_validator(self) -> jsonschema_rs.Validator:
-        if isinstance(self._strict_validator, NotSet):
-            self._strict_validator = make_validator(self.schema, self.adapter.jsonschema_validator_cls)
-        return self._strict_validator
 
     @property
     def schema(self) -> dict[str, Any]:

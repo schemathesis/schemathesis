@@ -14,12 +14,11 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 import schemathesis
 from schemathesis.auths import without_credentials
 from schemathesis.checks import CheckContext, CheckFunction
-from schemathesis.core import NOT_SET, media_types, string_to_boolean
+from schemathesis.core import NOT_SET, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
-    get_types,
     iter_branches,
     make_validator,
     property_schemas,
@@ -29,13 +28,11 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema, declares_type
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
 from schemathesis.core.mutations import Mutation, OperatorKind, render_mutations
 from schemathesis.core.parameters import (
     NAMED_PARAMETER_LOCATIONS,
-    PARAMETER_LOCATIONS,
     ParameterLocation,
-    plain_str_values,
 )
 from schemathesis.core.transforms import resolve_path, to_wire_text
 from schemathesis.core.transport import (
@@ -54,9 +51,8 @@ from schemathesis.generation.meta import (
     REQUEST_SHAPE_PROBES,
     CoveragePhaseData,
     CoverageScenario,
-    ExamplesPhaseData,
     FuzzingPhaseData,
-    StatefulPhaseData,
+    PhaseData,
     coverage_scenario,
 )
 from schemathesis.hooks import dispatch_classify_call_outcome
@@ -81,14 +77,12 @@ from schemathesis.specs.openapi._auth_retry import (
     set_invalid_auth,
 )
 from schemathesis.specs.openapi.sent_parameters import (
+    deep_object_member,
+    has_errors_at,
     items_read_as_valid,
-    member_reads_as_valid,
-    member_schemas,
-    path_text,
-    query_object_misses_required_member,
-    sent_member_texts,
+    merge_bracketed_names,
+    query_texts,
     sent_parameter_reads_as_valid,
-    sent_value,
 )
 from schemathesis.specs.openapi.serialization import (
     COLLECTION_FORMAT_DELIMITERS,
@@ -101,11 +95,9 @@ from schemathesis.specs.openapi.utils import (
     array_separator,
     coerce_wire_string,
     declared_methods,
-    numeric_wire_value_is_valid,
     object_pairs_from_text,
     parameter_types,
     parse_json_or_text,
-    reads_as_null,
     sent_text_is_valid,
     sibling_template_declares,
     wire_items_are_valid,
@@ -407,64 +399,118 @@ def _is_stringifying_media_type(media_type: str) -> bool:
     return media_types.is_sent_as_text_parts(media_types.parse(media_type)) or media_type == "application/octet-stream"
 
 
-def _declared_parameters_are_valid(case: Case, location: ParameterLocation) -> bool:
-    """Whether the only difference from a valid request at `location` is undeclared extras, which servers ignore."""
-    # Every non-body container defaults to an empty mapping, and the caller never passes `BODY`.
-    value = case.get_container(location)
-    assert isinstance(value, Mapping)
-    container = case.operation.get_parameter_set(location)
-    schema = container.schema
-    properties = property_schemas(schema)
-    if _has_serialization_sensitive_types(properties, container):
-        # Arrays and objects are rewritten on the wire, so post-serialization validity is unknowable.
+def _negated_parameters_read_as_valid(response: Response, case: Case) -> bool:
+    """Whether servers may read valid values for the declared parameters in all negative locations.
+
+    Undeclared parameters do not count, since servers often ignore them.
+    """
+    meta = case.meta
+    assert meta is not None
+    for location in NAMED_PARAMETER_LOCATIONS:
+        values = case.get_container(location)
+        if not meta.is_negative_at(location) or not isinstance(values, Mapping):
+            continue
+        if location == ParameterLocation.HEADER:
+            values = _headers_as_read(values, case.operation)
+        elif location == ParameterLocation.QUERY:
+            values = {**values, **_query_values_sent_instead(response, case, values)}
+        container = case.operation.get_parameter_set(location).without_ignored_headers()
+        for parameter in container:
+            if location == ParameterLocation.QUERY and _is_required_query_parameter_absent(
+                parameter, values, container
+            ):
+                return False
+            # Joined text is ambiguous when items hold the separator, so only negated parameters are read back.
+            if (
+                location == ParameterLocation.QUERY
+                and parameter.name in values
+                and allows_container_type(parameter.validation_schema)
+                and not _is_negated(meta.phase.data, parameter)
+            ):
+                continue
+            reads_as_valid = sent_parameter_reads_as_valid(parameter, values)
+            if reads_as_valid is False or (reads_as_valid is None and _is_broken_as_sent(meta.phase.data, parameter)):
+                return False
+    return True
+
+
+def _query_values_sent_instead(response: Response, case: Case, query: Mapping[str, object]) -> dict[str, object]:
+    """Query values that differ from the generated ones, e.g. passed to `case.call`."""
+    return {
+        name: texts[0] if len(texts) == 1 else texts
+        for name, texts in (_sent_query_values(response, case) or {}).items()
+        if texts != query_texts(query.get(name))
+    }
+
+
+def _is_required_query_parameter_absent(
+    parameter: OpenApiParameter, query: Mapping[str, object], container: OpenApiParameterSet
+) -> bool:
+    """Whether a required query parameter is not sent, and no valid value of it is sent as nothing."""
+    if not parameter.is_required or parameter.name in query:
         return False
-    validator_cls = case.operation.schema.adapter.jsonschema_validator_cls
+    # Undeclared names may be members of an object, which are sent without the name of the parameter.
+    if any(name not in container for name in query):
+        return False
     try:
-        declared = _declared_values(value, container, properties, validator_cls)
-        return make_validator(schema, validator_cls).is_valid(declared)
+        validator = parameter.get_validator()
     except Exception:
-        # Schema the validator cannot read (e.g. a pattern valid in Python but not ECMA 262).
         return False
+    return not validator.is_valid([]) and not validator.is_valid({})
 
 
-def _has_other_negated_location(case: Case, *locations: ParameterLocation) -> bool:
-    """Whether a location outside `locations` has a negation the server could act on."""
+def _is_negated(phase_data: PhaseData | CoveragePhaseData, parameter: OpenApiParameter) -> bool:
+    if isinstance(phase_data, CoveragePhaseData):
+        return phase_data.parameter_location == parameter.location and phase_data.parameter == parameter.name
+    return any(_changes_parameter(mutation, parameter) for mutation in phase_data.mutations)
+
+
+def _changes_parameter(mutation: Mutation, parameter: OpenApiParameter) -> bool:
+    # Mutations of an object member are named after it, and their path starts at the parameter that holds it.
+    name = mutation.path[0] if mutation.path else mutation.parameter
+    return mutation.parameter_location == parameter.location and name == parameter.name
+
+
+def _is_broken_as_sent(phase_data: PhaseData | CoveragePhaseData, parameter: OpenApiParameter) -> bool:
+    """Whether a mutation makes a parameter invalid however servers read its text."""
+    # Undeclared members are sent as separate parameters of any text.
+    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
+    return any(
+        _changes_parameter(mutation, parameter)
+        and mutation.operator != OperatorKind.CHANGE_TYPE
+        and "required" not in mutation.keywords
+        and not ("additionalProperties" in mutation.keywords and len(mutation.path) == 1 and sends_members_apart)
+        for mutation in phase_data.mutations
+    )
+
+
+def _negated_body_is_acceptable(response: Response, case: Case) -> bool:
+    """Whether servers may accept the body: it is not negated, valid as sent, or has only properties they may ignore."""
     meta = case.meta
     assert meta is not None
-    for other in PARAMETER_LOCATIONS:
-        if other in locations:
-            continue
-        if not meta.is_negative_at(other):
-            continue
-        if other != ParameterLocation.BODY and _declared_parameters_are_valid(case, other):
-            continue
-        return True
-    return False
+    phase_data = meta.phase.data
+    # Component modes turn negative on any negation attempt, even one that fell back to positive; mutations are exact.
+    if isinstance(phase_data, FuzzingPhaseData) and phase_data.mutations:
+        targeted = {phase_data.parameter_location, *(mutation.parameter_location for mutation in phase_data.mutations)}
+        is_negated = ParameterLocation.BODY in targeted
+    else:
+        is_negated = meta.is_negative_at(ParameterLocation.BODY)
+    return not is_negated or _body_is_valid_as_sent(response, case) or _breaks_only_forbidden_properties(case)
 
 
-def _body_negation_becomes_valid_after_serialization(response: Response, case: Case) -> bool:
-    """Whether the body is the only negative part and turns valid once serialized, e.g. stringified as `text/plain`."""
-    meta = case.meta
-    assert meta is not None
-
-    if not meta.is_negative_at(ParameterLocation.BODY):
-        return False
-
+def _body_is_valid_as_sent(response: Response, case: Case) -> bool:
+    """Whether the body turns valid once serialized, e.g. stringified as `text/plain`."""
     media_type = case.media_type
     if media_type is None:
         return False
-
     if _is_stringifying_media_type(media_type):
-        if not _text_body_is_valid_as_sent(case, media_type):
-            return False
-    elif (
-        not _form_body_is_valid_as_sent(response, case, media_type)
-        and not _parts_body_is_valid_as_sent(response, case, media_type)
-        and not _unnamed_form_body_is_valid_as_sent(case, media_type)
-    ):
-        return False
-
-    return not _has_other_negated_location(case, ParameterLocation.BODY)
+        return _text_body_is_valid_as_sent(case, media_type)
+    return (
+        _form_body_is_valid_as_sent(response, case, media_type)
+        or _parts_body_is_valid_as_sent(response, case, media_type)
+        or _unnamed_form_body_is_valid_as_sent(case, media_type)
+    )
 
 
 _STRUCTURED_TYPES = ("object", "array")
@@ -543,7 +589,7 @@ def _form_array_is_valid_as_sent(
     texts = cast("list[str]", texts)
 
     def is_valid(value: object) -> bool:
-        return not _has_errors_at(validator, {name: value}, name)
+        return not has_errors_at(validator, {name: value}, name)
 
     separator = array_separator(parameter, ParameterLocation.BODY)
     items = texts if separator is None else texts[0].split(separator)
@@ -632,12 +678,12 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
             if name in arrays:
                 # A blank text may also be read as an empty array.
                 if not _form_array_is_valid_as_sent(arrays[name], texts, validator) and (
-                    texts != [""] or _has_errors_at(validator, {name: []}, name)
+                    texts != [""] or has_errors_at(validator, {name: []}, name)
                 ):
                     return False
                 sent[name] = texts
                 continue
-            if _deep_object_member(name, properties) is not None:
+            if deep_object_member(name, properties) is not None:
                 # Object members are read as in a query: the text sent, or the repeated value that fits the member.
                 sent[name] = texts[0] if len(texts) == 1 else list(texts)
                 continue
@@ -648,10 +694,10 @@ def _form_body_is_valid_as_sent(response: Response, case: Case, media_type: str)
                 readings = [[part[0] for part in part_readings], [part[-1] for part in part_readings], *readings]
             # Servers read one of the repeated values and may parse it into the declared type.
             sent[name] = next(
-                (reading for reading in readings if not _has_errors_at(validator, {**sent, name: reading}, name)),
+                (reading for reading in readings if not has_errors_at(validator, {**sent, name: reading}, name)),
                 readings[0],
             )
-        instance = _merge_bracketed_names(sent, properties, validator_cls, alternative.optimized_schema)
+        instance = merge_bracketed_names(sent, properties, validator_cls, alternative.optimized_schema)
         # Arrays are already checked as split text.
         return all(
             error.instance_path and error.instance_path[0] in arrays for error in validator.iter_errors(instance)
@@ -668,10 +714,6 @@ def _form_text_readings(text: str) -> list[object]:
     except ValueError:
         return [text]
     return [text, parsed]
-
-
-def _has_errors_at(validator: jsonschema_rs.Validator, instance: dict[str, object], name: str) -> bool:
-    return any(error.instance_path[:1] == [name] for error in validator.iter_errors(instance))
 
 
 def _sent_form_fields(response: Response, media_type: str) -> Mapping[str, Sequence[str | None]] | None:
@@ -704,21 +746,11 @@ def _sent_form_fields(response: Response, media_type: str) -> Mapping[str, Seque
     return fields
 
 
-def _body_negation_is_only_forbidden_property(case: Case) -> bool:
+def _breaks_only_forbidden_properties(case: Case) -> bool:
     """Whether the body breaks only properties the request schema forbids, such as read-only ones.
 
     The spec lets servers ignore such input, so accepting it is no failure.
     """
-    meta = case.meta
-    assert meta is not None
-
-    if not meta.is_negative_at(ParameterLocation.BODY):
-        return False
-
-    # Another negative component has its own expectation, so the check still applies.
-    if _has_other_negated_location(case, ParameterLocation.BODY):
-        return False
-
     if case.body is NOT_SET:
         return False
 
@@ -738,253 +770,6 @@ def _body_negation_is_only_forbidden_property(case: Case) -> bool:
     except Exception:
         # Schemas or values the validator cannot read: what was negated is unknown
         return False
-
-
-def _query_negation_becomes_valid_after_serialization(response: Response, case: Case) -> bool:
-    """Whether array values for scalar query parameters reach the server as valid text.
-
-    `[67]` sends `?page=67` like a scalar, and frameworks may pick any repeated key, so one valid element suffices.
-    """
-    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
-
-    meta = case.meta
-    assert meta is not None
-
-    location = ParameterLocation.QUERY
-    if not meta.is_negative_at(location):
-        return False
-    query: object = case.query
-    if not isinstance(query, Mapping):
-        return False
-
-    neutralized: set[tuple[ParameterLocation, str]] = set()
-    sent_query = _sent_query_values(response, case)
-
-    for param_name, param_value in query.items():
-        param = case.operation.query.get(param_name)
-        if param is None:
-            # This is an additional property, not a schema-defined parameter
-            continue
-        assert isinstance(param, OpenApiParameter)
-
-        # An optional parameter that was not sent at all can't make the request invalid.
-        if sent_query is not None and param_name not in sent_query and not param.is_required:
-            neutralized.add((location, param_name))
-            continue
-
-        elements = param_value if isinstance(param_value, list) else []
-        sent_texts = sent_query.get(param_name, []) if sent_query is not None else []
-        if not elements and not sent_texts:
-            continue
-
-        schema = param.validation_schema
-        expected_types = parameter_types(schema)
-
-        if _declares_type(schema, "array"):
-            continue
-
-        try:
-            validator = param.get_validator()
-        except Exception:
-            neutralized.add((location, param_name))
-            continue
-        for element in elements:
-            if validator.is_valid(element):
-                neutralized.add((location, param_name))
-                break
-            # A string like "44" sends like int 44, and frameworks coerce query text to numbers and booleans.
-            if isinstance(element, str):
-                coerced = coerce_wire_string(element, expected_types)
-                if coerced is not None and numeric_wire_value_is_valid(coerced, validator.is_valid):
-                    neutralized.add((location, param_name))
-                    break
-        # Nested lists and objects reach the server as repeated keys or their string representation.
-        if any(sent_text_is_valid(text, validator.is_valid, expected_types) for text in sent_texts):
-            neutralized.add((location, param_name))
-
-    if not neutralized:
-        return False
-    phase_data = meta.phase.data
-    # Valid values of other parameters do not make up for the one the coverage phase negated.
-    if (
-        isinstance(phase_data, CoveragePhaseData)
-        and phase_data.parameter_location == location
-        and phase_data.parameter in case.operation.query
-        and (location, phase_data.parameter) not in neutralized
-    ):
-        return False
-    mutations = phase_data.mutations
-    if not mutations:
-        # Without mutation records, any negative component outside the query still makes the request invalid.
-        return all(
-            component_location == location or not component.mode.is_negative
-            for component_location, component in meta.components.items()
-        )
-    # Any other mutated parameter or location still makes the request invalid.
-    return all((mutation.parameter_location, mutation.parameter) in neutralized for mutation in mutations)
-
-
-def _wire_value_matches_parameter(parameter: OpenApiParameter, wire_value: str) -> bool:
-    """Whether the text sent for `parameter` satisfies its original schema."""
-    try:
-        validator = parameter.get_validator()
-    except Exception:
-        # The validator rejects the schema, so validity is unknown and nothing is reported.
-        return True
-    return sent_text_is_valid(wire_value, validator.is_valid, parameter_types(parameter.validation_schema))
-
-
-def _type_mutations_become_valid_after_serialization(case: Case) -> bool:
-    """Whether every type mutation of a numeric path or query parameter still parses as that type once sent as text.
-
-    E.g. a string `"5"`, a query object `{"5": "x"}` sent as `?param=5`, or a path `%2B1` decoded to `+1`.
-    """
-    meta = case.meta
-    assert meta is not None
-
-    phase_data = meta.phase.data
-    if not isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) or not phase_data.mutations:
-        return False
-
-    locations = set()
-    for mutation in phase_data.mutations:
-        location = mutation.parameter_location
-        component = meta.components.get(location) if location is not None else None
-        if (
-            mutation.operator != OperatorKind.CHANGE_TYPE
-            or location not in (ParameterLocation.PATH, ParameterLocation.QUERY)
-            or component is None
-            or not component.mode.is_negative
-            or mutation.parameter is None
-            or not _type_mutation_is_valid_on_wire(case, location, mutation)
-        ):
-            return False
-        locations.add(location)
-
-    # Other negative locations still need checking
-    return not _has_other_negated_location(case, *locations)
-
-
-def _type_mutation_is_valid_on_wire(case: Case, location: ParameterLocation, mutation: Mutation) -> bool:
-    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
-
-    case_container = case.get_container(location)
-    parameter_set = case.operation.get_parameter_set(location)
-    member = _query_object_member(mutation, parameter_set)
-    if member is not None:
-        return isinstance(case_container, Mapping) and _member_is_valid_on_wire(case_container, member)
-    name = str(mutation.parameter)
-    parameter = parameter_set.get(name)
-    if not isinstance(case_container, Mapping) or name not in case_container:
-        return False
-    if not isinstance(parameter, OpenApiParameter):
-        return False
-
-    value = case_container[name]
-    if isinstance(value, (str, int, float)):
-        # `str` subclasses like already-encoded path values are rejected by the validator.
-        wire_value = path_text(parameter, value) if location == ParameterLocation.PATH else str(value)
-        return _wire_value_matches_parameter(parameter, wire_value)
-    if location == ParameterLocation.QUERY and isinstance(value, dict):
-        # `urlencode(doseq=True)` sends each dict key as a value: `{"5": "x"}` becomes `?page_size=5`.
-        return any(_wire_value_matches_parameter(parameter, str(key)) for key in value)
-    return False
-
-
-@dataclass
-class QueryObjectMember:
-    """A member of an object query parameter, which a mutation changed."""
-
-    parameter: OpenApiParameter
-    name: str
-    schema: JsonSchema
-
-    __slots__ = ("parameter", "name", "schema")
-
-
-def _query_object_member(mutation: Mutation, container: OpenApiParameterSet) -> QueryObjectMember | None:
-    # Mutations of a member are named after it, and their path starts at the parameter that holds it.
-    if len(mutation.path) != 2:
-        return None
-    parameter_name, name = (str(step) for step in mutation.path)
-    parameter = container.get(parameter_name)
-    if parameter is None or parameter.definition.get("in") != "query":
-        return None
-    return QueryObjectMember(parameter=parameter, name=name, schema=member_schemas(parameter).get(name, {}))
-
-
-def _is_negated_query_parameter(
-    phase_data: CoveragePhaseData | FuzzingPhaseData | StatefulPhaseData | ExamplesPhaseData, name: str
-) -> bool:
-    if isinstance(phase_data, CoveragePhaseData):
-        return phase_data.parameter_location == ParameterLocation.QUERY and phase_data.parameter == name
-    # Mutations of an object member are named after it, and their path starts at the parameter that holds it.
-    return isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
-        mutation.parameter_location == ParameterLocation.QUERY
-        and name == (mutation.path[0] if mutation.path else mutation.parameter)
-        for mutation in phase_data.mutations
-    )
-
-
-def _is_required_array_missing(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    types = parameter_types(parameter.validation_schema)
-    return parameter.is_required and parameter.name not in query and "array" in types and "object" not in types
-
-
-def _is_required_query_parameter_absent(
-    parameter: OpenApiParameter, query: Mapping[str, object], container: OpenApiParameterSet
-) -> bool:
-    """Whether a required query parameter is not sent, and no valid value of it is sent as nothing."""
-    if not parameter.is_required or parameter.name in query:
-        return False
-    # Undeclared names may be members of an object, which are sent without the name of the parameter.
-    if any(name not in container for name in query):
-        return False
-    try:
-        validator = parameter.get_validator()
-    except Exception:
-        return False
-    return not validator.is_valid([]) and not validator.is_valid({})
-
-
-def _member_is_valid_on_wire(query: Mapping[str, object], member: QueryObjectMember) -> bool:
-    """Whether the text sent for an object member satisfies the member schema."""
-    sent = sent_member_texts(member.parameter, query)
-    # A member that is not sent has no value to be invalid.
-    return member.name not in sent or member_reads_as_valid(member.parameter, member.schema, sent[member.name])
-
-
-def _path_container_becomes_valid_after_serialization(case: Case) -> bool:
-    """Whether path parameters, an array or object among them, read as valid from the URL, e.g. `"hello,world"`."""
-    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
-
-    meta = case.meta
-    assert meta is not None
-
-    if not meta.is_negative_at(ParameterLocation.PATH):
-        return False
-
-    # If other locations are also negative, the acceptance can't be attributed to the path round-trip.
-    if _has_other_negated_location(case, ParameterLocation.PATH):
-        return False
-
-    container = case.path_parameters or {}
-    operation_container = case.operation.path_parameters
-    has_container = False
-    for param_name, value in container.items():
-        parameter = operation_container.get(param_name)
-        if not isinstance(parameter, OpenApiParameter):
-            continue
-        if isinstance(value, str) and allows_container_type(parameter.validation_schema):
-            has_container = True
-        if sent_parameter_reads_as_valid(parameter, container) is False:
-            return False
-
-    return has_container
-
-
-def _declares_type(schema: JsonSchema, name: str) -> bool:
-    return isinstance(schema, dict) and declares_type(resolve_ref_in_own_bundle(schema), name)
 
 
 def _url_sent_to_operation(response: Response, case: Case) -> ParseResult | None:
@@ -1008,155 +793,12 @@ def _sent_query_values(response: Response, case: Case) -> dict[str, list[str]] |
     return parse_qs(request_url.query, keep_blank_values=True)
 
 
-def _query_as_sent(
-    response: Response,
-    case: Case,
-    query: Mapping[str, object],
-    container_schema: dict[str, Any],
-) -> dict[str, object] | None:
-    """Replace generated query values with the sent text wherever the server reads that text as is."""
-    sent_values = _sent_query_values(response, case)
-    if sent_values is None:
-        return None
-    properties = property_schemas(container_schema)
-    required: list[str] = container_schema.get("required", [])
-    sent: dict[str, object] = {}
-    # Iterating the generated query skips keys added outside of generation, e.g. query-based auth.
-    for name, value in query.items():
-        # Values like `[]` or `None` are not sent at all.
-        if name not in sent_values:
-            continue
-        texts = sent_values[name]
-        if name not in properties:
-            # Undeclared names, e.g. `deepObject` members, are read as the text sent.
-            sent[name] = texts[0] if len(texts) == 1 else texts
-            continue
-        # Other types keep their generated value, as the server parses the text back into it.
-        schema = properties[name]
-        is_string = _declares_type(schema, "string") or parameter_types(schema) == ["string"]
-        # Frameworks read a blank non-string value as an absent one, which an optional parameter allows.
-        if texts == [""] and not is_string and name not in required:
-            continue
-        if texts == [""] or is_string:
-            sent[name] = texts[0] if len(texts) == 1 else texts
-        elif len(texts) == 1 and _declares_type(schema, "boolean"):
-            sent[name] = string_to_boolean(texts[0])
-        else:
-            sent[name] = value
-    validator_cls = _get_openapi_schema(case).adapter.jsonschema_validator_cls
-    querystring = next(
-        (parameter.name for parameter in case.operation.query if parameter.definition.get("in") == "querystring"), None
-    )
-    if querystring is not None:
-        # The whole query is the one `querystring` parameter, read as a form.
-        form = properties.get(querystring)
-        bundle = container_schema.get(BUNDLE_STORAGE_KEY)
-        inner = resolve_bundled_ref(form, bundle).get("properties", {}) if isinstance(form, dict) else {}
-        return {querystring: _merge_bracketed_names(sent, inner, validator_cls, container_schema)}
-    return _merge_bracketed_names(sent, properties, validator_cls, container_schema)
-
-
-def _merge_bracketed_names(
-    values: dict[str, object],
-    properties: Mapping[str, JsonSchema],
-    validator_cls: type[jsonschema_rs.Validator],
-    root_schema: JsonSchema,
-) -> dict[str, object]:
-    """Read `name[key]` back into the object property `name`, as `deepObject` sends each member under such a name."""
-    merged: dict[str, object] = {}
-    for wire_name, value in values.items():
-        member = _deep_object_member(wire_name, properties)
-        if member is not None:
-            name, key = member
-            members = merged.setdefault(name, {})
-            if isinstance(members, dict):
-                if isinstance(value, list):
-                    # Servers read one of the repeated values.
-                    validator = make_validator(schema_with_bundle(properties[name], root_schema), validator_cls)
-                    # A value valid alone goes first: `anyOf` reports a bad member at the object, not at the member.
-                    fitting = [item for item in value if validator.is_valid({key: item})] or [
-                        item for item in value if not _has_errors_at(validator, {key: item}, key)
-                    ]
-                    value = fitting[0] if fitting else value
-                members[key] = value
-                continue
-        merged[wire_name] = value
-    return merged
-
-
-def _deep_object_member(wire_name: str, properties: Mapping[str, JsonSchema]) -> tuple[str, str] | None:
-    """The declared object property and member key that a `deepObject` name like `name[key]` is sent under."""
-    name, bracket, rest = wire_name.partition("[")
-    if bracket and rest.endswith("]") and wire_name not in properties and name in properties:
-        return name, rest[:-1]
-    return None
-
-
 def _headers_as_read(headers: Mapping[str, object], operation: APIOperation) -> dict[str, object]:
     """Headers as the application reads them: names ignore case, spaces and tabs around each value are dropped."""
     return {
         name: value.strip(" \t") if isinstance(value, str) else value
         for name, value in with_declared_header_names(headers, operation).items()
     }
-
-
-def _path_values_as_read(values: Mapping[str, object], container: OpenApiParameterSet) -> dict[str, object]:
-    """Path values as the text a server reads, or as a boolean where the schema allows it."""
-    read = dict(values)
-    for name, value in values.items():
-        parameter = container.get(name)
-        if parameter is not None and (isinstance(value, str) or not parameter.is_valid(value)):
-            read[name] = _boolean_from_wire_text(
-                path_text(parameter, value),
-                parameter.validation_schema,
-                parameter.adapter.jsonschema_validator_cls,
-            )
-    return read
-
-
-def _non_body_negative_values_match_schema(response: Response, case: Case) -> bool:
-    """Whether every negative non-body value still matches its original schema."""
-    meta = case.meta
-    assert meta is not None
-
-    # If body is also negative, this guard does not apply.
-    if meta.is_negative_at(ParameterLocation.BODY):
-        return False
-
-    has_negative = False
-
-    for location in NAMED_PARAMETER_LOCATIONS:
-        if not meta.is_negative_at(location):
-            continue
-
-        value = case.get_container(location)
-        if not isinstance(value, Mapping):
-            continue
-
-        has_negative = True
-        container = case.operation.get_parameter_set(location)
-        if not container:
-            continue
-        if location == ParameterLocation.QUERY:
-            sent = _query_as_sent(response, case, value, container.schema)
-            if sent is not None:
-                value = sent
-        v = dict(value) if location == ParameterLocation.HEADER else value
-        if isinstance(v, dict):
-            v = plain_str_values(v)
-        if location == ParameterLocation.HEADER:
-            v = _headers_as_read(v, case.operation)
-        try:
-            if location == ParameterLocation.PATH:
-                v = _path_values_as_read(v, container)
-            if not container.get_strict_validator().is_valid(v):
-                # At least one parameter is invalid
-                return False
-        except Exception:
-            # The validator rejects the schema (e.g. `{,3}`), so validity is unknown; skip this location
-            continue
-
-    return has_negative
 
 
 def _negative_body_replaced_by_caller(ctx: CheckContext, case: Case) -> bool:
@@ -1191,13 +833,7 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
         # A link value is data the API produced or the user wrote, not a deliberate violation.
         and not meta.is_negative_only_through_links()
         and not case.operation.schema.is_response_status_expected(response, config.expected_statuses or [])
-        and not has_only_additional_properties_in_non_body_parameters(case)
-        and not _body_negation_becomes_valid_after_serialization(response, case)
-        and not _body_negation_is_only_forbidden_property(case)
-        and not _query_negation_becomes_valid_after_serialization(response, case)
-        and not _type_mutations_become_valid_after_serialization(case)
-        and not _path_container_becomes_valid_after_serialization(case)
-        and not _non_body_negative_values_match_schema(response, case)
+        and not (_negated_parameters_read_as_valid(response, case) and _negated_body_is_acceptable(response, case))
         and not _negative_body_replaced_by_caller(ctx, case)
     ):
         extra_info = ""
@@ -1235,7 +871,7 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
                     description = phase.data.description[0].lower() + phase.data.description[1:]
                     parts.append(f"- {description}" if parts else description)
                     extra_info = "\nInvalid component: " + " ".join(parts)
-        extra_info += _accepted_negative_data_hint(case) or ""
+        extra_info += _accepted_negative_data_hint(response, case) or ""
         raise AcceptedNegativeData(
             operation=case.operation.label,
             message=f"Invalid data should have been rejected\nExpected: {', '.join(config.expected_statuses)}{extra_info}",
@@ -1414,12 +1050,12 @@ def _type_conversion_hint(case: Case, value: object, declared: str) -> str:
     )
 
 
-def _accepted_negative_data_hint(case: Case) -> str | None:
+def _accepted_negative_data_hint(response: Response, case: Case) -> str | None:
     """Return a hint naming the config remedy when the accepted body looks like lenient parsing."""
     meta = case.meta
     assert meta is not None
     body = case.body
-    if not isinstance(body, dict) or _has_other_negated_location(case, ParameterLocation.BODY):
+    if not isinstance(body, dict) or not _negated_parameters_read_as_valid(response, case):
         return None
     alternative = case.operation.get_body_for_media_type(case.media_type)
     if alternative is None:
@@ -1674,182 +1310,6 @@ def allow_header_conformance(ctx: CheckContext, response: Response, case: Case) 
 def _advertised_methods(response: Response) -> set[str]:
     values = response.headers.get("allow", [])
     return {method.strip().lower() for value in values for method in value.split(",") if method.strip()}
-
-
-def has_only_additional_properties_in_non_body_parameters(case: Case) -> bool:
-    # Whether the only negation is extra query, header or cookie properties, which apps often ignore for compatibility
-    from schemathesis.specs.openapi.schemas import OpenApiSchema
-
-    meta = case.meta
-    if meta is None or not isinstance(case.operation.schema, OpenApiSchema):
-        # Ignore manually created cases
-        return False
-    # Component modes turn negative on any negation attempt, even one that fell back to positive; mutations are exact.
-    phase_data = meta.phase.data
-    if isinstance(phase_data, FuzzingPhaseData) and phase_data.mutations:
-        targeted = {phase_data.parameter_location, *(mutation.parameter_location for mutation in phase_data.mutations)}
-        if ParameterLocation.BODY in targeted or ParameterLocation.PATH in targeted:
-            return False
-    elif meta.is_negative_at(ParameterLocation.BODY) or meta.is_negative_at(ParameterLocation.PATH):
-        # Body or path negations always imply other negations
-        return False
-    validator_cls = case.operation.schema.adapter.jsonschema_validator_cls
-    for location in (ParameterLocation.QUERY, ParameterLocation.HEADER, ParameterLocation.COOKIE):
-        meta_for_location = meta.components.get(location)
-        value = case.get_container(location)
-        if isinstance(value, Mapping) and location == ParameterLocation.HEADER:
-            value = _headers_as_read(value, case.operation)
-        if isinstance(value, Mapping) and meta_for_location is not None and meta_for_location.mode.is_negative:
-            container = case.operation.get_parameter_set(location).without_ignored_headers()
-            schema = container.schema
-            properties = property_schemas(schema)
-
-            if _has_serialization_sensitive_types(properties, container):
-                # No header or cookie value reads as absent, while an empty query array or object is sent as nothing.
-                if location != ParameterLocation.QUERY and any(
-                    parameter.is_required
-                    and not (
-                        has_header(value, parameter.name)
-                        if location == ParameterLocation.HEADER
-                        else parameter.name in value
-                    )
-                    for parameter in container
-                ):
-                    return False
-                if location != ParameterLocation.QUERY and any(
-                    sent_parameter_reads_as_valid(parameter, value) is False
-                    for parameter in container
-                    if allows_container_type(properties.get(parameter.name, {}))
-                    and isinstance(sent_value(value, parameter.name, location), str)
-                ):
-                    return False
-                if any(query_object_misses_required_member(parameter, value) for parameter in container):
-                    return False
-                if location == ParameterLocation.QUERY and any(
-                    _is_required_query_parameter_absent(parameter, value, container) for parameter in container
-                ):
-                    return False
-                # Joined text is ambiguous when items hold the separator, so only negated parameters are read back.
-                if location == ParameterLocation.QUERY and any(
-                    sent_parameter_reads_as_valid(parameter, value) is False
-                    for parameter in container
-                    if allows_container_type(properties.get(parameter.name, {}))
-                    and (
-                        _is_negated_query_parameter(phase_data, parameter.name)
-                        or _is_required_array_missing(parameter, value)
-                    )
-                ):
-                    return False
-                # Wire-serialized arrays and objects can't be re-validated, so only mutation metadata can tell.
-                if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and any(
-                    _negates_declared_parameter(mutation, location, properties, container)
-                    for mutation in phase_data.mutations
-                ):
-                    return False
-                # Coverage negates one parameter at a time; a scalar one reaches the wire as generated.
-                if (
-                    isinstance(phase_data, CoveragePhaseData)
-                    and phase_data.parameter_location == location
-                    and phase_data.parameter is not None
-                    and phase_data.parameter in container
-                    and not allows_container_type(properties.get(phase_data.parameter, {}))
-                ):
-                    return False
-                continue
-
-            try:
-                value_without_additional_properties = _declared_values(value, container, properties, validator_cls)
-                # Nulls and numbers are sent as text, but in a mutated parameter that text may be a negated string.
-                if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)):
-                    mutated = {
-                        mutation.parameter
-                        for mutation in phase_data.mutations
-                        if mutation.parameter_location == location
-                    }
-                else:
-                    mutated = {phase_data.parameter} if phase_data.parameter_location == location else set()
-                for name, item in value_without_additional_properties.items():
-                    if name in mutated or not isinstance(item, str):
-                        continue
-                    parameter_schema = properties.get(name, {})
-                    is_valid_value = make_validator(parameter_schema, validator_cls).is_valid
-                    if isinstance(phase_data, (FuzzingPhaseData, StatefulPhaseData)) and reads_as_null(
-                        item, is_valid_value
-                    ):
-                        value_without_additional_properties[name] = None
-                    elif not is_valid_value(item):
-                        number = coerce_wire_string(item, parameter_types(parameter_schema))
-                        if number is not None:
-                            value_without_additional_properties[name] = number
-                is_valid = make_validator(schema, validator_cls).is_valid(value_without_additional_properties)
-            except Exception:
-                # A pattern valid in Python but not in ECMA 262 leaves validity unknown; skip this location
-                continue
-            if not is_valid:
-                # Other types of negation found
-                return False
-    # Only additional properties are added
-    return True
-
-
-def _negates_declared_parameter(
-    mutation: Mutation,
-    location: ParameterLocation,
-    properties: Mapping[str, JsonSchema],
-    container: OpenApiParameterSet,
-) -> bool:
-    """Whether `mutation` invalidates a declared parameter in a way that survives wire serialization."""
-    if mutation.parameter_location != location or mutation.parameter is None:
-        return False
-    if (
-        location == ParameterLocation.HEADER
-        and mutation.parameter.lower() in container.adapter.ignored_header_parameters
-    ):
-        return False
-    if mutation.keywords == ("additionalProperties",):
-        parameter = container.get(mutation.parameter)
-        # Undeclared members are sent as top-level query parameters, which servers read like any other extra one
-        if parameter is not None and sends_members_as_query_parameters(parameter.definition):
-            return False
-    member = _query_object_member(mutation, container)
-    schema = member.schema if member is not None else properties.get(mutation.parameter, {})
-    if not allows_container_type(schema):
-        return True
-    # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
-    return mutation.operator != OperatorKind.CHANGE_TYPE and "required" not in mutation.keywords
-
-
-def _boolean_from_wire_text(value: object, schema: JsonSchema, validator_cls: type[jsonschema_rs.Validator]) -> object:
-    """Booleans reach the check as the text the wire sends, so read text like `true`, `0`, or `yes` back."""
-    # A schema that allows strings may also allow booleans, e.g. through `allowEmptyValue`; a valid string stays one.
-    if (
-        isinstance(value, str)
-        and "boolean" in get_types(schema)
-        and not make_validator(schema, validator_cls).is_valid(value)
-    ):
-        return string_to_boolean(value)
-    return value
-
-
-def _declared_values(
-    value: Mapping[str, Any],
-    container: OpenApiParameterSet,
-    properties: Mapping[str, JsonSchema],
-    validator_cls: type[jsonschema_rs.Validator],
-) -> dict[str, object]:
-    """Values of the parameters `container` declares, with booleans read back from their text."""
-    return {
-        name: _boolean_from_wire_text(item, properties.get(name, {}), validator_cls)
-        for name, item in value.items()
-        if name in container
-    }
-
-
-def _has_serialization_sensitive_types(properties: Mapping[str, JsonSchema], container: OpenApiParameterSet) -> bool:
-    """Whether a declared parameter allows arrays or objects, which are sent as strings the original schema rejects."""
-    return any(
-        allows_container_type(prop_schema) for prop_name, prop_schema in properties.items() if prop_name in container
-    )
 
 
 # Methods that read, modify in place or remove, so cannot re-create a resource; POST, PUT and custom verbs can.

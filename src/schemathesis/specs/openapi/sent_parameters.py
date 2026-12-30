@@ -16,7 +16,7 @@ from schemathesis.core.jsonschema import (
 )
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transforms import to_wire_text
+from schemathesis.core.transforms import query_value_as_sent, to_wire_text
 from schemathesis.core.transport import find_header
 from schemathesis.specs.openapi.serialization import inner_array_separator, sends_members_as_query_parameters
 from schemathesis.specs.openapi.utils import (
@@ -34,6 +34,8 @@ from schemathesis.specs.openapi.utils import (
 )
 
 if TYPE_CHECKING:
+    import jsonschema_rs
+
     from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
 
 
@@ -49,13 +51,17 @@ def sent_parameter_reads_as_valid(parameter: OpenApiParameter, container: Mappin
         return reads_as_valid if parameter.definition.get("in") == "query" else reads_as_valid or None
     schema = parameter.validation_schema
     types = parameter_types(schema)
-    has_type = _has_top_level_type(schema)
+    has_type = _tells_how_to_read_text(schema)
     has_content = "content" in parameter.definition
-    value = sent_value(container, parameter.name, parameter.location)
+    value = _sent_value(container, parameter.name, parameter.location)
     if parameter.location == ParameterLocation.PATH:
         text = _decoded_path_text(value)
         # Not every server reads a null from a path.
         is_disputed = is_valid(None) and not is_valid(text)
+    elif value is None:
+        if has_type and "object" in types and parameter.definition.get("style") == "cookie":
+            return _cookie_members_read_as_valid(parameter, container, is_valid)
+        return not parameter.is_required
     else:
         # Serialized values keep their wire form alongside the text; the validator takes only plain strings.
         text = str(value)
@@ -76,54 +82,108 @@ def _query_parameter_reads_as_valid(
     definition = parameter.definition
     schema = parameter.validation_schema
     value = query.get(parameter.name)
-    texts = _query_texts([item for item in (value if isinstance(value, list) else [value]) if item is not None])
+    texts = query_texts(value)
     if media_types.is_json_lenient(parameter.content_media_type):
         is_readable = any(is_valid(parse_json_or_text(text)) for text in texts) if texts else not parameter.is_required
         return None if is_readable else False
-    if "content" in definition:
-        return None
     types = parameter_types(schema)
-    if any(sent_text_is_valid(text, is_valid, types) for text in texts):
+    if texts == [""] and not allows_container_type(schema) and "string" not in types and not parameter.is_required:
+        # Servers read a blank text as an absent value.
+        return None
+    # Servers pick one of the repeated values for a parameter that is no array.
+    reads_one_text = any(sent_text_is_valid(text, is_valid, types) for text in texts)
+    if "content" in definition:
+        if definition["in"] == "query" and not allows_container_type(schema) and (texts or parameter.is_required):
+            return None if reads_one_text else False
+        # The whole query is the one `querystring` parameter, so a form in it is read as an object.
+        properties = property_schemas(resolve_ref_keeping_bundle(as_object_schema(schema)))
+        is_form = parameter.content_media_type == "application/x-www-form-urlencoded"
+        return True if is_form and is_valid(_bracketed_members(parameter, query, properties)) else None
+    if reads_one_text and (len(texts) == 1 or "array" not in types or not _tells_how_to_read_text(schema)):
         return True
-    if not _has_top_level_type(schema):
-        # Declared members apply even without `type: object`, but text under the parameter's own name may be of any type.
-        return None if texts or _query_object_members_read_as_valid(parameter, query) else False
+    if not _tells_how_to_read_text(schema):
+        if not texts:
+            members = _bracketed_members(parameter, query, {parameter.name: schema}).get(parameter.name)
+            if members is not None and is_valid(members):
+                return True
+        # Declared members apply even without `type: object`, but text under the parameter's name may be of any type.
+        return False if not texts and _query_object_reads_as_valid(parameter, query, texts, is_valid) is False else None
     if not texts and "object" not in types and not parameter.is_required:
         return True
-    if "object" in types and _query_object_reads_as_valid(parameter, query, texts, is_valid):
-        return True
+    reads_as_object: bool | None = False
+    if "object" in types:
+        if _has_invalid_nested_member(parameter, query):
+            return False
+        reads_as_object = _query_object_reads_as_valid(parameter, query, texts, is_valid)
+        if reads_as_object is True:
+            return True
     reads_as_valid = _query_array_reads_as_valid(parameter, texts, is_valid) if "array" in types else False
-    if reads_as_valid is False and "object" in types and _query_object_members_read_as_valid(parameter, query):
-        # Members valid on their own may still form an invalid object, e.g. without a required one.
+    # Members valid on their own may still form an invalid object, e.g. with too many of them.
+    if reads_as_valid is False and (
+        reads_one_text or (reads_as_object is None and not _query_object_misses_required_member(parameter, query))
+    ):
         return None
     return reads_as_valid
 
 
+def _cookie_members_read_as_valid(
+    parameter: OpenApiParameter, cookies: Mapping[str, object], is_valid: Callable[[object], bool]
+) -> bool | None:
+    """Whether an exploded object sent as one cookie per member is valid."""
+    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
+    if isinstance(schema.get("additionalProperties"), dict) or any(
+        _nested_names(name, cookies) for name in _member_schemas(parameter)
+    ):
+        # Any other cookie may be a member, and no style defines how members of members are sent.
+        return None
+    pairs = [[name, str(text)] for name, text in _sent_member_texts(parameter, cookies).items()]
+    return is_valid(_object_from_pairs(pairs, schema)) if pairs else not parameter.is_required
+
+
+def _bracketed_members(
+    parameter: OpenApiParameter, query: Mapping[str, object], properties: Mapping[str, JsonSchema]
+) -> dict[str, object]:
+    """Query values by name, with `name[key]` read back into the object property `name`."""
+    texts = {name: query_texts(value) for name, value in query.items()}
+    sent = {name: items[0] if len(items) == 1 else items for name, items in texts.items() if items}
+    return merge_bracketed_names(
+        sent, properties, parameter.adapter.jsonschema_validator_cls, parameter.validation_schema
+    )
+
+
 def _query_object_reads_as_valid(
     parameter: OpenApiParameter, query: Mapping[str, object], texts: list[str], is_valid: Callable[[object], bool]
-) -> bool:
-    """Whether a server gets a valid object; `False` if the members belonging to it are unknown."""
-    definition = parameter.definition
+) -> bool | None:
+    """Whether a server gets a valid object; `None` if only its declared members are known to be valid."""
     schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
-    sends_members_apart = sends_members_as_query_parameters(definition)
-    if texts:
-        if sends_members_apart:
+    declared = _member_schemas(parameter)
+    sent = _sent_members(parameter, query)
+    if sent is None:
+        return False
+    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    # Other names belong to other parameters, unless the object is a map of them.
+    is_unknown = sends_members_apart and (bool(texts) or isinstance(schema.get("additionalProperties"), dict))
+    pairs = [[name, text] for name, value in sent.items() for text in query_texts(value)]
+    if not is_unknown and not pairs and not texts and not parameter.is_required:
+        return True
+    if (
+        not is_unknown
+        and (pairs or texts)
+        and "][" not in "".join(sent)
+        and is_valid(_object_from_pairs(pairs, schema))
+    ):
+        return True
+    if _has_forbidden_member(schema, declared, {name.split("]", 1)[0] for name in sent}):
+        return False
+    for name, value in sent.items():
+        member = declared.get(name)
+        if (
+            member is not None
+            and not allows_container_type(member)
+            and not _member_reads_as_valid(parameter, member, value)
+        ):
             return False
-        separator = array_separator(definition, ParameterLocation.QUERY) or ","
-        parsed = _object_from_text(texts[0], schema, explode=False, separator=separator)
-        return parsed is not None and is_valid(parsed)
-    if sends_members_apart:
-        # Other names belong to other parameters, unless the object is a map of them.
-        if isinstance(schema.get("additionalProperties"), dict):
-            return False
-        members = sent_member_texts(parameter, query)
-    else:
-        prefix = f"{parameter.name}["
-        members = {key[len(prefix) : -1]: value for key, value in query.items() if key.startswith(prefix)}
-    pairs = [[name, text] for name, value in members.items() for text in _query_texts(value)]
-    if not pairs:
-        return not parameter.is_required
-    return "][" not in "".join(members) and is_valid(_object_from_pairs(pairs, schema))
+    return None
 
 
 def _query_array_reads_as_valid(
@@ -182,8 +242,9 @@ def _text_reads_as_valid(parameter: OpenApiParameter, text: str, is_valid: Calla
     schema = parameter.validation_schema
     types = parameter_types(schema)
     is_path = parameter.location == ParameterLocation.PATH
-    if not is_path and not _has_top_level_type(schema):
-        return True
+    if not is_path and not _tells_how_to_read_text(schema):
+        # Without any type the text is a plain string.
+        return types != parameter_types({}) or sent_text_is_valid(text, is_valid, types)
     style = definition.get("style", "form" if parameter.location == ParameterLocation.COOKIE else "simple")
     explode = definition.get("explode", style == "form")
     prefix, separator = (
@@ -223,53 +284,21 @@ def items_read_as_valid(parameter: OpenApiParameter, items: list[str], is_valid:
     )
 
 
-def _query_object_members_read_as_valid(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    definition = parameter.definition
-    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.validation_schema))
-    members = member_schemas(parameter)
-    style = definition.get("style", "form")
-    if style == "deepObject":
-        names = _nested_names(parameter.name, query)
-    elif definition.get("explode", style == "form"):
-        # Undeclared members are sent as top-level query parameters, which servers read like any other extra one.
-        names = set()
-    else:
-        text = str(query.get(parameter.name) or "")
-        pairs = object_pairs_from_text(text, explode=False) if text else []
-        if pairs is None:
-            return False
-        names = {name for name, _ in pairs}
-    if _has_forbidden_member(schema, members, names):
-        return False
-    for name, value in sent_member_texts(parameter, query).items():
-        member = members[name]
-        if not allows_container_type(member) and not member_reads_as_valid(parameter, member, value):
-            return False
-    return True
-
-
-def member_reads_as_valid(parameter: OpenApiParameter, schema: JsonSchema, value: object) -> bool:
+def _member_reads_as_valid(parameter: OpenApiParameter, schema: JsonSchema, value: object) -> bool:
     """Whether a server gets a valid value for an object member sent as `value`; `True` if that is unknown."""
     validator = try_make_validator(schema, parameter.adapter.jsonschema_validator_cls)
-    texts = [_without_zero_fraction(text, schema) for text in _query_texts(value)]
+    texts = [_without_zero_fraction(text, schema) for text in query_texts(value)]
     # Servers may read any of the repeated values.
     return validator is None or any(
         sent_text_is_valid(text, validator.is_valid, parameter_types(schema)) for text in texts
     )
 
 
-def query_object_misses_required_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
-    """Whether a required or sent object query parameter reaches the wire without a required member or a valid nested one."""
+def _query_object_misses_required_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
+    """Whether a required or sent object query parameter is sent without a required member or a valid nested one."""
     definition = parameter.definition
     schema = parameter.validation_schema
-    # `content` parameters have no `schema` and are sent as one encoded value
-    if (
-        definition.get("in") != "query"
-        or not isinstance(definition.get("schema"), dict)
-        or not isinstance(schema, dict)
-    ):
-        return False
-    required = resolve_ref_keeping_bundle(schema).get("required")
+    required = resolve_ref_keeping_bundle(as_object_schema(schema)).get("required")
     if parameter_types(schema) != ["object"] or not isinstance(required, list):
         return False
     if definition.get("style", "form") == "form" and definition.get("explode", True):
@@ -287,7 +316,7 @@ def query_object_misses_required_member(parameter: OpenApiParameter, query: Mapp
     if not (is_sent or parameter.is_required):
         return False
     # An object member is sent as one parameter per nested value, like `filter[a][x]`
-    members = member_schemas(parameter)
+    members = _member_schemas(parameter)
     required = [
         name
         for name in required
@@ -296,8 +325,22 @@ def query_object_misses_required_member(parameter: OpenApiParameter, query: Mapp
             and _nested_member_is_valid(parameter, member_keys[name], members.get(name, {}), query)
         )
     ]
-    sent = sent_member_texts(parameter, query)
+    sent = _sent_member_texts(parameter, query)
     return any(name not in sent for name in required)
+
+
+def _has_invalid_nested_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
+    """Whether a member sent as one parameter per nested value, like `filter[a][x]`, is invalid."""
+    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    for name, schema in _member_schemas(parameter).items():
+        key = name if sends_members_apart else f"{parameter.name}[{name}]"
+        if (
+            allows_container_type(schema)
+            and _nested_names(key, query)
+            and not _nested_member_is_valid(parameter, key, schema, query)
+        ):
+            return True
+    return False
 
 
 def _nested_member_is_valid(
@@ -328,18 +371,23 @@ def _nested_member_is_valid(
     )
 
 
-def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) -> dict[str, object]:
-    """Values sent for the declared members of an object query parameter, by member name, as its style writes them."""
-    members = member_schemas(parameter)
+def _sent_members(parameter: OpenApiParameter, container: Mapping[str, object]) -> dict[str, object] | None:
+    """Values sent for an object query or cookie parameter by member name; `None` if its text is no object."""
     definition = parameter.definition
     style = definition.get("style", "form")
-    if style == "deepObject":
-        sent = {name: query[f"{parameter.name}[{name}]"] for name in members if f"{parameter.name}[{name}]" in query}
-    elif definition.get("explode", style == "form"):
-        sent = {name: query[name] for name in members if name in query}
+    sent: Mapping[str, object]
+    if style == "deepObject" and parameter.name not in container:
+        prefix = f"{parameter.name}["
+        sent = {key[len(prefix) : -1]: value for key, value in container.items() if key.startswith(prefix)}
+    elif style in ("form", "cookie") and definition.get("explode", True):
+        sent = {name: container[name] for name in _member_schemas(parameter) if name in container}
     else:
-        items = str(query.get(parameter.name, "")).split(",")
-        sent = {name: text for name, text in zip(items[::2], items[1::2], strict=False) if name in members}
+        text = next(iter(query_texts(container.get(parameter.name))), "")
+        separator = array_separator(definition, ParameterLocation.QUERY) or ","
+        pairs = object_pairs_from_text(text, explode=False, separator=separator) if text else []
+        if pairs is None:
+            return None
+        sent = dict(pairs)
     # Repeated names hold list values, and an empty list sends nothing.
     return {
         name: value[0] if isinstance(value, list) and len(value) == 1 else value
@@ -348,7 +396,13 @@ def sent_member_texts(parameter: OpenApiParameter, query: Mapping[str, object]) 
     }
 
 
-def member_schemas(parameter: OpenApiParameter) -> dict[str, JsonSchema]:
+def _sent_member_texts(parameter: OpenApiParameter, container: Mapping[str, object]) -> dict[str, object]:
+    """Values sent for the declared members of an object query or cookie parameter."""
+    members = _member_schemas(parameter)
+    return {name: value for name, value in (_sent_members(parameter, container) or {}).items() if name in members}
+
+
+def _member_schemas(parameter: OpenApiParameter) -> dict[str, JsonSchema]:
     schema = parameter.validation_schema
     return property_schemas(resolve_ref_keeping_bundle(schema)) if isinstance(schema, dict) else {}
 
@@ -389,8 +443,9 @@ def _object_from_pairs(pairs: list[list[str]], schema: dict[str, Any]) -> dict[s
     return parsed
 
 
-def _query_texts(value: object) -> list[str]:
-    return [str(to_wire_text(item)) for item in (value if isinstance(value, list) else [value])]
+def query_texts(value: object) -> list[str]:
+    sent = query_value_as_sent(value)
+    return [str(to_wire_text(item)) for item in (sent if isinstance(sent, list) else [sent]) if item is not None]
 
 
 def _without_zero_fraction(text: str, schema: JsonSchema) -> str:
@@ -402,23 +457,57 @@ def _without_zero_fraction(text: str, schema: JsonSchema) -> str:
     return str(int(number)) if isinstance(number, float) and number.is_integer() else text
 
 
-def path_text(parameter: OpenApiParameter, value: object) -> str:
-    """A path value as the server reads it, without the text its style puts in front."""
-    prefix, _ = path_array_delimiters(parameter.definition)
-    return _decoded_path_text(value).removeprefix(prefix)
-
-
 def _decoded_path_text(value: object) -> str:
     # Only text is stored percent-encoded, and `unquote` keeps `str` subclasses, which the validator rejects.
     return unquote(str(value)) if isinstance(value, str) else to_wire_text(value)
 
 
-def sent_value(container: Mapping[str, object], name: str, location: ParameterLocation) -> object:
+def _sent_value(container: Mapping[str, object], name: str, location: ParameterLocation) -> object:
     if location == ParameterLocation.HEADER:
         return find_header(container.items(), name)
     return container.get(name)
 
 
-def _has_top_level_type(schema: JsonSchema) -> bool:
-    """Whether the schema tells how to read a text; under `anyOf` and alike, item and property schemas are unknown."""
-    return "type" in resolve_ref_keeping_bundle(as_object_schema(schema))
+def _tells_how_to_read_text(schema: JsonSchema) -> bool:
+    """Whether item and property schemas, if any, are known; under `anyOf` and alike they are not."""
+    return "type" in resolve_ref_keeping_bundle(as_object_schema(schema)) or not allows_container_type(schema)
+
+
+def merge_bracketed_names(
+    values: Mapping[str, object],
+    properties: Mapping[str, JsonSchema],
+    validator_cls: type[jsonschema_rs.Validator],
+    root_schema: JsonSchema,
+) -> dict[str, object]:
+    """Read `name[key]` back into the object property `name`, as `deepObject` sends each member under such a name."""
+    merged: dict[str, object] = {}
+    for wire_name, value in values.items():
+        member = deep_object_member(wire_name, properties)
+        if member is not None:
+            name, key = member
+            members = merged.setdefault(name, {})
+            if isinstance(members, dict):
+                if isinstance(value, list):
+                    # Servers read one of the repeated values.
+                    validator = make_validator(schema_with_bundle(properties[name], root_schema), validator_cls)
+                    # A value valid alone goes first: `anyOf` reports a bad member at the object, not at the member.
+                    fitting = [item for item in value if validator.is_valid({key: item})] or [
+                        item for item in value if not has_errors_at(validator, {key: item}, key)
+                    ]
+                    value = fitting[0] if fitting else value
+                members[key] = value
+                continue
+        merged[wire_name] = value
+    return merged
+
+
+def deep_object_member(wire_name: str, properties: Mapping[str, JsonSchema]) -> tuple[str, str] | None:
+    """The declared object property and member key that a `deepObject` name like `name[key]` is sent under."""
+    name, bracket, rest = wire_name.partition("[")
+    if bracket and rest.endswith("]") and wire_name not in properties and name in properties:
+        return name, rest[:-1]
+    return None
+
+
+def has_errors_at(validator: jsonschema_rs.Validator, instance: dict[str, object], name: str) -> bool:
+    return any(error.instance_path[:1] == [name] for error in validator.iter_errors(instance))
