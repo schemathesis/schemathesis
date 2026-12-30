@@ -554,11 +554,12 @@ class SoapSchema(BaseSchema):
     ) -> SearchStrategy[GeneratedValue] | None:
         """Request bodies that break the types of the message, or `None` if there is nothing to break."""
         label = operation.label
-        schema = self._supported_schema(label)
+        configured = list(configured_body_values(operation))
+        schema = with_fixed_values(self._supported_schema(label), configured)
         message = self.operations[label].input
         assert message is not None
         is_encoded = message.use == "encoded"
-        fixed = fixed_body_values(schema, configured_body_values(operation))
+        fixed = fixed_body_values(schema, configured)
         fixed_paths = [split_body_path(path) for path in fixed]
         # Only the values of the parts can break an encoded message, and a fixed value replaces a broken one.
         is_breakable = not is_encoded or any(
@@ -579,7 +580,7 @@ class SoapSchema(BaseSchema):
         bodies = self._invalid_values[key]
         if fixed:
             bodies = build_body_override_overlay_strategy(bodies, overrides=fixed, validator=None)
-        headers = self._generated_headers(operation, with_fixed_values(schema, configured_body_values(operation)))
+        headers = self._generated_headers(operation, schema)
         if headers is not None:
             bodies = st.builds(
                 lambda generated, headers: generated.map_value(partial(add_headers, headers=headers)),

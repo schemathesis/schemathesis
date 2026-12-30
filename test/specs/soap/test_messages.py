@@ -1765,6 +1765,24 @@ def test_configured_values_are_sent_in_negative_requests(key, read):
         assert "absent" not in case.body
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"body.shape.@xsi:type": "Circle"},
+        {"body.shape.@xsi:type": "Circle", "body.shape.side": 5},
+        {"body.shape.side": 5, "body.shape.@xsi:type": "Circle"},
+    ],
+    ids=["type", "type-and-member-of-another", "member-of-another-and-type"],
+)
+def test_negative_requests_break_the_configured_type(parameters):
+    operation = load_with_parameters(wsdl_with(request_with(SHAPE, SHAPES)), parameters)
+    for case in negative_cases(operation, 30):
+        shape = case.body.get("shape", {})
+        assert shape.get("@xsi:type", "Circle") == "Circle"
+        assert "side" not in shape
+        assert case.meta.phase.data.description
+
+
 def test_configured_header_is_sent_in_negative_requests():
     document = wsdl_with_headers(request_with(sequence(NUMBER)) + SESSION, 'element="tns:Session"')
     operation = load_with_parameters(document, {"body.$header.Session": {"x": 7}})
@@ -2363,9 +2381,79 @@ def test_configured_value_without_a_place_in_the_message_is_not_sent(key):
     assert not any(b"fixed" in case.as_transport_kwargs()["data"] for case in generate_many(operation.as_strategy(), 5))
 
 
+SHAPES = (
+    POINT
+    + derived_type("Circle", "tns:Shape", sequence(numbers("radius")))
+    + derived_type("Square", "tns:Shape", sequence(numbers("side")))
+)
+
+
+@pytest.mark.parametrize(
+    ("parameters", "expected"),
+    [
+        ({"@xsi:type": "Circle"}, ("Circle", None)),
+        ({"@xsi:type": "Circle", "radius": 5}, ("Circle", "5")),
+        ({"radius": 5, "@xsi:type": "Circle"}, ("Circle", "5")),
+        # A type decides which members have a place.
+        ({"@xsi:type": "Circle", "side": 5}, ("Circle", None)),
+        ({"side": 5, "@xsi:type": "Circle"}, ("Circle", None)),
+    ],
+    ids=["type", "type-first", "member-first", "type-and-member-of-another", "member-of-another-and-type"],
+)
+@pytest.mark.parametrize(
+    "types",
+    [SHAPES, SHAPES.replace("<xs:complexType", '<xs:complexType abstract="true"', 1)],
+    ids=["concrete", "abstract"],
+)
+@pytest.mark.parametrize("name", ["shape", "shape[*]"], ids=["element", "list"])
+def test_configured_type_is_the_only_one_sent(name, types, parameters, expected):
+    content = SHAPE if name == "shape" else sequence('<xs:element name="shape" type="tns:Shape" maxOccurs="3"/>')
+    operation = load_with_parameters(
+        wsdl_with(request_with(content, types)), {f"body.{name}.{key}": value for key, value in parameters.items()}
+    )
+    type_name, radius = expected
+    for payload in valid_payloads(operation, 20):
+        for shape in payload:
+            assert shape.get(XSI_TYPE) == f"type:{type_name}"
+            assert radius in (None, shape.findtext("{urn:probe}radius"))
+
+
+@pytest.mark.parametrize("keys", [("@xsi:type", "shape.@xsi:type"), ("shape.@xsi:type", "@xsi:type")])
+def test_configured_type_of_an_element_goes_before_types_inside_it(keys):
+    types = SHAPES + derived_type("Frame", "tns:Shape", SHAPE)
+    parameters = {f"body.shape.{key}": "Circle" for key in keys}
+    operation = load_with_parameters(wsdl_with(request_with(SHAPE, types)), parameters)
+    assert types_of(generate_many(operation.as_strategy(), 10)) == {"Circle"}
+
+
+@pytest.mark.parametrize("name", ["Triangle", "Shape", 5], ids=["unknown", "declared", "not-a-name"])
+def test_configured_type_that_the_element_cannot_name_is_not_sent(name):
+    operation = load_with_parameters(wsdl_with(request_with(SHAPE, SHAPES)), {"body.shape.@xsi:type": name})
+    assert types_of(generate_many(operation.as_strategy(), 50)) == {None, "Circle", "Square"}
+
+
 def test_configured_value_is_sent_even_if_its_type_does_not_allow_it():
     operation = load_with_parameters(wsdl_with(request_with(sequence(NUMBER))), {"body.x": "many"})
     assert {sent_payload(case)[0].text for case in generate_many(operation.as_strategy(), 3)} == {"many"}
+
+
+@pytest.mark.parametrize(
+    ("key", "read"),
+    [
+        ("unit", lambda payload: payload.findtext("{urn:probe}unit")),
+        ("size.$value", lambda payload: payload.findtext("{urn:probe}size")),
+        ("size.@system", lambda payload: payload.find("{urn:probe}size").get("system")),
+    ],
+    ids=["element", "text", "attribute"],
+)
+def test_configured_value_replaces_a_fixed_one(key, read):
+    system = '<xs:attribute name="system" type="xs:string" fixed="SI"/>'
+    types = simple_content("Size", "extension", "xs:string", system)
+    content = sequence(
+        '<xs:element name="unit" type="xs:string" fixed="kg"/>', '<xs:element name="size" type="tns:Size" fixed="big"/>'
+    )
+    operation = load_with_parameters(wsdl_with(request_with(content, types)), {f"body.{key}": "other"})
+    assert {read(sent_payload(case)) for case in generate_many(operation.as_strategy(), 5)} == {"other"}
 
 
 def test_configured_value_of_an_operation_wins_over_the_global_one():
