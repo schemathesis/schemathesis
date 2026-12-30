@@ -1078,6 +1078,10 @@ def test_response_that_follows_the_schema(respond, content):
             got('<shape xsi:type="s:Square"/>'),
             "/Got: An element has an unknown `xsi:type`: global component '{urn:shapes}Square' not found",
         ),
+        (
+            got("", 'xsi:type="s:Square"'),
+            "/Got: An element has an unknown `xsi:type`: global component '{urn:shapes}Square' not found",
+        ),
         (got('<shape xsi:type="unbound:Circle"/>'), "'unbound:Circle' not found"),
         (got('<shape xsi:type="Circle"/>'), "'Circle' not found"),
         (got('<shape xsi:type=":"/>'), "/Got: "),
@@ -1091,7 +1095,11 @@ def test_response_that_follows_the_schema(respond, content):
             "/Got/unit: must have the fixed value 'tns:meter'",
         ),
         (got("<area/>"), "/Got/area: invalid value '' for xs:decimal"),
-        (got("<shape/>"), "is abstract"),
+        (got("<shape/>"), "- /Got/shape: type `tns:Shape` is abstract"),
+        (
+            got('<icon xsi:type="s:Circle"/>'),
+            "- /Got/icon: type `tns:Circle` cannot substitute type `xs:base64Binary`",
+        ),
         (got("<other/>"), "other"),
         (got('<any plain="1"/>'), "plain"),
         (got("<any><plain/></any>"), "plain"),
@@ -1106,6 +1114,7 @@ def test_response_that_follows_the_schema(respond, content):
         "second-item",
         "attribute-out-of-range",
         "unknown-type",
+        "unknown-type-of-the-message",
         "unbound-prefix",
         "type-without-a-prefix",
         "malformed-type",
@@ -1117,6 +1126,7 @@ def test_response_that_follows_the_schema(respond, content):
         "fixed-name-in-another-namespace",
         "empty-value-without-a-default",
         "abstract-type",
+        "unrelated-type",
         "undeclared-element",
         "attribute-outside-of-wildcard",
         "element-outside-of-wildcard",
@@ -1131,6 +1141,169 @@ def test_response_that_breaks_the_schema(respond, content, expected):
     (message,) = violations(get_shape(), respond(content))
     assert expected in message
     assert ("... and more" in message) == ("... and more" in expected)
+
+
+KEYS = """<xs:element name="days">
+  <xs:complexType>
+    <xs:sequence>
+      <xs:element name="day" maxOccurs="3">
+        <xs:complexType><xs:attribute name="id" type="xs:int"/><xs:attribute name="on" type="xs:date"/></xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+  <xs:key name="id"><xs:selector xpath="day"/><xs:field xpath="@id"/></xs:key>
+  <xs:unique name="on"><xs:selector xpath="day"/><xs:field xpath="@on"/></xs:unique>
+</xs:element>"""
+WRONG_KEYS = '<days><day id="1" on="2020-01-01"/><day id="1" on="2020-01-02"/><day id="3" on="2020-01-01"/></days>'
+KEY_VIOLATIONS = [
+    "- /Got/days/day[2]: duplicated value 1 for key `tns:id`",
+    "- /Got/days/day[3]: duplicated value 2020-01-01 for key `tns:on`",
+]
+WORDS = """<xs:element name="words">
+  <xs:complexType><xs:sequence><xs:element name="word" type="xs:string" maxOccurs="2"/></xs:sequence></xs:complexType>
+  <xs:key name="word"><xs:selector xpath="word"/><xs:field xpath="."/></xs:key>
+</xs:element>"""
+DEEP = f"Date({'-' * 200_000}1)"
+CORNER = '<xs:element name="corner" type="xs:int" minOccurs="{}" maxOccurs="2"/>'
+
+
+@pytest.mark.parametrize(
+    ("declaration", "content", "expected"),
+    [
+        (
+            f'<xs:sequence minOccurs="0">{CORNER.format(2)}</xs:sequence>',
+            "<corner>1</corner>",
+            [
+                "- /Got: The content of element 's:Got' is not complete. The element `corner` occurs 1 times "
+                "but the minimum is 2. Tag 'corner' expected."
+            ],
+        ),
+        (
+            f'<xs:sequence minOccurs="0"><xs:choice minOccurs="2" maxOccurs="2">{CORNER.format(1)}</xs:choice></xs:sequence>',
+            "<corner>1</corner>",
+            [
+                "- /Got: The content of element 's:Got' is not complete. The `xs:choice` occurs 1 times "
+                "but the minimum is 2. Tag 'corner' expected."
+            ],
+        ),
+        (
+            f'<xs:sequence minOccurs="0">{CORNER.format(1)}<xs:any minOccurs="2" maxOccurs="2" namespace="##other"/></xs:sequence>',
+            '<corner>1</corner><other xmlns="urn:other"/>',
+            [
+                "- /Got: The content of element 's:Got' is not complete. The `xs:any` occurs 1 times "
+                "but the minimum is 2. Tag from '##other' namespace/s expected."
+            ],
+        ),
+        (
+            '<xs:element name="when"><xs:simpleType><xs:union memberTypes="xs:int xs:date"/></xs:simpleType></xs:element>',
+            "<when>a b</when>",
+            ["- /Got/when: invalid value 'a b'"],
+        ),
+        (
+            '<xs:element name="sold"><xs:simpleType><xs:restriction base="xs:date">'
+            '<xs:minInclusive value="2020-01-01Z"/></xs:restriction></xs:simpleType></xs:element>',
+            "<sold>2019-01-01Z</sold>",
+            ["- /Got/sold: value has to be greater or equal than 2020-01-01Z, got 2019-01-01Z"],
+        ),
+        (
+            '<xs:element name="opens"><xs:simpleType><xs:restriction base="xs:time">'
+            '<xs:minInclusive value="10:00:00.5"/></xs:restriction></xs:simpleType></xs:element>',
+            "<opens>09:00:00</opens>",
+            ["- /Got/opens: value has to be greater or equal than 10:00:00.5, got 09:00:00"],
+        ),
+        (
+            '<xs:element name="lasts"><xs:simpleType><xs:restriction base="xs:duration">'
+            '<xs:maxInclusive value="P1DT0.5S"/></xs:restriction></xs:simpleType></xs:element>',
+            "<lasts>P2D</lasts>",
+            ["- /Got/lasts: value has to be less than or equal than P1DT0.5S, got P2D"],
+        ),
+        (
+            '<xs:element name="size"><xs:simpleType><xs:restriction base="xs:string">'
+            '<xs:enumeration value="Size(XL)"/></xs:restriction></xs:simpleType></xs:element>',
+            "<size>Size(S)</size>",
+            ["- /Got/size: value must be one of ['Size(XL)'], got 'Size(S)'"],
+        ),
+        (
+            '<xs:element name="sizes"><xs:simpleType><xs:restriction><xs:simpleType><xs:list itemType="xs:decimal"/>'
+            '</xs:simpleType><xs:enumeration value="1.5 2"/></xs:restriction></xs:simpleType></xs:element>',
+            "<sizes>1.5</sizes>",
+            ["- /Got/sizes: value must be one of [[1.5, 2]]"],
+        ),
+        (
+            '<xs:element name="when"><xs:simpleType><xs:union memberTypes="xs:int xs:date"/></xs:simpleType></xs:element>',
+            '<when xsi:type="s:Circle">1</when>',
+            [
+                "- /Got: type `tns:Circle` cannot substitute an unnamed type",
+                "- /Got/when: type `tns:Circle` cannot substitute an unnamed type",
+            ],
+        ),
+        (
+            '<xs:element name="corners"><xs:complexType><xs:sequence><xs:element name="corner" type="tns:Circle"/>'
+            '</xs:sequence></xs:complexType><xs:key name="id"><xs:selector xpath="corner"/>'
+            '<xs:field xpath="@radius"/></xs:key></xs:element>',
+            "<corners><corner/></corners>",
+            ["- /Got/corners/corner: missing key field '@radius'"],
+        ),
+        (
+            '<xs:element name="corners"><xs:complexType><xs:sequence><xs:element name="corner" type="xs:int" '
+            'maxOccurs="2"/></xs:sequence></xs:complexType><xs:key name="id"><xs:selector xpath="."/>'
+            '<xs:field xpath="corner"/></xs:key></xs:element>',
+            "<corners><corner>1</corner><corner>2</corner></corners>",
+            ["- /Got/corners: a key field selects multiple values!"],
+        ),
+        (
+            '<xs:element name="corner"><xs:complexType><xs:attribute name="x" use="required"/></xs:complexType></xs:element>',
+            "<corner/>",
+            ["- /Got/corner: missing required attribute 'x'"],
+        ),
+        # A server can send text that looks like a Python object or is too deep to parse.
+        (
+            WORDS,
+            "<words><word>Date(2020, 1, 1)</word><word>Date(2020, 1, 1)</word></words>",
+            ["- /Got/words/word[2]: duplicated value 'Date(2020, 1, 1)' for key `tns:word`"],
+        ),
+        (
+            WORDS,
+            f"<words><word>{DEEP}</word><word>{DEEP}</word></words>",
+            [f"- /Got/words/word[2]: duplicated value ('{DEEP}"[:196] + " ..."],
+        ),
+        (KEYS, WRONG_KEYS, KEY_VIOLATIONS),
+        # An assertion makes the validator read the schema as XSD 1.1.
+        (KEYS.replace("</xs:sequence>", '</xs:sequence><xs:assert test="true()"/>'), WRONG_KEYS, KEY_VIOLATIONS),
+        (
+            '<xs:element name="Get" form="qualified" type="tns:Circle"/><xs:any namespace="##targetNamespace"/>',
+            "<s:Get/><s:Get/>",
+            [
+                "- /Got/Get[1]: element `Get` that matches element `tns:Get` is not consistent with "
+                "local declaration element `tns:Get`"
+            ],
+        ),
+    ],
+    ids=[
+        "too-few-elements",
+        "too-few-choices",
+        "too-few-of-any-element",
+        "union",
+        "date-limit",
+        "time-limit",
+        "duration-limit",
+        "limit-with-parentheses",
+        "list-limit",
+        "unnamed-type",
+        "missing-key",
+        "ambiguous-key",
+        "missing-attribute",
+        "value-that-looks-like-an-object",
+        "value-too-deep-to-parse",
+        "wrong-keys",
+        "wrong-keys-xsd-1.1",
+        "conflicting-declarations",
+    ],
+)
+def test_violations_are_described_in_plain_words(respond, declaration, content, expected):
+    built = '<xs:element name="built" type="xs:date" minOccurs="0"/>'
+    (message,) = violations(get_shape(built, declaration), respond(got(content)))
+    assert message.splitlines() == ["The response does not match its type in the WSDL:", "", *expected]
 
 
 def test_schema_embedded_in_a_response(respond):
@@ -1317,7 +1490,8 @@ def test_rpc_response_with_a_derived_type(respond):
         '<xs:complexType name="Named"><xs:complexContent><xs:extension base="tns:Pair"><xs:sequence>'
         '<xs:element name="name" type="xs:int"/></xs:sequence></xs:extension></xs:complexContent></xs:complexType>'
     )
-    document = document.replace("</xs:schema>", f"{extended}</xs:schema>")
+    unrelated = '<xs:complexType name="Unrelated"><xs:sequence/></xs:complexType>'
+    document = document.replace("</xs:schema>", f"{extended}{unrelated}</xs:schema>")
     operation = schemathesis.soap.from_file(document)["Calculator"]["Add"]
 
     def validate(content, type_name="Named"):
@@ -1329,6 +1503,8 @@ def test_rpc_response_with_a_derived_type(respond):
     assert "/result/name: " in message
     (message,) = validate(pair, "Other")
     assert "Other" in message
+    (message,) = validate(pair, "Unrelated")
+    assert "- /result: type `tns:Unrelated` cannot substitute type `tns:Pair`" in message
 
 
 ENCODED_TYPES = f"""{tickets.ENCODED_TYPES}{tickets.array_type("Matrix", "xs:int[,]")}

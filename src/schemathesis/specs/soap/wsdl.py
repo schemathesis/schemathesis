@@ -21,6 +21,7 @@ import xmlschema
 from xmlschema.validators import XsdElement, XsdType
 
 from schemathesis.core.errors import LoaderError
+from schemathesis.specs.soap.library_texts import in_plain_words
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -312,7 +313,7 @@ def read(
         return _Reader(source, opener).definitions()
     # The parser raises the last two for encodings it cannot read.
     except (xmlschema.XMLSchemaException, ParseError, OSError, LookupError, ValueError) as exc:
-        message = str(exc)
+        message = in_plain_words(str(exc))
         if opener.failed_imports:
             message += "\n\nSchemas it imports could not be loaded:\n" + "\n".join(opener.failed_imports)
         raise InvalidWsdl(message) from exc
@@ -418,7 +419,7 @@ class _Reader:
             schema.maps.build()
         except AttributeError as exc:
             # The library fails this way on valid types, such as a simple type derived from mixed content with elements.
-            raise InvalidWsdl(f"The `xmlschema` library cannot read the schemas: {exc}") from exc
+            raise InvalidWsdl("The `xmlschema` library cannot read the schemas") from exc
         return schema
 
     def _index(self, tag: str) -> dict[str, tuple[xmlschema.XMLResource, Element]]:

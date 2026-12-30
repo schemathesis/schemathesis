@@ -18,6 +18,7 @@ from xmlschema.validators import (
     XsdComplexType,
     XsdElement,
     XsdEnumerationFacets,
+    XsdFacet,
     XsdGroup,
     XsdPatternFacets,
     XsdSimpleType,
@@ -30,6 +31,7 @@ from schemathesis.soap.checks import SoapSchemaViolation
 from schemathesis.specs.soap.content import members_of, read_content
 from schemathesis.specs.soap.converter import ANY_TYPE
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
+from schemathesis.specs.soap.library_texts import in_plain_words
 from schemathesis.specs.soap.responses import XSI_TYPE
 from schemathesis.specs.soap.wsdl import UnsupportedMessage, local_name
 from schemathesis.transport.serialization import XML_SCHEMA_INSTANCE_NAMESPACE
@@ -54,8 +56,6 @@ MAX_DEPTH = 100
 # What differs between paths of the same element: namespace prefixes and positions of repeated elements.
 _PREFIXES = re.compile(r"\{[^}]*\}|[^/:\[\]]+:")
 _POSITIONS = re.compile(r"\[\d+\]")
-# How the validator writes decimal limits.
-_DECIMALS = re.compile(r"Decimal\('([^']+)'\)")
 # How the validator starts errors about values of attributes, with the name of the attribute.
 _ATTRIBUTE = re.compile(r"attribute (\S+?)=")
 
@@ -214,10 +214,10 @@ def _violations(
         # The validator can refuse one value several times for the same reason.
         yield from (violation for violation, _ in groupby(described))
     except KeyError as exc:
-        yield None, f"An element has an unknown `xsi:type`: {exc.args[0]}"
+        yield None, _unknown_type(exc.args[0])
     # The message names a type that does not fit.
     except (XMLSchemaException, TypeError) as exc:
-        yield None, str(exc.args[0]) if exc.args else str(exc)
+        yield None, in_plain_words(str(exc.args[0]) if exc.args else str(exc))
     # The validator stops at valid dates and durations that Python cannot hold, without the errors found before.
     except OverflowError:
         return
@@ -225,21 +225,32 @@ def _violations(
 
 def _describe(error: XMLSchemaValidationError) -> str:
     """What is wrong, naming the refused value."""
-    reason = _DECIMALS.sub(r"\1", error.reason or "")
+    # Conflicting declarations of an element are reported with the text in place of the value.
+    if error.reason is None:
+        return in_plain_words(str(error.obj))
+    # The text of a `KeyError` is quoted.
+    if isinstance(error.validator, XsdElement) and error.reason.startswith('"'):
+        return _unknown_type(error.reason.strip('"'))
     type_: object = None
     if isinstance(error.validator, XsdPatternFacets):
         type_ = error.validator.parent
     elif isinstance(error, XMLSchemaDecodeError):
         type_ = error.validator
     if isinstance(type_, XsdAtomicBuiltin):
-        attribute, separator, _ = reason.partition(f"={error.obj!r}: ")
+        attribute, separator, _ = error.reason.partition(f"={error.obj!r}: ")
         prefix = f"{attribute}{separator}" if separator else ""
         return f"{prefix}invalid value {error.obj!r} for xs:{type_.local_name}"
+    reason = in_plain_words(error.reason)
     # Errors in attributes start with the name of the attribute and its value.
-    if reason.startswith("attribute ") or not isinstance(error.obj, (str, int, float, Decimal)):
+    is_value = isinstance(error.obj, (str, int, float)) or isinstance(error.validator, XsdFacet)
+    if reason.startswith("attribute ") or not is_value or isinstance(error.obj, list):
         return reason
-    value = str(error.obj) if isinstance(error.obj, Decimal) else repr(error.obj)
-    return f"{reason}, got {value}"
+    value = repr(error.obj) if isinstance(error.obj, str) else str(error.obj)
+    return reason if reason == f"invalid value {value}" else f"{reason}, got {value}"
+
+
+def _unknown_type(reason: str) -> str:
+    return f"An element has an unknown `xsi:type`: {reason}"
 
 
 def _encoded_violations(

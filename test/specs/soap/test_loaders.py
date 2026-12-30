@@ -130,7 +130,56 @@ def test_schema_types_that_cannot_be_read():
     document = orders.calculator_wsdl(ADDRESS).replace("</xs:schema>", f"{types}</xs:schema>")
     with pytest.raises(LoaderError) as exc:
         schemathesis.soap.from_file(document)
-    assert "The `xmlschema` library cannot read the schemas" in "".join(exc.value.extras)
+    assert exc.value.extras == ["The `xmlschema` library cannot read the schemas"]
+
+
+@pytest.mark.parametrize(
+    ("types", "expected"),
+    [
+        (
+            '<xs:element name="Size" type="xs:int"/><xs:element name="Size" type="xs:int"/>',
+            "duplicated value 'Size' for key `xs:element`:",
+        ),
+        (
+            '<xs:simpleType name="Sold"><xs:restriction base="xs:date"><xs:minInclusive value="2020-01-01"/>'
+            '</xs:restriction></xs:simpleType><xs:simpleType name="Early"><xs:restriction base="tns:Sold">'
+            '<xs:minInclusive value="2019-01-01"/></xs:restriction></xs:simpleType>',
+            "invalid restriction: value has to be greater or equal than 2020-01-01:",
+        ),
+        (
+            '<xs:element name="Size" type="xs:int"/><xs:element name="Day" substitutionGroup="tns:Size" type="xs:date"/>',
+            "element `tns:Day` type is not of the same or a derivation of the head element `tns:Size` type:",
+        ),
+        (
+            '<xs:element name="Size"><xs:complexType/><xs:key name="id"><xs:selector xpath="!!"/>'
+            '<xs:field xpath="@id"/></xs:key></xs:element>',
+            "invalid XPath expression for a key:",
+        ),
+        (
+            '<xs:simpleType name="Size"><xs:restriction base="xs:int"><xs:minInclusive value="big"/></xs:restriction></xs:simpleType>',
+            "invalid restriction: invalid value 'big':",
+        ),
+        (
+            '<xs:simpleType name="Sold"><xs:restriction base="xs:gYear"><xs:minInclusive value="new"/></xs:restriction></xs:simpleType>',
+            "invalid restriction: invalid value 'new':",
+        ),
+        (
+            '<xs:simpleType name="Kind"><xs:restriction base="xs:QName"><xs:enumeration value="a b"/></xs:restriction></xs:simpleType>',
+            "failed validating 'a b':",
+        ),
+        (
+            '<xs:element name="Size" type="tns:Unknown"><xs:annotation><xs:documentation>Date(2020, 13, 45) or '
+            "Duration(months=99999999999999999999)</xs:documentation></xs:annotation></xs:element>",
+            "unknown type 'tns:Unknown':",
+        ),
+    ],
+    ids=["same-name", "date-limit", "substitution", "key", "number", "year", "qualified-name", "documentation"],
+)
+def test_schema_mistakes_are_described_in_plain_words(types, expected):
+    document = orders.calculator_wsdl(ADDRESS).replace("</xs:schema>", f"{types}</xs:schema>")
+    with pytest.raises(LoaderError) as exc:
+        schemathesis.soap.from_file(document)
+    assert exc.value.extras[0] == expected
 
 
 HTTP_TRANSPORT = 'transport="http://schemas.xmlsoap.org/soap/http"'
