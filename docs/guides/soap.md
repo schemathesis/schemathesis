@@ -148,6 +148,27 @@ negative_data_rejection.enabled = true
 
 To send only valid requests, use `--mode positive`.
 
+## Services that refuse other XML forms
+
+The same text can be written in XML in several ways, such as `7`, `<![CDATA[7]]>` or `&#55;`. Some clients send these forms, and some services fail to read them.
+
+To find such services, turn on the [`positive_data_acceptance`](../reference/checks.md#positive_data_acceptance) check. It is off by default, because the cause is often in the SOAP framework:
+
+```toml
+[checks]
+positive_data_acceptance.enabled = true
+```
+
+When the service refuses a message in one of these forms, the check sends the same message in the usual form. [`ST202`](../reference/failures.md#st202) reports the service if it accepts that one:
+
+```
+- ST202 Schema-valid request rejected
+
+    The service refused a message with text in CDATA sections, but accepted the same message in its usual form:
+
+    SOAP fault `Client`: Cannot read the message
+```
+
 ## Changing generated messages
 
 Set values the service knows, such as an existing customer, in `schemathesis.toml`:

@@ -11,7 +11,7 @@ from urllib.parse import SplitResult, quote, urlsplit, urlunsplit
 from hypothesis import strategies as st
 from typing_extensions import override
 
-from schemathesis.checks import Inconclusive
+from schemathesis.checks import Inconclusive, SentRequest
 from schemathesis.core import NOT_SET, Body, NotSet, Specification
 from schemathesis.core.errors import (
     IncorrectUsage,
@@ -35,6 +35,7 @@ from schemathesis.generation.feedback import NO_FEEDBACK, FeedbackSources
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY
 from schemathesis.generation.meta import ComponentInfo, TestPhase
 from schemathesis.generation.stateful.links import link_candidate, usable_links
+from schemathesis.openapi.checks import RejectedPositiveData
 from schemathesis.schemas import APIOperation, APIOperationMap, BaseSchema, OperationDefinition, UndeclaredResponses
 from schemathesis.specs.soap.authentication import check_credentials_are_required
 from schemathesis.specs.soap.configuration import fixed_body_values, with_fixed_values
@@ -66,7 +67,7 @@ from schemathesis.specs.soap.stateful import (
     value_in_request,
     with_values,
 )
-from schemathesis.specs.soap.text_forms import text_forms
+from schemathesis.specs.soap.text_forms import FORM_DESCRIPTIONS, text_forms
 from schemathesis.specs.soap.validation import describe_violations, has_declared_detail, validate_message
 from schemathesis.specs.soap.wsdl import (
     Definitions,
@@ -108,6 +109,13 @@ _FAULT_STATUSES = {FaultKind.REJECTION: 400, FaultKind.UNAUTHENTICATED: 401}
 SERVER_ERROR_STATUS = 500
 # Rejections that are not about the data in the request.
 ACCESS_STATUSES = (401, 403, 429)
+
+
+@dataclass(slots=True)
+class _Refusal:
+    message: str
+    # What tells it apart from other refusals.
+    origin: str
 
 
 @dataclass(eq=False, repr=False)
@@ -703,6 +711,19 @@ class SoapSchema(BaseSchema):
             origin=fault.origin(sent_values(response), self._values_listed_for(case.operation.label)),
         )
 
+    def _read_refusal(self, case: Case, response: Response) -> _Refusal | None:
+        """How the service refused the message; `None` if it did not, or the reason is not the message."""
+        fault = self._read_fault(response)
+        if fault is not None and self._error_kind(response) in (FaultKind.REJECTION, FaultKind.UNKNOWN):
+            return _Refusal(
+                message=f"SOAP fault `{fault.code}`: {fault.reason}",
+                origin=fault.origin(sent_values(response), self._values_listed_for(case.operation.label)),
+            )
+        if self.classify_call_outcome(case, response) is CallOutcome.REJECTED:
+            status = f"HTTP status {response.status_code}"
+            return _Refusal(message=status, origin=status)
+        return None
+
     def _values_listed_for(self, label: str) -> set[str]:
         if label not in self._listed_values:
             schema = self._request_schema(label)
@@ -727,6 +748,33 @@ class SoapSchema(BaseSchema):
             message=f"The service accepted a request that does not match the WSDL:\n\n{meta.phase.data.description}",
             status_code=response.status_code,
             expected_statuses=expected_statuses,
+        )
+
+    @override
+    def evaluate_positive_data(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
+        meta = case.meta
+        if meta is None or meta.text_form is None:
+            ctx.internals.inconclusive = Inconclusive.REQUEST
+            return None
+        if self.classify_call_outcome(case, response) is CallOutcome.ACCEPTED:
+            return None
+        ctx.internals.inconclusive = Inconclusive.COMPARISON
+        refusal = self._read_refusal(case, response)
+        if refusal is None:
+            return None
+        usual = _send_in_form(ctx, case, None)
+        if self.classify_call_outcome(case, usual) is not CallOutcome.ACCEPTED:
+            return None
+        # The first message could be refused for a reason that is gone by now.
+        repeated = self._read_refusal(case, _send_in_form(ctx, case, meta.text_form))
+        if repeated is None or repeated.origin != refusal.origin:
+            return None
+        raise RejectedPositiveData(
+            operation=case.operation.label,
+            message=f"The service refused a message with {FORM_DESCRIPTIONS[meta.text_form]}, "
+            f"but accepted the same message in its usual form:\n\n{refusal.message}",
+            status_code=response.status_code,
+            allowed_statuses=ctx.config.positive_data_acceptance.expected_statuses,
         )
 
     @override
@@ -872,9 +920,18 @@ def _message_values(schema: JsonSchema, generation: GenerationConfig) -> SearchS
     return message_values(schema, _alphabet(generation))
 
 
+def _send_in_form(ctx: CheckContext, case: Case, form: str | None) -> Response:
+    """Send the message of `case` again, with its text written in the given form."""
+    copy = _with_text_form(case.derive(keep_auth=True), form)
+    response = ctx.internals.send_copy(case, copy, dict(ctx.internals.transport_kwargs or {}))
+    label = "usual form" if form is None else "same form again"
+    ctx.internals.sent.append(SentRequest(case=copy, response=response, label=label))
+    return response
+
+
 def _with_text_form(case: Case, form: str | None) -> Case:
-    if case._meta is not None:
-        case._meta.text_form = form
+    assert case._meta is not None
+    case._meta.text_form = form
     return case
 
 
