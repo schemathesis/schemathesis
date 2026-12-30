@@ -42,6 +42,13 @@ def _character_references(text: str) -> str:
     return "".join(f"&#{ord(character)};" for character in text)
 
 
+# What tells a message in each form from the usual one.
+FORM_DESCRIPTIONS = {
+    "cdata": "text in CDATA sections",
+    "cdata-after-text": "text that ends with a CDATA section",
+    "comment": "comments inside text",
+    "character-references": "text written as character references",
+}
 _FORMS: dict[str, Callable[[str], str]] = {
     "cdata": _cdata,
     "cdata-after-text": _cdata_after_text,

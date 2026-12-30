@@ -800,7 +800,8 @@ def _evaluate_checks(
                 # When the schema does not describe the recorded response either, a schema change fixed the failure.
                 is_fixed = not _is_documented(runnable[check.name], check_context, recorded_response, case)
             else:
-                is_fixed = check.name in passed_check_names
+                # A schema or config change does not explain why compared answers are unclear.
+                is_fixed = check.name in passed_check_names and reasons.get(check.name) is not Inconclusive.COMPARISON
             if is_fixed:
                 check_outcomes.append(CheckOutcome(name=check.name, status=ReplayStatus.FIXED))
             else:

@@ -40,6 +40,8 @@ def test_soap_run_finds_accepted_invalid_requests_in_linked_operations(ctx, cli)
     assert "SOAP fault `Server`: No GetReceipt" in result.stdout
 
 
+# Text of a message in one of the forms that few messages have.
+OTHER_FORMS = r"<!\[CDATA\[|<!-- -->|>(&#\d+;)+<"
 CANCELLED = '<CancelOrderResponse xmlns="urn:orders"><cancelled>true</cancelled></CancelOrderResponse>'
 
 
@@ -462,20 +464,146 @@ def never_refused(ctx, response, case):
     ids=["other-forms", "every-form"],
 )
 def test_soap_failure_on_a_form_of_the_message(ctx, cli, refuses_usual_form):
-    other_forms = r"<!\[CDATA\[|<!-- -->|>(&#\d+;)+<"
-
     def respond():
-        if refuses_usual_form or re.search(other_forms, request.get_data(as_text=True)):
+        if refuses_usual_form or re.search(OTHER_FORMS, request.get_data(as_text=True)):
             return "<soap:Fault><faultcode>soap:Server</faultcode><faultstring>No</faultstring></soap:Fault>", 500
         return "", 200
 
     server = ctx.soap.serve(orders.orders_with_response(respond))
+    checks = "--checks=not_a_server_error,positive_data_acceptance"
     # Few messages have another form.
-    options = ("--phases=fuzzing", "--mode=positive", "--max-examples=100", "--checks=not_a_server_error", "--seed=1")
+    options = ("--phases=fuzzing", "--mode=positive", "--max-examples=100", checks, "--seed=1")
     result = cli.main("run", server.wsdl_url, *options)
     assert "SOAP fault `Server`: No" in result.stdout, result.stdout
-    assert bool(re.search(other_forms, result.stdout)) is not refuses_usual_form, result.stdout
+    assert bool(re.search(OTHER_FORMS, result.stdout)) is not refuses_usual_form, result.stdout
+    assert "Schema-valid request rejected" not in result.stdout
     assert "x FAILED Orders." in cli.main("replay").stdout
+
+
+def refusal(code="Client", reason="Cannot read the message"):
+    return f"<soap:Fault><faultcode>soap:{code}</faultcode><faultstring>{reason}</faultstring></soap:Fault>", 500
+
+
+@pytest.fixture
+def cancel_orders(ctx, cli):
+    # Run against a service that gives the answers in turn to messages in other forms, and one answer to usual messages.
+    def cancel_orders(
+        *answers, usual=(CANCELLED, 200), checks=("--checks=not_a_server_error,positive_data_acceptance",)
+    ):
+        answers = itertools.cycle(answers)
+
+        def respond():
+            return next(answers) if re.search(OTHER_FORMS, request.get_data(as_text=True)) else usual
+
+        server = ctx.soap.serve(orders.orders_with_response(respond))
+        # Few messages have another form.
+        options = ("--phases=fuzzing", "--mode=positive", "--max-examples=100", "--seed=1", *checks)
+        return cli.main("run", server.wsdl_url, "--include-name=Orders.CancelOrder", *options)
+
+    return cancel_orders
+
+
+@pytest.mark.snapshot(replace_reproduce_with=False)
+def test_soap_refused_form_of_the_message(cli, cancel_orders, snapshot_cli):
+    assert cancel_orders(refusal()) == snapshot_cli
+    assert "x FAILED Orders.CancelOrder" in cli.main("replay").stdout
+
+
+def test_soap_refused_form_of_the_message_by_default(cancel_orders):
+    result = cancel_orders(refusal(), checks=())
+    assert result.exit_code == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("answer", "refused_with"),
+    [
+        (refusal("Client.Parse"), "SOAP fault `Client/Parse`: Cannot read the message"),
+        (("Malformed", 400), "HTTP status 400"),
+        (
+            (
+                "<soap:Fault><faultcode>soap:Server</faultcode><faultstring>Order 7</faultstring>"
+                '<detail><OrderNotFound xmlns="urn:orders"><id>7</id></OrderNotFound></detail></soap:Fault>',
+                500,
+            ),
+            "SOAP fault `Server`: Order 7",
+        ),
+    ],
+    ids=["code-with-detail", "status", "declared-fault"],
+)
+def test_soap_ways_to_refuse_a_form_of_the_message(cancel_orders, answer, refused_with):
+    result = cancel_orders(answer)
+    assert "ST202 Schema-valid request rejected" in result.stdout, result.stdout
+    assert refused_with in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("answers", "usual"),
+    [
+        ([refusal()], refusal()),
+        ([refusal()], ("Busy", 429)),
+        ([refusal(), (CANCELLED, 200)], (CANCELLED, 200)),
+        # The accepted message changed what the service answers.
+        ([refusal(), refusal(reason="Order is already cancelled")], (CANCELLED, 200)),
+        ([("Unauthorized", 401)], (CANCELLED, 200)),
+        ([("Busy", 429)], (CANCELLED, 200)),
+        ([(CANCELLED, 200)], (CANCELLED, 200)),
+    ],
+    ids=["every-form", "rate-limit-later", "refused-once", "another-reason", "401", "rate-limit", "accepted"],
+)
+def test_soap_form_of_the_message_is_not_the_reason(cancel_orders, answers, usual):
+    result = cancel_orders(*answers, usual=usual)
+    assert result.exit_code == 0, result.stdout
+
+
+@pytest.mark.parametrize(
+    ("other_form", "usual_form", "max_examples", "outcome", "is_kept"),
+    [
+        (refusal(), refusal(), 100, "ERROR", True),
+        (refusal(), refusal("Server"), 100, "ERROR", True),
+        (refusal(), ("Busy", 429), 100, "ERROR", True),
+        (("Busy", 429), ("Busy", 429), 100, "ERROR", True),
+        (refusal("Server"), (CANCELLED, 200), 100, "ERROR", True),
+        # The first message of a run is in the usual form.
+        (refusal(), (CANCELLED, 200), 1, "FAILED", True),
+        ((CANCELLED, 200), (CANCELLED, 200), 100, "FIXED", False),
+    ],
+    ids=[
+        "every-form-refused",
+        "usual-form-fails",
+        "usual-form-rate-limited",
+        "every-form-rate-limited",
+        "other-form-fails",
+        "other-form-not-sent",
+        "fixed",
+    ],
+)
+def test_soap_refused_form_of_the_message_is_fixed_once_it_is_accepted(
+    ctx, cli, tmp_path, other_form, usual_form, max_examples, outcome, is_kept
+):
+    answers = [(refusal(), (CANCELLED, 200))]
+
+    def respond():
+        return answers[-1][0 if re.search(OTHER_FORMS, request.get_data(as_text=True)) else 1]
+
+    server = ctx.soap.serve(orders.orders_with_response(respond))
+    options = (
+        "--include-name=Orders.CancelOrder",
+        "--checks=positive_data_acceptance",
+        "--phases=fuzzing",
+        "--mode=positive",
+        "--seed=1",
+    )
+    # Few messages have another form.
+    cli.main("run", server.wsdl_url, *options, "--max-examples=100")
+    recorded = sorted(crash_cache_dir(tmp_path).rglob("*positive_data_acceptance*"))
+    assert recorded
+
+    answers.append((other_form, usual_form))
+    result = cli.main("replay", "--keep")
+    assert f" {outcome} " in result.stdout.replace("  ", " "), result.stdout
+    cli.main("run", server.wsdl_url, *options, f"--max-examples={max_examples}")
+
+    assert sorted(crash_cache_dir(tmp_path).rglob("*positive_data_acceptance*")) == (recorded if is_kept else [])
 
 
 SESSION = (

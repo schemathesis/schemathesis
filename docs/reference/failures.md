@@ -289,7 +289,7 @@ Reported by [`positive_data_acceptance`](checks.md#positive_data_acceptance).
 
 Schema-valid request rejected.
 
-A `Hint:` line names undeclared properties the body contained. A rejection the schema can't express, such as an unknown id or a cross-field rule, can be allowed for the operation:
+A `Hint:` line names undeclared properties the body contained. For SOAP, the service read a message in its usual XML form, but not in another form of the same XML. A rejection the schema can't express, such as an unknown id or a cross-field rule, can be allowed for the operation:
 
 ```toml
 # schemathesis.toml

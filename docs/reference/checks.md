@@ -247,6 +247,8 @@ By default, `expected-statuses` includes `3xx/401/403/404/409/429/5xx` to accoun
 
 For GraphQL APIs, the check fails when the server rejects a valid query with a validation error. Rejections for exceeding the server's depth, cost, alias, directive or token limits do not count.
 
+For SOAP APIs, this check is off by default. [Turn it on](../guides/soap.md#services-that-refuse-other-xml-forms) to find services that refuse a message only because of the way its XML is written.
+
 !!! note "Test mode"
     Requires `--mode positive` or `--mode all` (default)
 

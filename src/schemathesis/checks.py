@@ -96,6 +96,8 @@ class Inconclusive(enum.Enum):
     RESPONSE = "response"
     # The request is not one that triggers such failures, so it shows nothing about the requests that do.
     REQUEST = "request"
+    # The check compares answers to several requests, and some of them do not show how the API handles the data.
+    COMPARISON = "comparison"
 
 
 @dataclass(slots=True)
@@ -163,6 +165,13 @@ class CheckInternals:
     def record_response(self, *, case_id: str, response: Response) -> None:
         if self.recorder is not None:
             self.recorder.record_response(case_id=case_id, response=response)
+
+    def send_copy(self, parent: Case, copy: Case, kwargs: dict[str, Any]) -> Response:
+        """Send `copy` as a child of `parent` the way the run sends its test cases."""
+        with self.recorded(parent, copy):
+            response = copy.call(**kwargs)
+        self.record_response(case_id=copy.id, response=response)
+        return response
 
     def send_probe(self, parent: Case, probe: Case, kwargs: dict[str, Any]) -> Response:
         """Send `probe` as a child of `parent` with the given transport settings."""
@@ -301,9 +310,7 @@ class CheckContext:
             # Hooks may set credentials, so the copy skips them and goes straight to the transport.
             response = self.internals.send_probe(case, copy, kwargs)
         else:
-            with self.internals.recorded(case, copy):
-                response = copy.call(**kwargs)
-            self.internals.record_response(case_id=copy.id, response=response)
+            response = self.internals.send_copy(case, copy, kwargs)
         self.internals.sent.append(SentRequest(case=copy, response=response, label=label))
         return response
 
