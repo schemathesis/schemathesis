@@ -661,6 +661,44 @@ def test_escaped_placeholder_is_resolved_once(monkeypatch):
     assert repr(config.projects.default.auth.wfc) == "WFCAuthConfig(path='${TEST_STRING_1}.yaml')"
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        '[checks.AdminOnly]\ntoken = "${VALUE}"\nusers = [{ name = "${VALUE}", level = 1 }]',
+        '[checks.not_a_server_error]\nexpected-statuses = ["${VALUE}"]',
+        '[generation]\ndatabase = "${VALUE}/examples"',
+        '[generation]\nexclude-header-characters = "${VALUE}"',
+        '[output.sanitization]\nreplacement = "${VALUE}"\nkeys-to-sanitize = ["${VALUE}"]',
+        '[[operations]]\ninclude-path = "/${VALUE}/users"\nenabled = false',
+        '[[operations]]\ninclude-path-regex = "^/${VALUE}/"\nenabled = false',
+        '[[project]]\ntitle = "${VALUE}"\nworkers = 2',
+        '[dictionaries.users]\nfrom-operation = "GET /${VALUE}"\npointer = "/${VALUE}/0"',
+        '[parameters]\n"query.id" = { dictionary = "${VALUE}" }\n[dictionaries.201]\nvalues = ["a"]',
+        '[auth.dynamic.openapi.Login]\npath = "/${VALUE}/login"\nextract_selector = "/${VALUE}"',
+    ],
+    ids=[
+        "custom-check",
+        "expected-statuses",
+        "database",
+        "excluded-characters",
+        "sanitization",
+        "operation-path",
+        "operation-path-regex",
+        "project-title",
+        "dictionary-source",
+        "dictionary-name",
+        "dynamic-auth",
+    ],
+)
+def test_env_substitution_in_any_setting(monkeypatch, source):
+    monkeypatch.setenv("VALUE", "201")
+    config = SchemathesisConfig.from_str(source)
+    expected = SchemathesisConfig.from_str(source.replace("${VALUE}", "201"))
+    assert repr(config) == repr(expected)
+    assert config.dictionaries == expected.dictionaries
+    assert config.projects.default.checks.custom_kwargs == expected.projects.default.checks.custom_kwargs
+
+
 def test_env_substitution_in_wfc_peers(monkeypatch):
     monkeypatch.setenv("TEST_STRING_1", "alice")
     config = SchemathesisConfig.from_str("[auth.wfc]\npath = 'auth.yaml'\npeers = ['${TEST_STRING_1}', 'bob']")

@@ -26,7 +26,7 @@ from schemathesis.config._checks import (
 )
 from schemathesis.config._dictionaries import DictionaryDefinition, parse_dictionaries
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve, resolve_nested
+from schemathesis.config._env import resolve_nested
 from schemathesis.config._error import ConfigError
 from schemathesis.config._fuzz import FuzzConfig
 from schemathesis.config._generation import GenerationConfig
@@ -257,6 +257,8 @@ class SchemathesisConfig(DiffBase):
             # Only free-form tables, such as `[parameters]`, accept a `null` in place of a date or time
             path, value = next(iter(replaced.items()))
             raise ConfigError.from_temporal_value(path, value)
+        # The only place that resolves placeholders of a config file, so every setting supports them
+        data = resolve_nested(data)
         dictionaries = parse_dictionaries(data, base_dir=base_dir)
         projects = ProjectsConfig.from_dict(data, dictionaries=dictionaries)
         return cls(
@@ -264,7 +266,7 @@ class SchemathesisConfig(DiffBase):
             suppress_health_check=[HealthCheck(name) for name in data.get("suppress-health-check", [])],
             seed=data.get("seed"),
             wait_for_schema=data.get("wait-for-schema"),
-            app=resolve(data.get("app")),
+            app=data.get("app"),
             max_failures=data.get("max-failures"),
             max_time=data.get("max-time"),
             reports=ReportsConfig.from_dict(data.get("reports", {})),
@@ -272,7 +274,7 @@ class SchemathesisConfig(DiffBase):
             output=OutputConfig.from_dict(data.get("output", {})),
             projects=projects,
             dictionaries=dictionaries,
-            extensions=resolve_nested(data.get("extensions", {})),
+            extensions=data.get("extensions", {}),
         )._mark_source_keys(data)
 
 

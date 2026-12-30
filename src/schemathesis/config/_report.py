@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve
 
 DEFAULT_REPORT_DIRECTORY = Path("./schemathesis-report")
 
@@ -71,7 +70,7 @@ class ReportConfig(DiffBase):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ReportConfig:
-        path = resolve(data.get("path"))
+        path = data.get("path")
         if path is not None:
             return cls(enabled=True, path=Path(path))._mark_source_keys(data)
         enabled = data.get("enabled", False)
@@ -110,7 +109,7 @@ class ReportsConfig(DiffBase):
         allure: ReportConfig | None = None,
         html: ReportConfig | None = None,
     ) -> None:
-        self.directory = Path(resolve(directory) or DEFAULT_REPORT_DIRECTORY)
+        self.directory = Path(directory or DEFAULT_REPORT_DIRECTORY)
         self.preserve_bytes = preserve_bytes
         self.junit = junit or ReportConfig()
         self.vcr = vcr or ReportConfig()

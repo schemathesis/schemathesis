@@ -12,7 +12,6 @@ from schemathesis.config._cache import CacheConfig
 from schemathesis.config._checks import ChecksConfig
 from schemathesis.config._dictionaries import DictionaryDefinition
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve, resolve_headers, resolve_nested
 from schemathesis.config._error import ConfigError, invalid_workers_message
 from schemathesis.config._fuzz import FuzzConfig
 from schemathesis.config._generation import GenerationConfig
@@ -232,22 +231,22 @@ class ProjectConfig(DiffBase):
         if "base-url" in data and "origin" in data:
             raise ConfigError("`base-url` and `origin` are mutually exclusive - pick one.")
         return cls(
-            baseline=resolve(data.get("baseline")),
-            base_url=resolve(data.get("base-url")),
-            origin=resolve(data.get("origin")),
-            headers=resolve_headers(data),
-            hooks_=resolve_nested(data.get("hooks")),
+            baseline=data.get("baseline"),
+            base_url=data.get("base-url"),
+            origin=data.get("origin"),
+            headers=data.get("headers"),
+            hooks_=data.get("hooks"),
             workers=data.get("workers", DEFAULT_WORKERS),
-            proxy=resolve(data.get("proxy")),
+            proxy=data.get("proxy"),
             continue_on_failure=data.get("continue-on-failure", None),
-            tls_verify=resolve(data.get("tls-verify", True)),
-            rate_limit=resolve(data.get("rate-limit")),
+            tls_verify=data.get("tls-verify", True),
+            rate_limit=data.get("rate-limit"),
             max_redirects=data.get("max-redirects"),
             max_stream_events=data.get("max-stream-events"),
             request_timeout=data.get("request-timeout"),
             request_retries=parse_request_retries(data.get("request-retries")),
-            request_cert=resolve(data.get("request-cert")),
-            request_cert_key=resolve(data.get("request-cert-key")),
+            request_cert=data.get("request-cert"),
+            request_cert_key=data.get("request-cert-key"),
             parameters=load_parameters(data, dictionaries=dictionaries),
             auth=AuthConfig.from_dict(data.get("auth", {})),
             servers=ServersConfig.from_dict(data.get("servers", {})),

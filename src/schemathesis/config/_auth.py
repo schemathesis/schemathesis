@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve, resolve_nested
+from schemathesis.config._env import resolve
 from schemathesis.config._error import ConfigError
 from schemathesis.core.validation import is_latin_1_encodable
 
@@ -19,7 +19,7 @@ class ApiKeyAuthConfig(DiffBase):
     api_key: str
 
     def __init__(self, *, api_key: str = "") -> None:
-        self.api_key = resolve(api_key)
+        self.api_key = api_key
 
 
 @dataclass(repr=False, slots=True)
@@ -28,12 +28,10 @@ class HttpBasicAuthConfig(DiffBase):
     password: str
 
     def __init__(self, *, username: str = "", password: str = "") -> None:
-        resolved_username = resolve(username)
-        resolved_password = resolve(password)
-        if resolved_username or resolved_password:
-            _validate_basic(resolved_username, resolved_password)
-        self.username = resolved_username
-        self.password = resolved_password
+        if username or password:
+            _validate_basic(username, password)
+        self.username = username
+        self.password = password
 
 
 @dataclass(repr=False, slots=True)
@@ -41,7 +39,7 @@ class HttpBearerAuthConfig(DiffBase):
     bearer: str
 
     def __init__(self, *, bearer: str = "") -> None:
-        self.bearer = resolve(bearer)
+        self.bearer = bearer
 
 
 @dataclass(repr=False, slots=True)
@@ -77,7 +75,7 @@ class DynamicTokenAuthConfig(DiffBase):
             raise ConfigError("Dynamic auth `payload_content_type` must be a non-empty media type string.")
         self.path = path
         self.method = method.lower()
-        self.payload = {k: resolve(v) for k, v in payload.items()} if payload else None
+        self.payload = payload or None
         self.payload_content_type = payload_content_type
         self.extract_from = extract_from
         self.extract_selector = extract_selector
@@ -149,8 +147,8 @@ class WSSecurityAuthConfig(DiffBase):
     def __init__(
         self, *, username: str = "", password: str = "", password_type: Literal["text", "digest"] = "text"
     ) -> None:
-        self.username = resolve(username)
-        self.password = resolve(password)
+        self.username = username
+        self.password = password
         self.password_type = password_type
 
 
@@ -178,9 +176,9 @@ class AuthConfig(DiffBase):
         self.ws_security = WSSecurityAuthConfig(**ws_security) if ws_security is not None else None
         if basic is not None:
             assert "username" in basic
-            username = resolve(basic["username"])
+            username = basic["username"]
             assert "password" in basic
-            password = resolve(basic["password"])
+            password = basic["password"]
             _validate_basic(username, password)
             self.basic = (username, password)
         else:
@@ -202,7 +200,7 @@ class AuthConfig(DiffBase):
             )
 
         if wfc is not None:
-            self.wfc = WFCAuthConfig(**resolve_nested(wfc))._mark_source_keys(wfc)
+            self.wfc = WFCAuthConfig(**wfc)._mark_source_keys(wfc)
         else:
             self.wfc = None
 

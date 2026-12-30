@@ -4,7 +4,6 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from schemathesis.config._diff_base import DiffBase
-from schemathesis.config._env import resolve
 from schemathesis.core.warnings import SchemathesisWarning
 
 __all__ = ["SchemathesisWarning", "WarningsConfig"]
@@ -71,7 +70,7 @@ class WarningsConfig(DiffBase):
         elif value is False:
             return cls(display=[], fail_on=[])._mark_source_keys(("display",))
         elif isinstance(value, list):
-            warnings = [SchemathesisWarning.from_str(resolve(w)) for w in value]
+            warnings = [SchemathesisWarning.from_str(w) for w in value]
             return cls(display=warnings, fail_on=[])._mark_source_keys(("display",))
         assert isinstance(value, dict)
         enabled = value.get("enabled", True)
@@ -82,7 +81,7 @@ class WarningsConfig(DiffBase):
         if not enabled:
             return cls(display=[], fail_on=[], low_valid_rate=low_valid_rate)._mark_source_keys(value)
         if display_list is not None:
-            display = [SchemathesisWarning.from_str(resolve(w)) for w in display_list]
+            display = [SchemathesisWarning.from_str(w) for w in display_list]
         else:
             display = list(DEFAULT_DISPLAYED_WARNINGS)
 
@@ -91,7 +90,7 @@ class WarningsConfig(DiffBase):
         elif fail_on is True:
             fail_on_list = display.copy()
         else:
-            fail_on_list = [SchemathesisWarning.from_str(resolve(w)) for w in fail_on]
+            fail_on_list = [SchemathesisWarning.from_str(w) for w in fail_on]
             # A kind that fails the run is shown, so it never fails it unseen.
             display.extend(warning for warning in fail_on_list if warning not in display)
 
