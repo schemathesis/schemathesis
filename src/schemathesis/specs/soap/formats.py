@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import jsonschema_rs
 
+from schemathesis.core.jsonschema.patterns import update_quantifier
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
@@ -193,8 +194,8 @@ def _lengths() -> dict[str, FormatLengths]:
 
     def text_of(first: str, rest: str, shortest: int) -> FormatLengths:
         def within(low: int, high: float) -> SearchStrategy[str]:
-            most = "" if high == float("inf") else int(high) - 1
-            return st.from_regex(f"[{first}][{rest}]{{{max(low - 1, 0)},{most}}}", fullmatch=True)
+            longest = None if high == float("inf") else int(high)
+            return st.from_regex(update_quantifier(f"^[{first}][{rest}]*$", max(low, 1), longest), fullmatch=True)
 
         return FormatLengths(shortest=shortest, longest=10**9, within=within)
 

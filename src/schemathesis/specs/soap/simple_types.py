@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from decimal import Decimal
 from fractions import Fraction
 from typing import TYPE_CHECKING, Any
@@ -56,6 +57,8 @@ _ESCAPES = {
 _FLOAT_DIGITS = 15
 # Fraction digits of generated decimals, unless the limits of a type need more.
 _FRACTION_DIGITS = 6
+# Python refuses to write integers with more digits.
+_MOST_DIGITS = sys.int_info.default_max_str_digits
 _FLOAT_LIMIT = 3.4028234e38
 # Valid values of enumerations, which operations share and which are slow to check.
 _ENUMERATIONS: WeakKeyDictionary[XsdSimpleType, list[str]] = WeakKeyDictionary()
@@ -85,7 +88,11 @@ def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
         return _number(type_, primitive, facets)
     if primitive == "hexBinary" and _LENGTHS & facets.keys():
         low, high = _length_limits(facets)
-        return {"type": "string", "pattern": f"^(?:[0-9A-F]{{2}}){{{low},{'' if high is None else high}}}$"}
+        # A byte is two characters.
+        schema: JsonSchemaObject = {"type": "string", "pattern": "^(?:[0-9A-F]{2})*$", "minLength": 2 * low}
+        if high is not None:
+            schema["maxLength"] = 2 * high
+        return schema
     return _string(type_, builtin, facets)
 
 
@@ -250,16 +257,21 @@ def _number(type_: XsdSimpleType, primitive: str, facets: dict[str, list[Any]]) 
             return schema
         pattern = f"^(?:{'|'.join(not_finite)})$"
         return {"anyOf": [schema, {"type": "string", "format": formats.NOT_FINITE, "pattern": pattern}]}
-    total_digits = min((facet.value for facet in facets.get("totalDigits", ())), default=None)
+    total_digits = min(
+        (facet.value for facet in facets.get("totalDigits", ()) if facet.value < _MOST_DIGITS), default=None
+    )
     fraction_digits = min((facet.value for facet in facets.get("fractionDigits", ())), default=total_digits)
     if any(ancestor.name == f"{XSD}integer" for ancestor in _chain(type_)):
         fraction_digits = 0
     if fraction_digits is None:
         return _range(facets, _written_float)
+    limits = (f"{Decimal(facet.value):f}" for name in _LIMITS & facets.keys() for facet in facets[name])
+    # Between two different limits, there is a value with one digit more than they have.
+    enough = 1 + max((len(limit.partition(".")[2]) for limit in limits), default=0)
     # The more digits a value has after the point, the smaller it is, so one number of them does not reach all values.
     branches = {
         digits: branch
-        for digits in range(fraction_digits + 1)
+        for digits in range(min(fraction_digits, max(enough, _FRACTION_DIGITS)) + 1)
         if (branch := _with_digits(digits, total_digits, facets)) is not None
     }
     if not branches:

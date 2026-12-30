@@ -426,8 +426,13 @@ RESTRICTED_TYPES = {
         simple_type("Code", restriction("xs:string", ("maxLength", 3))),
     ),
     "binary-length": (restriction("xs:hexBinary", ("length", 2)), ""),
+    "least-binary-length": (restriction("xs:hexBinary", ("minLength", 2)), ""),
+    "unreachable-binary-length": (restriction("xs:hexBinary", ("maxLength", 2**31 - 1)), ""),
+    "long-token": (restriction("xs:token", ("minLength", 100)), ""),
+    "unreachable-token-length": (restriction("xs:token", ("minLength", 1), ("maxLength", 2**32)), ""),
     "integer-range": (restriction("xs:int", ("minExclusive", 1), ("maxInclusive", 3)), ""),
     "integer-digits": (restriction("xs:integer", ("totalDigits", 2)), ""),
+    "unreachable-integer-digits": (restriction("xs:integer", ("totalDigits", 5_000)), ""),
     # Neither limit has an exact float.
     "decimal-range": (restriction("xs:decimal", ("minInclusive", "0.3"), ("maxInclusive", "0.8")), ""),
     # The nearest float is outside each limit.
@@ -553,6 +558,8 @@ def test_generated_values_match_the_declared_pattern(pattern):
         ([("fractionDigits", 2), ("minInclusive", 10**15)], lambda value: value >= 10**15),
         ([("totalDigits", 38), ("fractionDigits", 18)], lambda value: value % 1),
         ([("fractionDigits", 9), ("minExclusive", 0), ("maxExclusive", "0.00000001")], lambda value: value > 0),
+        ([("totalDigits", 2**63 - 1)], lambda value: value % 1),
+        ([("fractionDigits", 2**63 - 1)], lambda value: value % 1),
     ],
     ids=[
         "positive-fraction",
@@ -563,6 +570,8 @@ def test_generated_values_match_the_declared_pattern(pattern):
         "large-with-fraction",
         "many-digits",
         "tiny",
+        "unreachable-total",
+        "unreachable-fraction",
     ],
 )
 def test_generated_decimals_use_the_declared_digits(facets, is_expected):
