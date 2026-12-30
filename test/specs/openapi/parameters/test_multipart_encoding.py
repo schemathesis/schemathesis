@@ -9,7 +9,7 @@ from schemathesis.core.errors import SerializationNotPossible
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.transport.serialization import Binary
-from test.utils import run_given
+from test.utils import run_given, shared_branches
 
 
 @pytest.fixture
@@ -535,19 +535,23 @@ def test_object_keywords_with_encoding(ctx):
             "allOf": [{"$ref": "#/components/schemas/Filed"}],
             "maxProperties": 2,
         },
+        {
+            "type": "object",
+            "properties": {"age": {"type": "integer"}},
+            "required": ["age"],
+            "allOf": [{"$ref": "#/components/schemas/Left0"}],
+            "maxProperties": 2,
+        },
     ],
-    ids=["properties", "all-of"],
+    ids=["properties", "all-of", "shared-branches"],
 )
 def test_negative_body_violations_with_encoding(ctx, schema):
+    filed = {"type": "object", "properties": {"file": {"type": "string"}}, "required": ["file"]}
     schemathesis.openapi.media_type("text/xml", st.just(b"<xml/>"))
     operation = make_operation(
         ctx,
         {"schema": schema, "encoding": {"file": {"contentType": "text/xml"}}},
-        components={
-            "schemas": {
-                "Filed": {"type": "object", "properties": {"file": {"type": "string"}}, "required": ["file"]},
-            }
-        },
+        components={"schemas": {"Filed": filed, **shared_branches("allOf", filed)}},
     )
 
     bodies = [case.body for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 50)]

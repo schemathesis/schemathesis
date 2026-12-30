@@ -675,7 +675,7 @@ def _resolve_body_path(schema: JsonSchema, pointer: str) -> tuple[JsonSchema, tu
     bundled = schema.get(BUNDLE_STORAGE_KEY) if isinstance(schema, dict) else None
     if not isinstance(bundled, dict):
         bundled = {}
-    found = _walk_leaf_schema(schema, split_body_path(pointer), bundled, ())
+    found = _walk_leaf_schema(schema, split_body_path(pointer), bundled, set())
     if found is None:
         return None
     leaf, unique_items = found
@@ -687,12 +687,13 @@ def _walk_leaf_schema(
     current: JsonSchema,
     segments: list[str],
     bundled: dict[str, JsonSchema],
-    visited: tuple[str, ...],
+    visited: set[str],
     unique: bool = False,
 ) -> tuple[JsonSchema, tuple[bool, ...]] | None:
+    # `visited` holds references already followed at this position; following one again finds nothing new.
     # `unique` tells whether a schema met so far at this position declares `uniqueItems`.
     if isinstance(current, dict):
-        unique = unique or _declares_unique_items(current, bundled, visited)
+        unique = unique or _declares_unique_items(current, bundled, set())
         reference = current.get("$ref")
         if isinstance(reference, str):
             if reference in visited:
@@ -700,7 +701,8 @@ def _walk_leaf_schema(
             target = bundled_target(reference, bundled)
             if target is None:
                 return None
-            return _walk_leaf_schema(target, segments, bundled, (*visited, reference), unique)
+            visited.add(reference)
+            return _walk_leaf_schema(target, segments, bundled, visited, unique)
     if not segments:
         return (current, ()) if isinstance(current, (dict, bool)) else None
     if not isinstance(current, dict):
@@ -710,14 +712,14 @@ def _walk_leaf_schema(
     if segment == "*":
         items = current.get("items")
         if isinstance(items, (dict, bool)):
-            found = _walk_leaf_schema(items, rest, bundled, ())
+            found = _walk_leaf_schema(items, rest, bundled, set())
             if found is not None:
                 leaf, unique_items = found
                 return leaf, (unique, *unique_items)
     else:
         properties = current.get("properties")
         if isinstance(properties, dict) and segment in properties:
-            found = _walk_leaf_schema(properties[segment], rest, bundled, ())
+            found = _walk_leaf_schema(properties[segment], rest, bundled, set())
             if found is not None:
                 return found
     # The field may live inside a subschema, so descend combinator branches with the same path.
@@ -731,13 +733,14 @@ def _walk_leaf_schema(
     return None
 
 
-def _declares_unique_items(schema: JsonSchemaObject, bundled: dict[str, JsonSchema], visited: tuple[str, ...]) -> bool:
+def _declares_unique_items(schema: JsonSchemaObject, bundled: dict[str, JsonSchema], visited: set[str]) -> bool:
     if schema.get("uniqueItems") is True:
         return True
     reference = schema.get("$ref")
     if isinstance(reference, str) and reference not in visited:
+        visited.add(reference)
         target = bundled_target(reference, bundled)
-        if isinstance(target, dict) and _declares_unique_items(target, bundled, (*visited, reference)):
+        if isinstance(target, dict) and _declares_unique_items(target, bundled, visited):
             return True
     # Every `allOf` branch applies to the same array, so `uniqueItems` in a sibling branch binds it too.
     branches = schema.get("allOf")

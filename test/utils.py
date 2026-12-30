@@ -153,6 +153,16 @@ def merge_recursively(a: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     return a
 
 
+def shared_branches(keyword: str, last: dict[str, Any], levels: int = 40) -> dict[str, Any]:
+    """Schemas `Left0` and `Right0` composed of both schemas of the next level, down to `last`."""
+    schemas = {
+        f"{side}{level}": {keyword: [{"$ref": f"#/components/schemas/{name}{level + 1}"} for name in ("Left", "Right")]}
+        for level in range(levels)
+        for side in ("Left", "Right")
+    }
+    return {**schemas, f"Left{levels}": last, f"Right{levels}": last}
+
+
 def make_schema(schema_name: str = "simple_swagger.yaml", **kwargs: Any) -> dict[str, Any]:
     schema = deepclone(load_schema(schema_name))
     if "paths" in kwargs:

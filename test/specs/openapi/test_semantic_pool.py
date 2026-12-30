@@ -35,7 +35,7 @@ from schemathesis.specs.openapi.semantic_pool import (
     iter_ingestion_leaves,
     pattern_hash,
 )
-from test.utils import run_given
+from test.utils import run_given, shared_branches
 
 
 def _index_with(value, **overrides):
@@ -524,10 +524,16 @@ def test_record_response_populates_semantic_index(ctx, case_factory, response_fa
     ) == (SemanticCandidate("alice@example.com", operation.label),)
 
 
-def test_record_response_handles_recursive_all_of(ctx, case_factory, response_factory):
-    schema, extra_data_source = _extra_data_source_for(
-        ctx, _RECURSIVE_OPERATIONS, components={"schemas": {"Node": _RECURSIVE_NODE}}
-    )
+@pytest.mark.parametrize(
+    "schemas",
+    [
+        {"Node": _RECURSIVE_NODE},
+        {"Node": {"$ref": "#/components/schemas/Left0"}, **shared_branches("allOf", _RECURSIVE_NODE["allOf"][1])},
+    ],
+    ids=["recursive", "shared-branches"],
+)
+def test_record_response_handles_all_of(ctx, case_factory, response_factory, schemas):
+    schema, extra_data_source = _extra_data_source_for(ctx, _RECURSIVE_OPERATIONS, components={"schemas": schemas})
     operation = schema["/nodes"]["GET"]
     _ingest_2xx(
         operation,

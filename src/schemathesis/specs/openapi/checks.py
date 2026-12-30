@@ -19,7 +19,7 @@ from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
-    iter_branches,
+    iter_composed,
     make_validator,
     property_schemas,
     resolve_bundled_ref,
@@ -881,28 +881,6 @@ def _openapi_negative_data_rejection(ctx: CheckContext, response: Response, case
     return None
 
 
-def _collect_declared_properties(
-    schema: JsonSchema, bundle: dict[str, JsonSchema], visited: set[str]
-) -> tuple[set[str], bool]:
-    """Property names declared anywhere in the schema, plus whether extras are already forbidden."""
-    if not isinstance(schema, dict):
-        return set(), False
-    reference = schema.get("$ref")
-    if isinstance(reference, str):
-        target = resolve_bundled_ref(schema, bundle)
-        if reference in visited or target is schema:
-            return set(), False
-        return _collect_declared_properties(target, bundle, visited | {reference})
-    properties = schema.get("properties")
-    declared = set(properties) if isinstance(properties, dict) else set()
-    forbids_extras = schema.get("additionalProperties") is False
-    for branch in iter_branches(schema, ("allOf", "anyOf", "oneOf")):
-        branch_declared, branch_forbids = _collect_declared_properties(branch, bundle, visited)
-        declared |= branch_declared
-        forbids_extras = forbids_extras or branch_forbids
-    return declared, forbids_extras
-
-
 def _blamed_body_properties(case: Case, response: Response) -> set[str]:
     """Top-level body property names the server's own error message pinned the rejection on."""
     from schemathesis.core.error_feedback.collector import parse_observations
@@ -936,7 +914,14 @@ def _declared_body_properties(alternative: OpenApiBody) -> tuple[set[str], bool]
     raw = alternative.raw_schema
     if not isinstance(raw, dict):
         return None
-    return _collect_declared_properties(raw, raw.get(BUNDLE_STORAGE_KEY) or {}, set())
+    declared: set[str] = set()
+    forbids_extras = False
+    for node in iter_composed(raw, raw.get(BUNDLE_STORAGE_KEY)):
+        properties = node.get("properties")
+        if isinstance(properties, dict):
+            declared.update(properties)
+        forbids_extras = forbids_extras or node.get("additionalProperties") is False
+    return declared, forbids_extras
 
 
 def _body_is_valid(case: Case, alternative: OpenApiBody, body: dict[str, Any]) -> bool:
