@@ -276,15 +276,17 @@ def _coerce_items(items: list[str], schema: JsonSchema) -> list[object]:
 
 
 def array_item_schemas(schema: JsonSchema, count: int) -> list[JsonSchema]:
-    """The schema of each of the first `count` array items; a list under `items` gives each position its own."""
+    """The schema of each of the first `count` array items; tuples give each position its own."""
     resolved = resolve_ref_keeping_bundle(as_object_schema(schema))
-    items = resolved.get("items", {})
-    if not isinstance(items, list):
-        return [schema_with_bundle(items, resolved)] * count
-    rest = resolved.get("additionalItems", {})
-    return [
-        schema_with_bundle(items[position] if position < len(items) else rest, resolved) for position in range(count)
-    ]
+    prefix_items, items = resolved.get("prefixItems"), resolved.get("items", {})
+    if isinstance(prefix_items, list):
+        leading, rest = prefix_items, items
+    elif isinstance(items, list):
+        leading, rest = items, resolved.get("additionalItems", {})
+    else:
+        leading, rest = [], items
+    schemas = [schema_with_bundle(item, resolved) for item in leading[:count]]
+    return schemas + [schema_with_bundle(rest, resolved)] * (count - len(schemas))
 
 
 def _array_item_types(schema: JsonSchema, count: int) -> list[list[str]]:

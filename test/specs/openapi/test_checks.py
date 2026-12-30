@@ -764,6 +764,8 @@ def test_negative_data_rejection_reports_scalar_query_mutation_beside_array_para
 OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
 ARRAY_PARAMETER = {"type": "array", "items": {"type": "integer"}}
 INTEGER_AND_STRING = {"type": "array", "items": [{"type": "integer"}, {"type": "string"}], "maxItems": 2}
+INTEGER_THEN_STRINGS = {"type": "array", "prefixItems": [{"type": "integer"}], "items": {"type": "string"}}
+INTEGER_STRING_TUPLE = {"type": "array", "prefixItems": INTEGER_AND_STRING["items"], "maxItems": 2}
 
 
 @pytest.mark.parametrize(
@@ -2270,6 +2272,7 @@ NULLABLE_BOOLEAN = {"type": "boolean", "nullable": True}
         ),
         ("3.1.0", {"mode": {"schema": {"const": "on"}}}, {"mode": "abc"}, True),
         ("3.0.2", {"anything": {"schema": {}}}, {"anything": "abc"}, False),
+        ("3.1.0", {"ids": {"schema": INTEGER_THEN_STRINGS}}, {"ids": ["1.0", "a"]}, False),
     ],
     ids=[
         "nullable-with-empty-value",
@@ -2283,6 +2286,7 @@ NULLABLE_BOOLEAN = {"type": "boolean", "nullable": True}
         "beside-array",
         "const",
         "untyped",
+        "array-prefix-items",
     ],
 )
 def test_negative_data_rejection_reports_type_mutations_of_wrapped_scalar_query(
@@ -3444,6 +3448,8 @@ INTEGER_OR_BOOLEAN = {"type": ["integer", "boolean"], "maximum": 0}
         ({"type": "integer", "maximum": 0}, 1, True),
         ({"type": ["integer", "null"]}, "null", False),
         ({"type": "integer"}, "null", True),
+        (INTEGER_STRING_TUPLE, "1,2", False),
+        (INTEGER_STRING_TUPLE, "a,1", True),
     ],
     ids=[
         "number-becomes-short-string",
@@ -3458,6 +3464,8 @@ INTEGER_OR_BOOLEAN = {"type": ["integer", "boolean"], "maximum": 0}
         "boolean-text-for-integer",
         "null-text",
         "null-text-for-integer",
+        "array-prefix-items",
+        "array-prefix-items-wrong-order",
     ],
 )
 def test_negative_data_rejection_validates_path_value_as_sent(ctx, response_factory, schema, value, reported):
@@ -6196,7 +6204,6 @@ def test_response_schema_conformance_discriminator_ignores_nameless_reference(ct
         operation.validate_response(response_factory.requests(content=b'{"petType": ""}'))
 
 
-INTEGER_THEN_STRINGS = {"type": "array", "prefixItems": [{"type": "integer"}], "items": {"type": "string"}}
 LEGACY_INTEGER_TUPLE = {"type": "array", "items": [{"type": "integer"}]}
 
 
@@ -7952,6 +7959,8 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
         ("3.0.2", {"in": "header", "schema": INTEGER_AND_STRING}, "1,a", True),
         ("3.0.2", {"in": "cookie", "explode": False, "schema": INTEGER_AND_STRING}, "1,a", True),
         ("3.0.2", {"in": "header", "schema": INTEGER_AND_STRING}, "1,a,b", False),
+        ("3.1.0", {"in": "header", "schema": INTEGER_STRING_TUPLE}, "1,2", True),
+        ("3.0.2", {"in": "header", "schema": INTEGER_STRING_TUPLE}, "a,1", False),
         (
             "3.0.2",
             {
@@ -8004,6 +8013,8 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
         "header-items-by-position",
         "cookie-items-by-position",
         "header-too-many-items-by-position",
+        "header-prefix-items",
+        "header-prefix-items-wrong-order-in-openapi-30",
         "header-items-of-different-types",
         "swagger-query-csv",
         "swagger-query-ssv",
@@ -9320,6 +9331,7 @@ def test_header_conformance_composed_schema(ctx, response_factory, schema, value
         ),
         pytest.param("3.0.2", "X-Pair", {"schema": INTEGER_AND_STRING}, "1,a", True, id="items-by-position"),
         pytest.param("3.0.2", "X-Pair", {"schema": INTEGER_AND_STRING}, "a,1", False, id="items-by-position-invalid"),
+        pytest.param("3.1.0", "X-Pair", {"schema": INTEGER_THEN_STRINGS}, "1,2", True, id="prefix-items"),
         pytest.param(
             "3.0.2", "X-Extent", {"schema": EXTENT_SCHEMA, "explode": True}, "start=-5,end=7", True, id="exploded"
         ),

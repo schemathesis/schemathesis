@@ -1305,10 +1305,7 @@ class OpenApiComponent(ABC):
 
     @property
     def validation_schema(self) -> JsonSchema:
-        """Schema for conformance validation, without generation-specific type injection.
-
-        Keeps `prefixItems` so a Draft 2020-12 validator accepts it.
-        """
+        """Schema for conformance validation, without generation-specific type injection."""
         if self._validation_schema is NOT_SET:
             self._validation_schema = self._build_validation_schema()
         assert not isinstance(self._validation_schema, NotSet)
@@ -1319,9 +1316,8 @@ class OpenApiComponent(ABC):
             self.raw_schema,
             nullable_keyword=self.adapter.nullable_keyword,
             update_quantifiers=False,
-            upgrade_legacy_exclusive_bounds=is_draft_2020_12(self.adapter),
-            convert_prefix_items=False,
-            convert_if_then_else=False,
+            is_2020_12=is_draft_2020_12(self.adapter),
+            for_validation=True,
             name_to_uri=self.name_to_uri,
             merge_ref_siblings=self.adapter.ref_siblings_apply,
         )
@@ -1349,15 +1345,11 @@ class OpenApiComponent(ABC):
         raise NotImplementedError
 
     def _build_schema(self, *, optimize: bool) -> JsonSchema:
-        is_2020_12 = is_draft_2020_12(self.adapter)
         schema = to_json_schema(
             self.raw_schema,
             nullable_keyword=self.adapter.nullable_keyword,
             update_quantifiers=optimize,
-            upgrade_legacy_exclusive_bounds=is_2020_12,
-            # Draft 2020-12 generation reads `prefixItems` and `contains` natively; the Draft 4
-            # rewrite emits `items: [...]` that 2020-12 canonicalization rejects.
-            convert_prefix_items=not is_2020_12,
+            is_2020_12=is_draft_2020_12(self.adapter),
             name_to_uri=self.name_to_uri,
             merge_ref_siblings=self.adapter.ref_siblings_apply,
         )

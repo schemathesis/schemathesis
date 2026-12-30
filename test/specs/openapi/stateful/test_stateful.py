@@ -2040,6 +2040,12 @@ def test_link_sends_request_path_value_decoded(ctx, response_factory, is_inferre
             None,
             [1, "2"],
         ),
+        (
+            "header",
+            {"schema": {"type": "array", "prefixItems": [{"type": "integer"}, {"type": "string"}], "enum": [[1, "2"]]}},
+            None,
+            [1, "2"],
+        ),
     ],
 )
 def test_link_sends_array_parameter_as_array_in_body(
@@ -2066,7 +2072,8 @@ def test_link_sends_array_parameter_as_array_in_body(
             "/orders": {
                 "post": {"operationId": "createOrder", "requestBody": ctx.openapi.request_body({"type": "object"})}
             },
-        }
+        },
+        version="3.1.0" if "prefixItems" in style.get("schema", {}) else "3.0.2",
     )
     source = schema[path]["GET"]
     [transition] = collect_transitions([source, schema["/orders"]["POST"]]).operations[source.label].outgoing
