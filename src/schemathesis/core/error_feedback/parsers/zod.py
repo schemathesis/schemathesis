@@ -35,7 +35,14 @@ _STRING_VALIDATION_FORMATS: dict[str, str] = {
     "email": "email",
     "url": "uri",
     "uuid": "uuid",
+    "guid": "uuid",
     "datetime": "date-time",
+    "date": "date",
+    "duration": "duration",
+    "ipv4": "ipv4",
+    "ipv6": "ipv6",
+    "hostname": "hostname",
+    "base64": "byte",
 }
 
 # A JavaScript regex literal without flags; flags change what the pattern matches.

@@ -186,6 +186,7 @@
 
 - Error feedback ignoring Jackson errors from APIs that expect dates like `31-12-2026`.
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
+- Error feedback ignoring zod errors for dates, durations, IP addresses, hostnames, GUIDs and Base64 strings.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 
 #### Reports and reproduction commands
