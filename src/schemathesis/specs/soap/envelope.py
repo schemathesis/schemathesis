@@ -6,11 +6,11 @@ from collections.abc import Mapping
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from xmlschema.validators import XsdAtomic, XsdAttribute, XsdComplexType, XsdGroup, XsdSimpleType
+from xmlschema.validators import XsdAtomic, XsdComplexType, XsdGroup, XsdSimpleType
 
 from schemathesis.core.errors import not_found_message
-from schemathesis.specs.soap.content import Member, members_of, read_content, read_headers
-from schemathesis.specs.soap.converter import ANY_TYPE, ATTRIBUTE_PREFIX, HEADERS_KEY, TEXT_KEY
+from schemathesis.specs.soap.content import Member, members_of, read_attributes, read_content, read_headers
+from schemathesis.specs.soap.converter import ANY_TYPE, HEADERS_KEY, TEXT_KEY
 from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
 from schemathesis.specs.soap.simple_types import item_type
@@ -237,11 +237,7 @@ def _attributes_and_content(
     name: str, type_: XsdComplexType, value: object, scope: str, is_strict: bool, is_encoded: bool = False
 ) -> tuple[str, str]:
     """Attributes and content of an element with a complex type."""
-    declared = {
-        f"{ATTRIBUTE_PREFIX}{key}": attribute
-        for key, attribute in type_.attributes.items()
-        if isinstance(attribute, XsdAttribute)
-    }
+    declared = read_attributes(type_)
     content = type_.content
     members = (
         {member.key: member for member in members_of(read_content(content))} if isinstance(content, XsdGroup) else {}
@@ -253,8 +249,7 @@ def _attributes_and_content(
         if key not in values:
             continue
         text = escape_xml_attribute(_value_text(attribute.type, values[key]))
-        qualified = key.removeprefix(ATTRIBUTE_PREFIX)
-        namespace, local = namespace_of(qualified), local_name(qualified)
+        namespace, local = namespace_of(attribute.name), local_name(attribute.name)
         if not namespace:
             attributes.append(f' {local}="{text}"')
         elif namespace == XML_NAMESPACE:

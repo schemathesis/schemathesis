@@ -1281,6 +1281,40 @@ def test_request_body_given_by_the_user():
         operation.as_strategy(query={"a": "1"})
 
 
+QUALIFIED_ID, PLAIN_ID = '<xs:attribute name="id" form="qualified"/>', '<xs:attribute name="id"/>'
+
+
+@pytest.mark.parametrize(
+    ("declared", "added", "shape", "attributes"),
+    [
+        (QUALIFIED_ID, "", {"@id": "1"}, {"{urn:probe}id": "1"}),
+        ('<xs:attribute ref="xml:lang"/>', "", {"@lang": "cs"}, {"{http://www.w3.org/XML/1998/namespace}lang": "cs"}),
+        (QUALIFIED_ID + PLAIN_ID, "", {"@id": "1", "@id#2": "2"}, {"id": "1", "{urn:probe}id": "2"}),
+        (
+            QUALIFIED_ID,
+            PLAIN_ID,
+            {"@xsi:type": "Circle", "@id": "1", "@id#2": "2"},
+            {XSI_TYPE: "type:Circle", "{urn:probe}id": "1", "id": "2"},
+        ),
+    ],
+    ids=["with-a-namespace", "from-the-xml-namespace", "repeated-name", "repeated-name-in-a-derived-type"],
+)
+def test_attributes_in_request_bodies_go_by_their_local_names(declared, added, shape, attributes):
+    types = (
+        '<xs:import namespace="http://www.w3.org/XML/1998/namespace"/>'
+        f'<xs:complexType name="Shape">{declared}</xs:complexType>{derived_type("Circle", "tns:Shape", added)}'
+    )
+    operation = load_operation(request_with(SHAPE, types))
+    valid_payloads(operation)
+
+    @operation.schema.hook
+    def map_body(context, body):
+        return {"shape": shape}
+
+    (case,) = generate_many(operation.as_strategy(), 1)
+    assert sent_payload(case)[0].attrib == attributes
+
+
 @pytest.mark.parametrize(
     ("body", "message"),
     [
@@ -1611,9 +1645,10 @@ def test_negative_requests_name_unknown_derived_types():
     [
         ("customer", lambda body: [body["customer"]]),
         ("amount.@currency", lambda body: [body["amount"]["@currency"]]),
+        ("title.@lang", lambda body: [body["title"]["@lang"]]),
         ("item[*].sku", lambda body: [item["sku"] for item in body.get("item") or () if isinstance(item, dict)]),
     ],
-    ids=["element", "attribute", "list-item"],
+    ids=["element", "attribute", "attribute-with-a-namespace", "list-item"],
 )
 def test_configured_values_are_sent_in_negative_requests(key, read):
     operation = load_with_parameters(wsdl_with(CONFIGURED_TYPES), {f"body.{key}": "EUR", "body.absent": 1})
@@ -2139,6 +2174,7 @@ CONFIGURED_TYPES = request_with(
         '<xs:element name="extra" type="tns:Item" minOccurs="0" maxOccurs="3"/>',
         '<xs:element name="address" type="tns:Address\u8ba1" minOccurs="0" nillable="true"/>',
         '<xs:element name="unit" type="tns:Unit" fixed="kg"/>',
+        '<xs:element name="title" type="tns:Title"/>',
         f'<xs:sequence minOccurs="0">{numbers("low", "high")}</xs:sequence>',
         choice(
             '<xs:element name="card" type="xs:string"/>',
@@ -2146,12 +2182,15 @@ CONFIGURED_TYPES = request_with(
             f'<xs:sequence>{numbers("voucher")}<xs:element name="code" type="xs:int" maxOccurs="2"/></xs:sequence>',
         ),
     ),
-    complex_type(
+    '<xs:import namespace="http://www.w3.org/XML/1998/namespace"/>'
+    + complex_type(
         "Item", '<xs:element name="sku" type="xs:string"/>', '<xs:element name="parent" type="tns:Item" minOccurs="0"/>'
     )
     + complex_type("Address\u8ba1", numbers("house"), '<xs:element name="city" type="xs:string"/>')
     + simple_content("Amount", "extension", "xs:int", '<xs:attribute name="currency" type="xs:string"/>')
-    + simple_content("Unit", "extension", "xs:string", '<xs:attribute name="system" type="xs:string"/>'),
+    + simple_content("Unit", "extension", "xs:string", '<xs:attribute name="system" type="xs:string"/>')
+    + '<xs:complexType name="Title"><xs:attribute name="kind" form="qualified"/><xs:attribute name="kind"/>'
+    '<xs:attribute ref="xml:lang"/><xs:attribute name="lang" form="qualified" type="xs:language"/></xs:complexType>',
 )
 
 
@@ -2181,6 +2220,9 @@ def sent_bodies(operation):
         ("item", [{"sku": "S-1"}, {"sku": "S-2"}], lambda body: [body["item"]]),
         ("address.city", "Brno", lambda body: [body["address"]["city"]]),
         ("unit.@system", "SI", lambda body: [body["unit"]["@system"]]),
+        ("title.@kind", "short", lambda body: [body["title"]["@kind"]]),
+        ("title.@kind#2", "long", lambda body: [body["title"]["@kind#2"]]),
+        ("title.@lang", "cs", lambda body: [body["title"]["@lang"]]),
         ("low", 3, lambda body: [body["low"]]),
         ("card", "4111", lambda body: [body["card"]]),
         ("account", 5, lambda body: [body["account"]]),
