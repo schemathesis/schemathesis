@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core import SpecificationFeature
 from schemathesis.core.errors import is_read_timeout
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT, USER_AGENT
 from schemathesis.engine.errors import never_reached_server
 from schemathesis.transport.prepare import get_default_headers
@@ -34,7 +35,12 @@ def probe(ctx: EngineContext) -> list[ProbeRun]:
 def run(ctx: EngineContext) -> list[ProbeRun]:
     if not ctx.schema.specification.supports_feature(SpecificationFeature.HTTP_PROBES):
         return []
-    return [send(probe(), ctx) for probe in PROBES]
+    results = []
+    for probe in PROBES:
+        if ctx.has_to_stop:
+            break
+        results.append(send(probe(), ctx))
+    return results
 
 
 HEADER_NAME = "X-Schemathesis-Probe"
@@ -168,7 +174,12 @@ def send(probe: Probe, ctx: EngineContext) -> ProbeRun:
             request.headers.setdefault(header, value)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", InsecureRequestWarning)
-            response = session.send(request, timeout=ctx.config.request_timeout or DEFAULT_RESPONSE_TIMEOUT)
+            with ctx.control.time_budget.limit_request(
+                ctx.config.request_timeout or DEFAULT_RESPONSE_TIMEOUT
+            ) as timeout:
+                response = session.send(request, timeout=timeout)
+    except BudgetExpired:
+        return ProbeRun(probe, ProbeOutcome.SKIP, None, None, None)
     except MissingSchema:
         # In-process ASGI/WSGI apps have local URLs, which probes do not support
         return ProbeRun(probe, ProbeOutcome.SKIP, None, None, None)

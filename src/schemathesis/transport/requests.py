@@ -356,7 +356,8 @@ class RequestsTransport(BaseTransport["requests.Session"]):
             rate_limit = config.rate_limit_for(operation=case.operation)
             retries = config.request_retries_for(operation=case.operation) or 0
             max_stream_events = config.max_stream_events_for(operation=case.operation)
-            with _without_own_values(session, values), ratelimit(rate_limit, config.base_url):
+            time_budget = case.operation.schema.time_budget
+            with _without_own_values(session, values), ratelimit(rate_limit, config.base_url, time_budget):
                 response = retry_on_transport_errors(
                     partial(
                         _request_resending_on_dropped_connection,
@@ -367,7 +368,9 @@ class RequestsTransport(BaseTransport["requests.Session"]):
                         config.output.sanitization,
                         case.operation.schema.response_end_detector(case.operation),
                     ),
-                    retries,
+                    retries=retries,
+                    timeout=data["timeout"],
+                    time_budget=time_budget,
                 )
             return Response.from_requests(
                 response,
@@ -407,7 +410,9 @@ def _request_resending_on_dropped_connection(
     max_stream_events: int,
     sanitization: SanitizationConfig,
     is_complete: Callable[[bytearray, bool], bool] | None,
+    timeout: float | tuple[float, float] | None,
 ) -> requests.Response:
+    data = {**data, "timeout": timeout}
     # A server may close a keep-alive connection after a response without `Connection: close`, leaving a request
     # already sent on it unread. Like browsers and curl, send such a request once more on a fresh connection.
     opened = _count_opened_connections(session)

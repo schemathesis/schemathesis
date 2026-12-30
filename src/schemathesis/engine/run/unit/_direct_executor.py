@@ -8,9 +8,9 @@ from typing import TYPE_CHECKING
 from schemathesis.auths import set_learned_on_case, switch_to_assigned_user
 from schemathesis.core.errors import AuthenticationError
 from schemathesis.core.failures import Failure, FailureGroup
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine._baseline import has_new_failures
-from schemathesis.engine.control import BudgetExpired
 from schemathesis.engine.errors import UnexpectedError
 from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.unit._case import (

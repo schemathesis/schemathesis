@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from schemathesis.core.failures import labeled_command
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transport import SERVER_GONE_ATTRIBUTE
 from schemathesis.engine import events
 from schemathesis.engine.errors import (
@@ -159,6 +160,10 @@ class ServerMonitor:
             elif isinstance(exc, requests.ConnectionError) and is_connection_refused(exc):
                 setattr(exc, SERVER_GONE_ATTRIBUTE, self._find_last_responded(exc) is not None)
             raise
+        except BudgetExpired:
+            # Cut off by the time limit, the request says nothing about the server.
+            self._forget(sent)
+            raise
         self._finish(sent, response.request, reached_server=True, response=response.truncated(0))
         self._health.record_completion(
             operation_label=case.operation.label, now=time.monotonic(), elapsed=response.elapsed
@@ -177,6 +182,10 @@ class ServerMonitor:
             sent.started = self._clock
             self._recent.append(sent)
         return sent
+
+    def _forget(self, sent: SentRequest | None) -> None:
+        with self._lock:
+            self._recent = deque((item for item in self._recent if item is not sent), maxlen=RECENT_LIMIT)
 
     def _finish(
         self,

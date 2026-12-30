@@ -5,6 +5,7 @@ import pytest
 import requests
 
 import schemathesis
+from schemathesis.core.time_budget import BudgetExpired, TimeBudget
 from schemathesis.core.transport import Response
 from schemathesis.engine.control import ExecutionControl
 from schemathesis.engine.errors import is_connection_refused
@@ -131,6 +132,33 @@ def test_outage_lists_a_request_sent_several_times_once(operation):
 
     assert monitor.check_status(refusal(operation.base_url)) is ServerStatus.DOWN
     assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(operation, [repeated, first])
+
+
+def test_outage_leaves_out_a_request_cut_off_by_the_time_limit(operation):
+    monitor = ServerMonitor()
+    responded = operation.Case(query={"q": "responded"})
+    monitor.track(responded, lambda: respond(responded), transport_kwargs={})
+    cut_off = operation.Case(query={"q": "cut-off"})
+    time_budget = TimeBudget(limit=60)
+
+    def send():
+        with time_budget.limit_request(None):
+            time_out(cut_off)
+
+    with pytest.raises(BudgetExpired):
+        monitor.track(cut_off, send, transport_kwargs={})
+
+    # The run is over even if the clock has not reached the limit yet.
+    assert time_budget.is_spent
+    assert monitor.check_status(refusal(operation.base_url)) is ServerStatus.DOWN
+    assert monitor.outage_error(PhaseName.FUZZING).info.message == expected_message(operation, [responded])
+
+
+def test_time_limit_does_not_hide_a_refused_connection(operation):
+    time_budget = TimeBudget(limit=60)
+    with pytest.raises(requests.ConnectionError), time_budget.limit_request(None):
+        requests.get(f"{operation.base_url}/users", timeout=1)
+    assert not time_budget.is_spent
 
 
 def test_outage_lists_a_request_that_never_came_back(operation):

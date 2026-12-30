@@ -4,7 +4,6 @@ import json
 from collections import Counter
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass, field, replace
-from functools import lru_cache
 from itertools import chain, islice, zip_longest
 from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast, overload
 
@@ -31,6 +30,7 @@ from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference
 from schemathesis.core.jsonschema.types import JsonSchema, iter_objects
 from schemathesis.core.parameters import NAMED_PARAMETER_LOCATIONS, ContainerName, ParameterLocation
+from schemathesis.core.time_budget import TimeBudget
 from schemathesis.core.transforms import deepclone, jsonify_python_specific_types
 from schemathesis.core.transport import DEFAULT_RESPONSE_TIMEOUT
 from schemathesis.generation.case import Case
@@ -471,7 +471,9 @@ def extract_top_level(
         for container_keyword in container_keywords:
             if container_keyword in parameter.definition:
                 for example_name, value in extract_named_inner_examples(
-                    parameter.definition[container_keyword], parameter.resolver or operation.schema.root_resolver
+                    parameter.definition[container_keyword],
+                    parameter.resolver or operation.schema.root_resolver,
+                    operation.schema.time_budget,
                 ):
                     if passes_validator(value, param_validator):
                         yield ParameterExample(
@@ -486,7 +488,9 @@ def extract_top_level(
             # A oneOf/anyOf branch's examples are checked against that branch, like its `example` above.
             expanded_validator = _make_example_validator(expanded_schema)
             for container_keyword in container_keywords:
-                for value in _iter_schema_examples(expanded_schema.get(container_keyword), scope.resolver):
+                for value in _iter_schema_examples(
+                    expanded_schema.get(container_keyword), scope.resolver, operation.schema.time_budget
+                ):
                     if passes_validator(value, expanded_validator) and _example_survives_float32(
                         value, expanded_schema
                     ):
@@ -522,6 +526,7 @@ def extract_top_level(
             for value in extract_inner_examples(
                 body.definition[body.adapter.examples_container_keyword],
                 body.resolver or operation.schema.root_resolver,
+                operation.schema.time_budget,
                 media_type=body.media_type,
             ):
                 is_valid = passes_validator(value, body_validator)
@@ -529,7 +534,7 @@ def extract_top_level(
         for expanded_schema, scope in expanded:
             if isinstance(expanded_schema, dict):
                 container = expanded_schema.get(body.adapter.examples_container_keyword)
-                for value in _iter_schema_examples(container, scope.resolver):
+                for value in _iter_schema_examples(container, scope.resolver, operation.schema.time_budget):
                     is_valid = passes_validator(value, declared_validator) and _example_survives_float32(
                         value, expanded_schema
                     )
@@ -695,7 +700,7 @@ def _merge_members(schema: dict[str, Any], scope: Scope) -> tuple[dict[str, Any]
 
 
 def _unpack_example_object(
-    example: dict[str, Any], resolver: Resolver, *, media_type: str | None
+    example: dict[str, Any], resolver: Resolver, time_budget: TimeBudget, *, media_type: str | None
 ) -> Generator[Any, None, None]:
     """Extract the value from a single OAS3 Example Object."""
     try:
@@ -716,7 +721,7 @@ def _unpack_example_object(
     elif "externalValue" in example:
         try:
             # Report a warning if not available?
-            yield load_external_example(example["externalValue"])
+            yield load_external_example(example["externalValue"], time_budget)
         except requests.RequestException:
             pass
     elif "serializedValue" in example:
@@ -739,46 +744,51 @@ def _unpack_example_object(
 
 
 def extract_inner_examples(
-    examples: dict[str, Any] | list, resolver: Resolver, *, media_type: str | None = None
+    examples: dict[str, Any] | list, resolver: Resolver, time_budget: TimeBudget, *, media_type: str | None = None
 ) -> Generator[Any, None, None]:
     """Extract exact examples values from the `examples` dictionary."""
-    for _, value in extract_named_inner_examples(examples, resolver, media_type=media_type):
+    for _, value in extract_named_inner_examples(examples, resolver, time_budget, media_type=media_type):
         yield value
 
 
-def _iter_schema_examples(container: object, resolver: Resolver) -> Generator[Any, None, None]:
+def _iter_schema_examples(container: object, resolver: Resolver, time_budget: TimeBudget) -> Generator[Any, None, None]:
     """Example values held by an `examples` container that sits inside a schema."""
     # A list is the JSON Schema form of raw values; a mapping is the Open API form of named Example Objects.
     if isinstance(container, dict):
-        yield from extract_inner_examples(container, resolver)
+        yield from extract_inner_examples(container, resolver, time_budget)
     elif isinstance(container, list):
         yield from container
 
 
 def extract_named_inner_examples(
-    examples: dict[str, Any] | list, resolver: Resolver, *, media_type: str | None = None
+    examples: dict[str, Any] | list, resolver: Resolver, time_budget: TimeBudget, *, media_type: str | None = None
 ) -> Generator[tuple[str | None, Any], None, None]:
     """Extract exact example values together with their names."""
     if isinstance(examples, dict):
         for name, example in examples.items():
             if isinstance(example, dict):
-                for value in _unpack_example_object(example, resolver, media_type=media_type):
+                for value in _unpack_example_object(example, resolver, time_budget, media_type=media_type):
                     yield name, value
     elif isinstance(examples, list):
         for example in examples:
             if isinstance(example, dict):
-                for value in _unpack_example_object(example, resolver, media_type=media_type):
+                for value in _unpack_example_object(example, resolver, time_budget, media_type=media_type):
                     yield None, value
             else:
                 yield None, example
 
 
-@lru_cache
-def load_external_example(url: str) -> bytes:
+_EXTERNAL_EXAMPLES: dict[str, bytes] = {}
+
+
+def load_external_example(url: str, time_budget: TimeBudget) -> bytes:
     """Fetch the example an `externalValue` points to."""
-    response = requests.get(url, timeout=DEFAULT_RESPONSE_TIMEOUT)
-    response.raise_for_status()
-    return response.content
+    if url not in _EXTERNAL_EXAMPLES:
+        with time_budget.limit_request(DEFAULT_RESPONSE_TIMEOUT) as timeout:
+            response = requests.get(url, timeout=timeout)
+        response.raise_for_status()
+        _EXTERNAL_EXAMPLES[url] = response.content
+    return _EXTERNAL_EXAMPLES[url]
 
 
 def extract_from_schemas(

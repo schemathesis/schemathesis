@@ -20,6 +20,7 @@ from schemathesis.core.errors import (
 )
 from schemathesis.core.result import Err, Ok, Result
 from schemathesis.core.spec import Scheduler
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import (
@@ -269,6 +270,9 @@ def worker_task(
                     )
                 else:
                     _put_error(event_queue, result.err(), phase=phase, suite_id=suite_id)
+        except BudgetExpired:
+            # A hook sent a request that the time limit cut off, so the operation has no result.
+            pass
         except KeyboardInterrupt:
             # A reached failure limit also ends workers this way, but it is not an interrupt.
             if not ctx.has_to_stop:

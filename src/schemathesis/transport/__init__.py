@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from inspect import iscoroutinefunction
@@ -10,6 +9,7 @@ from schemathesis.core import Body, media_types
 from schemathesis.core.errors import SerializationNotPossible
 
 if TYPE_CHECKING:
+    from schemathesis.core.time_budget import TimeBudget
     from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
 
@@ -39,19 +39,29 @@ def get(app: object) -> BaseTransport:
 T = TypeVar("T")
 
 
-def retry_on_transport_errors(call: Callable[[], T], retries: int) -> T:
-    """Return what `call` returns, retrying connection errors and timeouts up to `retries` times."""
+def retry_on_transport_errors(
+    call: Callable[[float | tuple[float, float] | None], T],
+    *,
+    retries: int,
+    timeout: float | tuple[float, float] | None,
+    time_budget: TimeBudget,
+) -> T:
+    """Return what `call` returns for a timeout, retrying connection errors and timeouts up to `retries` times.
+
+    No attempt or wait before the next one lasts longer than the time the run has left.
+    """
     import requests
 
     attempt = 0
     while True:
         try:
-            return call()
+            with time_budget.limit_request(timeout) as limited:
+                return call(limited)
         except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
             if attempt >= retries:
                 raise
             # Exponential backoff capped at 10s.
-            time.sleep(min(2**attempt, 10))
+            time_budget.wait(min(2**attempt, 10))
             attempt += 1
 
 

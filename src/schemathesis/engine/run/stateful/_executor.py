@@ -44,7 +44,7 @@ from schemathesis.engine.errors import (
 )
 from schemathesis.engine.outage import ServerStatus, build_crash_sample
 from schemathesis.engine.run import PhaseName
-from schemathesis.engine.control import BudgetExpired
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.engine.run.unit._case import ServerWentAway, check_server_status
 from schemathesis.engine.run.unit._errors import translate_iteration_exception
 from schemathesis.engine._baseline import is_known

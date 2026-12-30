@@ -18,6 +18,7 @@ from schemathesis.config._dictionaries import (
 )
 from schemathesis.core import SpecificationFeature, SpecificationKind
 from schemathesis.core.errors import AuthenticationError, DictionaryLoadingError, InvalidSchema
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transforms import Unresolvable, resolve_pointer_all
 from schemathesis.core.transport import is_success_status
 from schemathesis.engine import events
@@ -48,15 +49,22 @@ class DictionaryLoad:
 
 
 def load_dictionaries(ctx: EngineContext) -> list[DictionaryLoad]:
-    """Fill every `from-operation` dictionary in place, after the dictionaries its source parameters use."""
+    """Fill every `from-operation` dictionary in place, after the dictionaries its source parameters use.
+
+    A dictionary whose requests the time limit cut off, and those after it, stay as they are.
+    """
     dictionaries = ctx.schema.config.dictionaries
     # A dependency's origin is a strict subset of its dependent's origin, so dependencies load first.
     ordered = sorted(dictionaries.values(), key=lambda definition: len(definition.origin))
-    return [
-        _load(ctx, definition, definition.source, dictionaries)
-        for definition in ordered
-        if definition.source is not None
-    ]
+    loads = []
+    for definition in ordered:
+        if definition.source is None:
+            continue
+        try:
+            loads.append(_load(ctx, definition, definition.source, dictionaries))
+        except BudgetExpired:
+            break
+    return loads
 
 
 def load_errors(loads: list[DictionaryLoad]) -> list[events.NonFatalError]:

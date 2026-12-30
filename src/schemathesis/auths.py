@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from werkzeug.datastructures import Headers
 
     from schemathesis.core.jsonschema.types import JsonValue
+    from schemathesis.core.time_budget import TimeBudget
     from schemathesis.core.transport import Response
     from schemathesis.generation.case import Case
     from schemathesis.generation.overrides import Override
@@ -134,6 +135,7 @@ def send_auth_request(
     headers: dict[str, str],
     settings: RequestSettings,
     allow_redirects: bool,
+    time_budget: TimeBudget,
 ) -> AuthEndpointResponse:
     """Request credentials from `url` over the network, or from `path` of the in-process `app`.
 
@@ -142,17 +144,18 @@ def send_auth_request(
     if app is None:
         import requests
 
-        response = requests.request(
-            method,
-            url,
-            data=body,
-            headers=headers,
-            allow_redirects=allow_redirects,
-            timeout=settings.network_timeout,
-            verify=settings.verify,
-            cert=settings.cert,
-            proxies=settings.proxies,
-        )
+        with time_budget.limit_request(settings.network_timeout) as timeout:
+            response = requests.request(
+                method,
+                url,
+                data=body,
+                headers=headers,
+                allow_redirects=allow_redirects,
+                timeout=timeout,
+                verify=settings.verify,
+                cert=settings.cert,
+                proxies=settings.proxies,
+            )
         return _from_requests_response(response)
     if is_asgi_app(app):
         return _send_asgi_auth_request(
@@ -163,7 +166,10 @@ def send_auth_request(
             headers=headers,
             timeout=settings.timeout,
             allow_redirects=allow_redirects,
+            time_budget=time_budget,
         )
+    # A call to the application cannot be cut off, only not started.
+    time_budget.ensure_time_left()
     return _send_wsgi_auth_request(app, method=method, path=path, body=body, headers=headers)
 
 
@@ -176,13 +182,14 @@ def _send_asgi_auth_request(
     headers: dict[str, str],
     timeout: float | int | None,
     allow_redirects: bool,
+    time_budget: TimeBudget,
 ) -> AuthEndpointResponse:
     from schemathesis.python import asgi
 
     try:
-        with asgi.get_client(app) as client:
+        with asgi.get_client(app) as client, time_budget.limit_request(timeout) as limited:
             response = client.request(
-                method, path, data=body, headers=headers, allow_redirects=allow_redirects, timeout=timeout
+                method, path, data=body, headers=headers, allow_redirects=allow_redirects, timeout=limited
             )
     except Exception as exc:
         raise InProcessAuthRequestError("ASGI", exc) from exc

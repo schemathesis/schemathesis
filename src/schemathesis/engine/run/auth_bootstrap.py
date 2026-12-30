@@ -6,9 +6,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 from schemathesis.core.errors import HookExecutionError
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.transforms import resolve_pointer
 from schemathesis.core.transport import is_success_status
-from schemathesis.engine import Status, events
+from schemathesis.engine import Status, StopReason, events
 from schemathesis.engine.recorder import ScenarioRecorder
 from schemathesis.engine.run import PhaseName
 
@@ -69,10 +70,14 @@ def _sign_up_and_log_in(
         return _failure(spec, "sign-up")
     body, media_type = sign_up
     response = yield from _call(ctx, suite_id, register, body, media_type=media_type)
+    if response is None:
+        return AuthBootstrapPayload(spec=spec, status=Status.SKIP)
     if isinstance(response, Exception) or not is_success_status(response.status_code):
         return _failure(spec, "register", response)
     credentials = {name: body[name] for name in spec.credentials}
     response = yield from _call(ctx, suite_id, login, credentials, media_type=spec.login_media_type)
+    if response is None:
+        return AuthBootstrapPayload(spec=spec, status=Status.SKIP)
     if isinstance(response, Exception) or not is_success_status(response.status_code):
         return _failure(spec, "login", response)
     token = _extract_token(response, spec.token_pointer)
@@ -90,7 +95,8 @@ def _call(
     operation: APIOperation,
     body: dict[str, JsonValue],
     media_type: str | None,
-) -> Generator[EngineEvent, None, Response | Exception]:
+) -> Generator[EngineEvent, None, Response | Exception | None]:
+    """The response or the network error; `None` if the time limit cut the request off."""
     import requests
 
     started = events.ScenarioStarted(phase=PhaseName.SETUP, suite_id=suite_id, label=operation.label)
@@ -99,12 +105,17 @@ def _call(
     recorder = ScenarioRecorder(label=operation.label)
     recorder.record_case(case=case)
     start = time.monotonic()
-    result: Response | Exception
+    result: Response | Exception | None
+    skip_reason = None
     try:
         result = case.call(**ctx.get_transport_kwargs(operation=operation))
     except requests.RequestException as exc:
         result = exc
         status = Status.ERROR
+    except BudgetExpired:
+        recorder.forget_case(case_id=case.id)
+        result = None
+        status, skip_reason = Status.SKIP, StopReason.MAX_TIME.skip_explanation
     else:
         recorder.record_response(case_id=case.id, response=result)
         status = Status.SUCCESS if is_success_status(result.status_code) else Status.FAILURE
@@ -116,7 +127,7 @@ def _call(
         status=status,
         recorder=recorder,
         elapsed_time=time.monotonic() - start,
-        skip_reason=None,
+        skip_reason=skip_reason,
         is_final=False,
     )
     return result

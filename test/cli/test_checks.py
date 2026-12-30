@@ -1,4 +1,5 @@
 import re
+import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
@@ -2259,3 +2260,57 @@ def test_phase_without_checks_keeps_running_until_max_time(ctx, cli):
         config={"checks": {"enabled": False}},
     )
     assert time.monotonic() - started >= 1
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("run", "--phases=fuzzing"), ("run", "--phases=coverage"), ("run", "--phases=stateful"), ("fuzz", "--workers=1")],
+    ids=["fuzzing", "coverage", "stateful", "fuzz"],
+)
+@pytest.mark.parametrize("status", [200, 202], ids=["nothing-found", "failure-found"])
+def test_max_time_cuts_hanging_request_of_a_check(ctx, cli, snapshot_cli, command, status, run_clock):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "get": {
+                    "security": [{"key": []}],
+                    "responses": {
+                        "200": {
+                            "description": "OK",
+                            "links": {"self": {"operationId": "getItems"}},
+                        }
+                    },
+                    "operationId": "getItems",
+                }
+            }
+        },
+        components={"securitySchemes": {"key": {"type": "apiKey", "in": "header", "name": "X-Key"}}},
+    )
+    release = threading.Event()
+    unauthorized = []
+
+    @app.route("/items")
+    def items():
+        if request.headers.get("X-Key") != "secret":
+            unauthorized.append(request.path)
+            release.wait(timeout=5)
+            run_clock.advance_to(2)
+        return jsonify({}), status
+
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    try:
+        result = cli.main(
+            subcommand,
+            url,
+            *args,
+            "-H",
+            "X-Key: secret",
+            "--max-time=2",
+            "--request-timeout=30",
+            "--checks=status_code_conformance,ignored_auth",
+        )
+    finally:
+        release.set()
+    assert unauthorized == ["/items"]
+    assert result == snapshot_cli

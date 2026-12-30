@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -435,6 +436,21 @@ def map_body(context, body):
         )
         == snapshot_cli
     )
+
+
+def test_max_time_cuts_hanging_call(ctx, cli, snapshot_cli, run_clock):
+    release = threading.Event()
+
+    def hang(*_):
+        release.wait(timeout=5)
+        run_clock.advance_to(1)
+
+    server = ctx.grpc.apps.users(on_get_user=hang)
+    try:
+        result = cli.run(server.target, "--include-name=pkg.Users/GetUser", "--phases=fuzzing", "--max-time=1")
+    finally:
+        release.set()
+    assert result == snapshot_cli
 
 
 def test_unreachable_descriptor_set_target(cli, tmp_path, snapshot_cli):

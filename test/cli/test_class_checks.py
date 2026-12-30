@@ -94,6 +94,33 @@ class Differential:
     )
 
 
+@pytest.mark.parametrize("command", [("run", "--phases=fuzzing"), ("fuzz", "--workers=1")], ids=["run", "fuzz"])
+def test_max_time_stops_extra_requests(ctx, cli, snapshot_cli, command, run_clock):
+    app = ctx.openapi.make_flask_app({"/value": {"get": {}}})
+    extra = []
+
+    @app.route("/value")
+    def value():
+        if "extra" in request.args:
+            extra.append(request.path)
+        run_clock.advance_to(2)
+        return jsonify({})
+
+    module = ctx.write_pymodule(
+        """
+@schemathesis.check
+class SendsExtraRequest:
+    def after_response(self, ctx, response, case):
+        ctx.send(case, query={"extra": "1"})
+        """
+    )
+    subcommand, *args = command
+    url = ctx.openapi.serve(app).schema_url
+    result = cli.main(subcommand, url, *args, "-c", "SendsExtraRequest", "--max-time=2", hooks=module)
+    assert extra == []
+    assert result == snapshot_cli
+
+
 @pytest.mark.snapshot(replace_reproduce_with=False)
 def test_extra_request_without_credentials(ctx, cli, app_runner, snapshot_cli):
     app = ctx.openapi.make_flask_app(

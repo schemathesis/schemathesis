@@ -274,9 +274,11 @@ class WSGITransport(BaseTransport["werkzeug.Client"]):
         with (
             _capture_server_exception(application) as captured,
             nullcontext() if is_cookie_header_sent else cookie_handler(client, cookies, values.left_out_cookies, host),
-            ratelimit(rate_limit, config.base_url),
+            ratelimit(rate_limit, config.base_url, case.operation.schema.time_budget),
         ):
             data["environ_overrides"] = {**(data.get("environ_overrides") or {}), _CAPTURED_EXCEPTION_KEY: captured}
+            # A call to the application cannot be cut off, only not started.
+            case.operation.schema.time_budget.ensure_time_left()
             started_at = Instant()
             try:
                 response = client.open(**data)

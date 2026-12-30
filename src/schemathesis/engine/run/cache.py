@@ -29,6 +29,7 @@ from schemathesis.core.error_feedback import ObservationKind
 from schemathesis.core.error_feedback.collector import parse_observations
 from schemathesis.core.errors import AuthenticationError, IncorrectUsage, InvalidSchema, RefResolutionError
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.time_budget import BudgetExpired
 from schemathesis.core.timing import format_timestamp
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 from schemathesis.engine.recorder import ScenarioRecorder
@@ -116,8 +117,13 @@ def _run(ctx: EngineContext) -> CacheReport | None:
 
     report = CacheReport()
     survivors: list[Entry] = []
+    processed = 0
     for entry in entries[:_MAX_REPLAYED_ENTRIES]:
-        outcome = _verify(ctx, entry)
+        try:
+            outcome = _verify(ctx, entry)
+        except BudgetExpired:
+            break
+        processed += 1
         if outcome is _Outcome.CONFIRMED:
             entry.last_replayed_run = current_run_id
             survivors.append(entry)
@@ -128,8 +134,8 @@ def _run(ctx: EngineContext) -> CacheReport | None:
             report.skipped += 1
         else:
             report.dropped += 1
-    # Entries past the limit keep their `last_replayed_run`, so the next run replays them first.
-    survivors.extend(entries[_MAX_REPLAYED_ENTRIES:])
+    # Entries that were not replayed keep their `last_replayed_run`, so the next run replays them first.
+    survivors.extend(entries[processed:])
 
     if ctx.error_feedback is not None and report.replayed:
         ctx.error_feedback.checkpoint()

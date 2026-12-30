@@ -140,10 +140,13 @@ class GrpcTransport(BaseTransport["requests.Session"]):
             verify=verify,
             cert=cert,
             base_url=base_url,
-            timeout=timeout,
         )
-        with ratelimit(config.rate_limit_for(operation=case.operation), config.base_url):
-            content, outcome, elapsed = retry_on_transport_errors(attempt, retries)
+        with ratelimit(
+            config.rate_limit_for(operation=case.operation), config.base_url, case.operation.schema.time_budget
+        ):
+            content, outcome, elapsed = retry_on_transport_errors(
+                attempt, retries=retries, timeout=timeout, time_budget=case.operation.schema.time_budget
+            )
         self._responded.add(channel)
         return _to_response(
             outcome,
@@ -168,6 +171,7 @@ class GrpcTransport(BaseTransport["requests.Session"]):
         call: grpc.UnaryUnaryMultiCallable[bytes, bytes | None],
         call_kwargs: dict[str, Any],
         request: requests.PreparedRequest,
+        timeout: float,
         *,
         channel: grpc.Channel,
         address: str,
@@ -175,7 +179,6 @@ class GrpcTransport(BaseTransport["requests.Session"]):
         verify: bool | str,
         cert: str | tuple[str, str] | None,
         base_url: str,
-        timeout: float,
     ) -> tuple[bytes | None, grpc.Call, float]:
         """Content, outcome and response time of one call; network-level failures raise `requests` errors."""
         # Whether the server refused a new connection, once a call fails before being sent.

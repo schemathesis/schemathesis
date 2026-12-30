@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 import requests
-from flask import jsonify
+from flask import jsonify, request
 
 import schemathesis
 from schemathesis.config import HttpBearerAuthConfig
@@ -857,3 +857,34 @@ def test_auth_inference_discovery_writes_to_cache_on_flush(ctx, tmp_path):
 
     _, entries = load(tmp_path)
     assert any(entry.kind is Kind.AUTH_REQUIRED and entry.operation == "GET /protected" for entry in entries)
+
+
+# Calls to an in-process application cannot be cut off, so the one in progress finishes and no other follows.
+def test_max_time_stops_cache_replay_of_wsgi_app(ctx, tmp_path, run_clock):
+    paths = ["/first", "/second", "/third"]
+    app = ctx.openapi.make_flask_app({path: {"get": {}} for path in paths})
+    received = []
+
+    @app.before_request
+    def slow():
+        if request.path not in paths:
+            return None
+        received.append(request.path)
+        run_clock.advance_to(1)
+        return "", 405
+
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    schema.config.max_time = 1
+    _point_cache_at(schema, tmp_path)
+    _seed(
+        tmp_path,
+        [
+            Entry(id=id_, kind=Kind.METHOD_NOT_ALLOWED, operation=f"GET {path}", request=Request(method="GET"))
+            for id_, path in enumerate(paths, start=1)
+        ],
+    )
+
+    for _ in schemathesis.engine.from_schema(schema).execute():
+        pass
+
+    assert received == ["/first"]

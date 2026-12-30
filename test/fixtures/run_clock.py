@@ -5,6 +5,7 @@ import time
 import pytest
 
 import schemathesis
+from schemathesis.core import time_budget
 from schemathesis.engine import context, control
 
 
@@ -14,11 +15,18 @@ class RunClock:
     def __init__(self) -> None:
         self._start = self._now = time.monotonic()
 
+    @property
+    def elapsed(self) -> float:
+        return self._now - self._start
+
     def monotonic(self) -> float:
         return self._now
 
     def advance(self, seconds: float) -> None:
         self._now += seconds
+
+    def sleep(self, seconds: float) -> None:
+        self.advance(seconds)
 
     def advance_to(self, seconds: float) -> None:
         """Move to `seconds` after the start, unless the clock is already there."""
@@ -33,5 +41,6 @@ class RunClock:
 def run_clock(monkeypatch):
     clock = RunClock()
     monkeypatch.setattr(control, "time", clock)
+    monkeypatch.setattr(time_budget, "time", clock)
     monkeypatch.setattr(context, "time", clock)
     return clock

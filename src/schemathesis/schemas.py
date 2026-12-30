@@ -29,6 +29,7 @@ from schemathesis.core.parameters import LOCATION_TO_CONTAINER, ParameterLocatio
 from schemathesis.core.result import Ok, Result
 from schemathesis.core.runtime import RuntimeProbeState
 from schemathesis.core.statistic import ApiStatistic, StatefulInference
+from schemathesis.core.time_budget import TimeBudget
 from schemathesis.core.transport import (
     HTTP_STATUS_CODES_BY_CLASS,
     CallOutcome,
@@ -146,6 +147,8 @@ class BaseSchema(Mapping):
     _class_based_checks: ClassBasedChecks | None = field(init=False, default=None, repr=False, compare=False)
     # Whether an exception from an in-process app propagates to the caller; the engine reports it as a failure.
     raise_app_exceptions: bool = field(init=False, default=True, repr=False, compare=False)
+    # Limits every request sent for the schema; the engine sets the one of its run.
+    time_budget: TimeBudget = field(init=False, default_factory=TimeBudget, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.hook = hook_decorator_for(self.hooks)  # type: ignore[method-assign]
