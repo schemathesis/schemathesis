@@ -761,6 +761,7 @@ def test_negative_data_rejection_reports_scalar_query_mutation_beside_array_para
 
 OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "integer"}}, "required": ["a"]}
 ARRAY_PARAMETER = {"type": "array", "items": {"type": "integer"}}
+INTEGER_AND_STRING = {"type": "array", "items": [{"type": "integer"}, {"type": "string"}], "maxItems": 2}
 
 
 @pytest.mark.parametrize(
@@ -1013,6 +1014,9 @@ JOINED = {"explode": False}
             True,
         ),
         ({"schema": ARRAY_PARAMETER}, {"filter": ["1", "2"]}, False),
+        ({"schema": {**ARRAY_PARAMETER, "items": [{"type": "integer"}] * 2}}, {"filter": ["1", "2"]}, False),
+        ({"schema": INTEGER_AND_STRING}, {"filter": ["1", "a"]}, False),
+        ({"schema": INTEGER_AND_STRING}, {"filter": ["a", "1"]}, True),
         ({"schema": ARRAY_PARAMETER}, {"filter": 0}, False),
         ({"schema": NON_EMPTY_ARRAY_PARAMETER}, {"filter": [1, 2, 3]}, True),
         ({"schema": NON_EMPTY_ARRAY_PARAMETER}, {}, True),
@@ -1066,6 +1070,9 @@ JOINED = {"explode": False}
         "array-valid-nullable-items",
         "array-invalid-beside-null-item",
         "array-valid",
+        "array-valid-items-by-position",
+        "array-valid-items-by-position-of-different-types",
+        "array-invalid-items-by-position",
         "array-valid-scalar",
         "array-too-many-items",
         "array-not-sent",
@@ -5026,6 +5033,11 @@ def test_negative_data_rejection_path_array_negated_to_scalar(ctx, response_fact
         ("csv", {"type": "array", "items": {"type": "integer"}, "collectionFormat": "pipes"}, "1|2,3", False),
         ("csv", {"type": "array", "items": {"type": "number"}}, "1.5,inf", False),
         ("csv", {"type": "array", "items": {"type": "string"}, "minItems": 1}, "a,", False),
+        ("csv", INTEGER_AND_STRING["items"], "1,a", False),
+        ("csv", INTEGER_AND_STRING["items"], "a,1", True),
+        ("csv", [{"type": "integer"}], "1,a", False),
+        ("pipes", INTEGER_AND_STRING, "1,a|2,b", False),
+        ("pipes", INTEGER_AND_STRING, "1,a|b,2", True),
     ],
     ids=[
         "flat",
@@ -5037,6 +5049,11 @@ def test_negative_data_rejection_path_array_negated_to_scalar(ctx, response_fact
         "nested-inner-format",
         "nested-non-finite-item",
         "nested-blank-string",
+        "by-position",
+        "by-position-wrong-order",
+        "by-position-more-items",
+        "nested-by-position",
+        "nested-by-position-wrong-order",
     ],
 )
 def test_negative_data_rejection_splits_path_array_by_collection_format(
@@ -7865,6 +7882,21 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
             "a,b,c",
             True,
         ),
+        ("3.0.2", {"in": "header", "schema": INTEGER_AND_STRING}, "1,a", True),
+        ("3.0.2", {"in": "cookie", "explode": False, "schema": INTEGER_AND_STRING}, "1,a", True),
+        ("3.0.2", {"in": "header", "schema": INTEGER_AND_STRING}, "1,a,b", False),
+        (
+            "3.0.2",
+            {
+                "in": "header",
+                "schema": {
+                    "type": "array",
+                    "items": {"anyOf": [{"type": "integer"}, {"type": "string", "enum": ["a"]}]},
+                },
+            },
+            "1,a",
+            True,
+        ),
         ("2.0", {"in": "query"}, "a,b,c", False),
         ("2.0", {"in": "query", "collectionFormat": "ssv"}, "a b c", False),
         ("2.0", {"in": "path", "required": True, "collectionFormat": "pipes"}, "a|b|c", False),
@@ -7902,6 +7934,10 @@ JSON_STRING_PAIR = {"application/json": {"schema": {"type": "array", "items": {"
         "path-matrix-exploded",
         "query-schema-without-validator",
         "query-zero-multiple-of",
+        "header-items-by-position",
+        "cookie-items-by-position",
+        "header-too-many-items-by-position",
+        "header-items-of-different-types",
         "swagger-query-csv",
         "swagger-query-ssv",
         "swagger-path-pipes",
@@ -9215,6 +9251,8 @@ def test_header_conformance_composed_schema(ctx, response_factory, schema, value
             False,
             id="type-list-array-invalid",
         ),
+        pytest.param("3.0.2", "X-Pair", {"schema": INTEGER_AND_STRING}, "1,a", True, id="items-by-position"),
+        pytest.param("3.0.2", "X-Pair", {"schema": INTEGER_AND_STRING}, "a,1", False, id="items-by-position-invalid"),
         pytest.param(
             "3.0.2", "X-Extent", {"schema": EXTENT_SCHEMA, "explode": True}, "start=-5,end=7", True, id="exploded"
         ),

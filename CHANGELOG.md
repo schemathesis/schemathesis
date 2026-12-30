@@ -108,6 +108,7 @@
 - False positive `response_schema_conformance` and `positive_data_acceptance` for patterns with Unicode properties like `\p{L}`.
 - Runtime error on GraphQL responses with malformed `errors`, like a list of strings.
 - Runtime error in `ignored_auth` and `object_level_authorization` for WSGI apps passed via `--app`.
+- Runtime error on array parameters or response headers with a list of schemas under `items`.
 - Stopped runs and tracebacks on JSON responses or schemas nested too deeply for Python.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` and `ignored_auth` with a login in the URL or netrc.

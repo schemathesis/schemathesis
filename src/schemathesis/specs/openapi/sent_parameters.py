@@ -21,7 +21,7 @@ from schemathesis.core.transport import find_header
 from schemathesis.specs.openapi.serialization import inner_array_separator, sends_members_as_query_parameters
 from schemathesis.specs.openapi.utils import (
     allows_container_type,
-    array_item_schema,
+    array_item_schemas,
     array_separator,
     coerce_wire_string,
     object_pairs_from_text,
@@ -139,23 +139,30 @@ def _query_array_reads_as_valid(
     if items_read_as_valid(parameter, texts, is_valid):
         return None if is_blank else True
     inner_separator = inner_array_separator(parameter.definition)
-    item_schema = array_item_schema(parameter.validation_schema)
-    if inner_separator is None and allows_container_type(item_schema):
+    item_schemas = array_item_schemas(parameter.validation_schema, len(texts))
+    if inner_separator is None and any(allows_container_type(schema) for schema in item_schemas):
         # No style defines how arrays and objects are written inside an array.
         return None
-    texts = [_without_zero_fraction(text, item_schema) for text in texts]
+    texts = [_without_zero_fraction(text, schema) for text, schema in zip(texts, item_schemas, strict=True)]
     if items_read_as_valid(parameter, texts, is_valid):
         return None
-    items = None if inner_separator is not None else _items_read_one_by_one(parameter, texts, item_schema)
+    items = None if inner_separator is not None else _items_read_one_by_one(parameter, texts, item_schemas)
     return None if items is not None and is_valid(items) else False
 
 
-def _items_read_one_by_one(parameter: OpenApiParameter, texts: list[str], schema: JsonSchema) -> list[object] | None:
+def _items_read_one_by_one(
+    parameter: OpenApiParameter, texts: list[str], schemas: list[JsonSchema]
+) -> list[object] | None:
     """Array items of different types, e.g. `1` and `null` for nullable integers; `None` if some item is invalid."""
-    is_valid = make_validator(schema, parameter.adapter.jsonschema_validator_cls).is_valid
-    types = parameter_types(schema)
+    validator_cls = parameter.adapter.jsonschema_validator_cls
+    # Items usually share one schema, so its validator and types are read once.
+    readers = {
+        key: (make_validator(schema, validator_cls).is_valid, parameter_types(schema))
+        for key, schema in {id(schema): schema for schema in schemas}.items()
+    }
     items: list[object] = []
-    for text in texts:
+    for text, schema in zip(texts, schemas, strict=True):
+        is_valid, types = readers[id(schema)]
         if is_valid(text):
             items.append(text)
         elif reads_as_null(text, is_valid):

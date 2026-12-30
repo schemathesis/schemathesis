@@ -97,6 +97,7 @@ from schemathesis.specs.openapi.serialization import (
 )
 from schemathesis.specs.openapi.utils import (
     allows_container_type,
+    array_item_schemas,
     array_separator,
     coerce_wire_string,
     declared_methods,
@@ -376,13 +377,13 @@ def _header_readings(
         # Swagger 2.0 joins items with `collectionFormat` (default `csv`); each split item is coerced against `items`.
         delimiter = COLLECTION_FORMAT_DELIMITERS.get(schema.get("collectionFormat", "csv"))
         if delimiter is not None:
-            items = schema_with_bundle(schema.get("items", {}), schema)
+            items = value.split(delimiter)
             readings.append(
                 [
                     _coerce_header_value(
-                        item, items, validator_cls, references=references if item == value else frozenset()
+                        item, item_schema, validator_cls, references=references if item == value else frozenset()
                     )
-                    for item in value.split(delimiter)
+                    for item, item_schema in zip(items, array_item_schemas(schema, len(items)), strict=True)
                 ]
             )
     if "string" in types:
