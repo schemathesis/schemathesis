@@ -86,6 +86,7 @@
 - `Cookie` headers replacing declared cookies, or missing from requests to WSGI apps.
 - Runtime error on `Decimal` examples, defaults and enum values in JSON bodies of `from_dict` schemas.
 - Runtime error on `files` passed to `case.call` for WSGI apps.
+- Object values lost and `encoding` ignored in `application/x-www-form-urlencoded` forms behind `$ref` to `allOf` with `$ref`.
 - Runtime error on `requests` auth objects passed as `auth` to `case.call` for WSGI apps.
 - Generated cookie values with `%XX` sent unencoded, e.g. `a%3Bb` read by servers as `a;b`.
 - Booleans sent as `True` and missing `null` values in undeclared `application/x-www-form-urlencoded` bodies.

@@ -758,8 +758,9 @@ def test_urlencoded_body_with_undeclared_media_type(ctx, body, expected):
         {"type": "object", "properties": {"o": {"type": "object"}}},
         {"allOf": [{"type": "object", "properties": {"o": {"type": "object"}}}]},
         {"allOf": [{"$ref": "#/components/schemas/Form"}]},
+        {"$ref": "#/components/schemas/ExtendedForm"},
     ],
-    ids=["properties", "all-of", "all-of-ref"],
+    ids=["properties", "all-of", "all-of-ref", "ref-to-all-of-ref"],
 )
 def test_urlencoded_body_follows_property_encoding(ctx, schema):
     operation = ctx.openapi.load_operation(
@@ -775,7 +776,12 @@ def test_urlencoded_body_follows_property_encoding(ctx, schema):
                 },
             },
         },
-        components={"schemas": {"Form": {"type": "object", "properties": {"o": {"type": "object"}}}}},
+        components={
+            "schemas": {
+                "Form": {"type": "object", "properties": {"o": {"type": "object"}}},
+                "ExtendedForm": {"allOf": [{"$ref": "#/components/schemas/Form"}]},
+            }
+        },
     )
     [case] = generate_many(operation.as_strategy(), 1)
     case.body = {"o": {"x": 1}}
