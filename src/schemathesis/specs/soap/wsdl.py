@@ -289,9 +289,9 @@ def read(
     if isinstance(source, RemoteDocument):
         opener.addresses[TOP_DOCUMENT] = source.url
         source = io.BytesIO(source.content)
-    if isinstance(source, io.BytesIO):
-        source = io.BytesIO(to_utf8(source.getvalue()))
     try:
+        if isinstance(source, io.BytesIO):
+            source = io.BytesIO(to_utf8(source.getvalue()))
         return _Reader(source, opener).definitions()
     # The parser raises the last two for encodings it cannot read.
     except (xmlschema.XMLSchemaException, ParseError, OSError, LookupError, ValueError) as exc:
