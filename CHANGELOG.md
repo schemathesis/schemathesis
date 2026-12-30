@@ -300,6 +300,7 @@
 - Up to 25% faster fuzzing of APIs whose operations reuse values from earlier responses.
 - Up to 2.5x faster coverage phase on operations with hundreds of parameters.
 - Up to 6x faster, lower-memory negative testing of request bodies with many nested objects.
+- Up to 2x faster startup on large schemas with many nested request body fields.
 - Up to 20% faster stateful testing when earlier responses provide thousands of reusable values.
 - Up to 1.7x faster processing of responses where many list items break the schema.
 - Up to 2% faster fuzzing of GraphQL APIs.
