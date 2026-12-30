@@ -19,7 +19,7 @@ from xmlschema.validators import (
 from schemathesis.specs.soap.content import GROUP_KEY, Group, Member, members_of, read_content, read_headers
 from schemathesis.specs.soap.derived_types import TYPE_KEY, concrete_types
 from schemathesis.specs.soap.encoding import array_item_type, is_encoded_array
-from schemathesis.specs.soap.simple_types import simple_type
+from schemathesis.specs.soap.simple_types import fixed_text, simple_type
 from schemathesis.specs.soap.wsdl import XSD, UnsupportedMessage, request_message
 
 if TYPE_CHECKING:
@@ -131,6 +131,8 @@ class _Source:
     type: XsdComplexType
     # Kinds of derivation that the choice leaves out; `None` for the type alone.
     blocked: Set[str] | None = None
+    # The only text that the element can have.
+    fixed: str | None = None
 
 
 class Converter:
@@ -169,7 +171,7 @@ class Converter:
                 if self._is_encoded and is_encoded_array(source.type):
                     self.definitions[name] = {"type": "array", "items": self.of_type(array_item_type(source.type))}
                 else:
-                    self.definitions[name] = self._complex(source.type, members)
+                    self.definitions[name] = self._complex(source.type, members, source.fixed)
                 self.omitted[name] = {f"{name}.{member}": reason for member, reason in members.items()}
             else:
                 self.definitions[name], reason = self._choice_of_types(source.type, source.blocked)
@@ -189,15 +191,17 @@ class Converter:
         if element.alternatives:
             raise UnsupportedMessage("type alternatives")
         if element.fixed is not None:
-            fixed: JsonSchemaObject = {"const": element.fixed}
-            if element.type.is_simple():
-                return fixed
             type_ = element.type
-            # An empty element, which is how `xs:anyType` is sent, takes the fixed value.
-            if isinstance(type_, XsdComplexType) and type_.name != ANY_TYPE and isinstance(type_.content, XsdGroup):
+            if isinstance(type_, XsdSimpleType):
+                return fixed_text(type_, element.fixed)
+            assert isinstance(type_, XsdComplexType)
+            if type_.name == ANY_TYPE:
+                # An empty element takes the fixed value.
+                return self.of_type(type_)
+            if isinstance(type_.content, XsdGroup):
                 raise UnsupportedMessage("fixed value of mixed content")
             # The fixed value may not be valid for a derived type.
-            return {"allOf": [self.of_type(type_, DERIVATIONS), {"properties": {TEXT_KEY: fixed}}]}
+            return self._reference(_Source(type_, fixed=element.fixed))
         schema = self.of_type(element.type, blocked | set(element.block.split()))
         # An element without content still needs its required attributes and the name of a type if the declared one is
         # abstract, which `null` has no place for.
@@ -274,7 +278,7 @@ class Converter:
             branches = [own, *([_object({GROUP_KEY: {"anyOf": derived}}, [GROUP_KEY])] if derived else [])]
         return {"anyOf": branches}, reason
 
-    def _complex(self, type_: XsdComplexType, omitted: dict[str, str]) -> JsonSchemaObject:
+    def _complex(self, type_: XsdComplexType, omitted: dict[str, str], fixed: str | None) -> JsonSchemaObject:
         if type_.abstract:
             raise UnsupportedMessage("abstract type")
         if type_.assertions:
@@ -299,13 +303,14 @@ class Converter:
         if isinstance(content, XsdGroup):
             particles = self.particles(read_content(content), omitted)
             return _object({**properties, **particles["properties"]}, [*required, *particles["required"]])
-        return _object({**properties, TEXT_KEY: simple_type(content)}, [*required, TEXT_KEY])
+        text = simple_type(content) if fixed is None else fixed_text(content, fixed)
+        return _object({**properties, TEXT_KEY: text}, [*required, TEXT_KEY])
 
     def _attribute(self, attribute: XsdAttribute) -> JsonSchemaObject:
         if self._is_encoded:
             # The encoding has a place only for elements.
             raise UnsupportedMessage('attribute in a message with `use="encoded"`')
-        return {"const": attribute.fixed} if attribute.fixed is not None else simple_type(attribute.type)
+        return simple_type(attribute.type) if attribute.fixed is None else fixed_text(attribute.type, attribute.fixed)
 
     def particles(self, particles: list[Particle], omitted: dict[str, str]) -> JsonSchemaObject:
         """Object with the elements and groups that come together; records why optional ones are left out."""

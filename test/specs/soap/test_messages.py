@@ -111,7 +111,8 @@ def valid_payloads(operation, count=10):
         payload = sent_payload(case)
         # The parsed payload does not keep the prefixes that names of types use.
         document = xmlschema.XMLResource(case.as_transport_kwargs()["data"].decode())
-        errors = declaration.iter_errors(payload, namespaces=document.get_namespaces(root_only=False))
+        # Only the whole schema tells whether references have targets.
+        errors = declaration.schema.iter_errors(payload, namespaces=document.get_namespaces(root_only=False))
         assert [str(error.reason) for error in errors] == [], ElementTree.tostring(payload)
         payloads.append(payload)
     assert payloads
@@ -292,6 +293,7 @@ def numbers(*names):
 
 
 ABSTRACT = '<xs:complexType name="Shape" abstract="true"/>'
+POSITION = simple_type("Position", '<xs:union memberTypes="xs:int xs:IDREF"/>')
 EITHER = simple_type("Either", '<xs:union memberTypes="xs:int xs:boolean"/>')
 ELEMENT_OF_AN_ABSTRACT_TYPE = '<xs:element name="shape" type="tns:Shape"/>'
 OPTIONAL_NUMBER = '<xs:element name="x" type="xs:int" minOccurs="0"/>'
@@ -316,6 +318,26 @@ NAMESAKES = "".join(
                 '<xs:element name="value" fixed="x"><xs:complexType><xs:simpleContent><xs:extension base="xs:string">'
                 '<xs:attribute name="unit"/></xs:extension></xs:simpleContent></xs:complexType></xs:element>'
             )
+        ),
+        request_with(
+            sequence(
+                '<xs:element name="amount" type="tns:Amount" fixed="1.50"/>',
+                '<xs:element name="flag" type="tns:Flag" fixed="1"/>',
+                '<xs:element name="sizes" type="tns:Sizes" fixed="1  02"/>',
+                '<xs:element name="label" type="tns:Label" fixed=" a "/>',
+                '<xs:element name="other" type="tns:Label"/>',
+                '<xs:element name="codes" type="tns:Codes" fixed="1 2"/>',
+                '<xs:element name="position" type="tns:Position" fixed="5"/>',
+                '<xs:element name="any" type="xs:anyType" fixed="a"/>',
+            ),
+            simple_type("Digits", restriction("xs:decimal", ("fractionDigits", 2)))
+            + simple_type("Numbers", '<xs:list itemType="xs:int"/>')
+            + simple_content("Amount", "extension", "tns:Digits", '<xs:attribute name="unit" use="required"/>')
+            + simple_content("Flag", "extension", "xs:boolean")
+            + simple_content("Sizes", "extension", "tns:Numbers")
+            + simple_content("Label", "extension", "xs:token")
+            + simple_type("Codes", '<xs:union memberTypes="tns:Numbers xs:NMTOKENS"/>')
+            + POSITION,
         ),
         request_with(sequence('<xs:element name="value" type="xs:int" fixed="007"/>')),
         request_with(
@@ -380,6 +402,7 @@ NAMESAKES = "".join(
     ids=[
         "restricted-simple-content",
         "fixed-with-attribute",
+        "fixed-values-of-types-with-attributes",
         "fixed",
         "nil-with-attribute",
         "attributes",
@@ -465,7 +488,23 @@ RESTRICTED_TYPES = {
     ),
     "name-tokens": (restriction("xs:NMTOKENS", ("maxLength", 2)), ""),
     "union": ('<xs:union memberTypes="xs:decimal xs:date"/>', ""),
-    "union-with-unsupported-member": ('<xs:union memberTypes="xs:IDREF xs:boolean"/>', ""),
+    "union-with-unsupported-member": ('<xs:union memberTypes="xs:IDREF xs:int"/>', ""),
+    "union-of-references-and-strings": ('<xs:union memberTypes="xs:IDREF xs:string"/>', ""),
+    "union-of-references-and-names": ('<xs:union memberTypes="xs:IDREF xs:language xs:Name"/>', ""),
+    "union-of-references-and-numbers": (
+        '<xs:union memberTypes="tns:Target tns:Size"/>',
+        simple_type("Target", '<xs:union memberTypes="xs:int xs:IDREF"/>')
+        + simple_type("Size", restriction("xs:double", ("minInclusive", 0))),
+    ),
+    "union-of-references-and-enumerated-values": (
+        '<xs:union memberTypes="xs:IDREFS tns:Code"/>',
+        simple_type("Code", restriction("xs:string", ("enumeration", "one two"), ("enumeration", "2"))),
+    ),
+    "union-of-references-and-lists": ('<xs:union memberTypes="xs:IDREFS xs:NMTOKENS"/>', ""),
+    "list-of-references-and-strings": (
+        '<xs:list itemType="tns:Target"/>',
+        simple_type("Target", '<xs:union memberTypes="xs:IDREF xs:string"/>'),
+    ),
     "union-of-lists": (
         '<xs:union memberTypes="xs:NMTOKENS tns:Prices"/>',
         simple_type("Prices", '<xs:list itemType="xs:decimal"/>'),
@@ -503,6 +542,24 @@ RESTRICTED_TYPES = {
 def test_generated_values_are_valid_for_a_restricted_type(content, types):
     # Values at the limits are rare.
     valid_payloads(load_operation(request_with_value(content, types)), 50)
+
+
+def test_values_of_a_union_with_identifiers_are_unique():
+    operation = load_operation(
+        request_with(
+            sequence('<xs:element name="value" type="tns:Key" minOccurs="3" maxOccurs="3"/>'),
+            simple_type("Key", '<xs:union memberTypes="xs:ID xs:boolean"/>'),
+        )
+    )
+    for payload in valid_payloads(operation):
+        assert len({value.text for value in payload}) == 3
+
+
+def test_listed_references_are_never_sent():
+    content = restriction("tns:Position", ("enumeration", "a"), ("enumeration", "7"))
+    assert {payload[0].text for payload in valid_payloads(load_operation(request_with_value(content, POSITION)))} == {
+        "7"
+    }
 
 
 @pytest.mark.parametrize(
@@ -1650,6 +1707,11 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         (request_with('<xs:attribute name="value" type="xs:IDREF" use="required"/>'), "`xs:IDREF`"),
         (request_with(sequence('<xs:element name="value" type="xs:IDREFS"/>')), "`xs:IDREF`"),
         (request_with_value(restriction("xs:IDREF", ("enumeration", "a"))), "`enumeration` on `xs:IDREF`"),
+        (request_with_value(restriction("xs:IDREFS", ("enumeration", "a"))), "`enumeration` on `xs:IDREF`"),
+        (
+            request_with_value(restriction("tns:Position", ("enumeration", "a")), POSITION),
+            "`enumeration` on `xs:IDREF`",
+        ),
         (request_with_value(restriction("xs:IDREF", ("pattern", "a+"))), "`pattern` on `xs:IDREF`"),
         (request_with_value(restriction("xs:ID", ("enumeration", "a"))), "`enumeration` on `xs:ID`"),
         (request_with_value(restriction("xs:QName", ("enumeration", "xs:int"))), "`enumeration` on `xs:QName`"),
@@ -1667,6 +1729,33 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         (request_with_value(restriction("xs:NMTOKENS", ("pattern", "a b"))), "`pattern` on a list type"),
         (request_with_value(restriction("tns:Either", ("pattern", "[0-9]")), EITHER), "`pattern` on a union type"),
         (request_with_value('<xs:union memberTypes="xs:IDREF xs:ENTITY"/>'), "`xs:ENTITY`"),
+        (
+            request_with_value('<xs:union memberTypes="xs:IDREF xs:boolean"/>'),
+            "`xs:IDREF`",
+        ),
+        (
+            request_with_value('<xs:union memberTypes="xs:IDREF xs:language"/>'),
+            "`xs:IDREF`",
+        ),
+        (
+            request_with_value(
+                '<xs:union memberTypes="xs:IDREF tns:Flags"/>',
+                simple_type("Flags", '<xs:list itemType="tns:Flag"/>')
+                + simple_type("Flag", '<xs:union memberTypes="xs:boolean xs:language"/>'),
+            ),
+            "`xs:IDREF`",
+        ),
+        (
+            request_with_value('<xs:union memberTypes="xs:IDREF tns:Words"/>', WORDS),
+            "`xs:IDREF`",
+        ),
+        (
+            request_with_value(
+                '<xs:union memberTypes="xs:IDREF tns:Code"/>',
+                simple_type("Code", restriction("xs:string", ("pattern", "[a-z]{2}"))),
+            ),
+            "`xs:IDREF`",
+        ),
         (
             request_with_value(restriction("xs:string", ("enumeration", "long"), ("maxLength", 1))),
             "enumeration without a valid value",
@@ -1707,6 +1796,22 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
             ),
             "fixed value of mixed content",
         ),
+        (
+            request_with(sequence('<xs:element name="value" type="xs:QName" fixed="tns:a"/>')),
+            "fixed value of `xs:QName`",
+        ),
+        (
+            request_with(
+                sequence('<xs:element name="value" type="tns:Name" fixed="tns:a"/>'),
+                simple_type("Either", '<xs:union memberTypes="xs:int xs:QName"/>')
+                + simple_content("Name", "extension", "tns:Either"),
+            ),
+            "fixed value of `xs:QName`",
+        ),
+        (
+            request_with('<xs:attribute name="value" type="xs:IDREFS" fixed="a" use="required"/>'),
+            "fixed value of `xs:IDREF`",
+        ),
         # `Outer` needs `Inner`, which refers back to it and needs a type that cannot be generated.
         (
             request_with(
@@ -1744,6 +1849,8 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         "reference",
         "references",
         "reference-enumeration",
+        "references-enumeration",
+        "union-enumeration-of-references",
         "reference-pattern",
         "identifier-enumeration",
         "qualified-name-enumeration",
@@ -1754,6 +1861,11 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         "list-pattern",
         "union-pattern",
         "union-of-unsupported",
+        "union-of-references-and-booleans",
+        "union-of-references-and-languages",
+        "union-of-references-and-lists-of-names",
+        "union-of-references-and-enumerated-names",
+        "union-of-references-and-patterns-of-names",
         "contradicting-enumeration",
         "words-in-a-list",
         "contradicting-length",
@@ -1761,6 +1873,9 @@ WORDS = simple_type("Words", restriction("xs:string", ("enumeration", "one")))
         "identity-constraint",
         "type-alternatives",
         "fixed-mixed-content",
+        "fixed-qualified-name",
+        "fixed-union-with-qualified-names",
+        "fixed-references",
         "behind-linked-types",
         "abstract-type-without-a-supported-derived-one",
     ],

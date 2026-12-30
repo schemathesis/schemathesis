@@ -45,6 +45,14 @@ LEXICAL_PATTERNS = {
     "NCName": _NCNAME,
     "QName": _NCNAME,
 }
+# Whitespace-separated names, where a name has any character except the ASCII ones that no receiver accepts in it.
+_ANY_NAME = r"[^\x00-@\[-^`{-\x7F][^\x00-,/:-@\[-^`{-\x7F]*"
+NAMES = rf"^[ \t\r\n]*{_ANY_NAME}(?:[ \t\r\n]+{_ANY_NAME})*[ \t\r\n]*$"
+# Formats whose generated values are always names, like `en-US` or `P1D`.
+FORMATS_OF_NAMES = frozenset(
+    f"{PREFIX}{name}"
+    for name in ("language", "NCName", "QName", "ID", "duration", "dayTimeDuration", "yearMonthDuration")
+)
 _MAX_DURATION = (10**4, 10**4, 10**6)
 # The shortest and the longest generated duration.
 DURATION_LIMITS = tuple("P{}DT{}H{}S".format(*parts) for parts in ((0, 0, 0), _MAX_DURATION))
