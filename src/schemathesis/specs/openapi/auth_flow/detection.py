@@ -44,9 +44,8 @@ def _credential_body(operation: APIOperation) -> _Body | None:
 
 
 def _last_segment(path: str) -> str:
-    # The final literal segment is the action: `/auth/register` registers.
-    segments = [segment for segment in path.split("/") if segment and not segment.startswith("{")]
-    return segments[-1] if segments else ""
+    # It names the action: `/auth/register` registers.
+    return path.rstrip("/").rpartition("/")[2]
 
 
 def _is_register(operation: APIOperation, body: _Body) -> bool:
@@ -63,8 +62,7 @@ def _find_login(
     operations: list[tuple[APIOperation, _Body]], register_body: _Body
 ) -> tuple[APIOperation, _Body, frozenset[str]] | None:
     for operation, body in operations:
-        # A templated login path cannot be fetched as-is.
-        if "{" in operation.path or not LOGIN_SEGMENT_RE.fullmatch(_last_segment(operation.path)):
+        if not LOGIN_SEGMENT_RE.fullmatch(_last_segment(operation.path)):
             continue
         overlap = body.credentials & register_body.credentials
         if len(overlap) >= 2 and any(is_secret(name) for name in overlap):
@@ -134,6 +132,9 @@ def detect_auth_flow(schema: OpenApiSchema) -> AuthFlowSpec | None:
     for result in schema.get_all_operations():
         if isinstance(result, Ok):
             operation = result.ok()
+            # Sign-up and login requests carry no path parameters.
+            if "{" in operation.path:
+                continue
             body = _credential_body(operation)
             if operation.method.lower() == "post" and body is not None:
                 operations.append((operation, body))
