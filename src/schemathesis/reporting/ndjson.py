@@ -51,6 +51,8 @@ SKIP_FIELDS: dict[str, frozenset[str]] = {
     "NonFatalError": frozenset({"info"}),  # Duplicate of `value`
     # Reconstructable from case + interaction
     "CheckFailureInfo": frozenset({"steps"}),
+    # Only for removing crash files
+    "CheckNode": frozenset({"inconclusive"}),
 }
 
 # Underscore-prefixed fields are skipped; these per-class fields are kept under their public names.

@@ -81,6 +81,14 @@ def is_sent_before_service(message: MalformedEnvelope, response: Response) -> bo
     return not 200 <= response.status_code < 300 and message.rule in ("empty", "not-xml", "root")
 
 
+def is_read_by_checks(response: Response) -> bool:
+    """Whether the service sent the response, and it is small enough to read."""
+    message = read_message(response)
+    return not isinstance(message, MalformedEnvelope) or (
+        message.rule != "too-large" and not is_sent_before_service(message, response)
+    )
+
+
 def read_fault(response: Response) -> Fault | None:
     message = read_message(response)
     return message.fault if isinstance(message, SoapMessage) else None

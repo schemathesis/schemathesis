@@ -20,7 +20,7 @@ from schemathesis.generation.case import Case
 if TYPE_CHECKING:
     import requests
 
-    from schemathesis.checks import CheckResult
+    from schemathesis.checks import CheckResult, Inconclusive
     from schemathesis.config import OutputConfig
     from schemathesis.engine.outage import SentRequest
     from schemathesis.generation.stateful.state_machine import Transition
@@ -304,8 +304,10 @@ class ScenarioRecorder:
     def record_filtered_failure(self, *, case_id: str) -> None:
         self.filtered_failures[case_id] = self.filtered_failures.get(case_id, 0) + 1
 
-    def record_check_success(self, *, name: str, case_id: str) -> None:
-        self.checks.setdefault(case_id, []).append(CheckNode(name=name, status=Status.SUCCESS, failure_info=None))
+    def record_check_success(self, *, name: str, case_id: str, inconclusive: Inconclusive | None = None) -> None:
+        self.checks.setdefault(case_id, []).append(
+            CheckNode(name=name, status=Status.SUCCESS, failure_info=None, inconclusive=inconclusive)
+        )
 
     def record_check_error(self, *, name: str, case_id: str) -> None:
         self.checks.setdefault(case_id, []).append(CheckNode(name=name, status=Status.ERROR, failure_info=None))
@@ -477,6 +479,8 @@ class CheckNode:
     failure_info: CheckFailureInfo | None
     # Set when the server dropped the connection of a request that the check sent.
     dropped_connection: DroppedConnection | None = None
+    # Set when a pass does not show that an earlier failure of this check is gone.
+    inconclusive: Inconclusive | None = None
 
 
 @dataclass(slots=True)

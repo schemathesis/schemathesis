@@ -39,7 +39,7 @@ def validate_response(
         )
 
     def on_success(name: str, _case: Case) -> None:
-        recorder.record_check_success(name=name, case_id=_case.id)
+        recorder.record_check_success(name=name, case_id=_case.id, inconclusive=ctx.internals.inconclusive)
 
     failures = validate(
         case=case,

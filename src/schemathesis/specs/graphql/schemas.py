@@ -451,7 +451,7 @@ class GraphQLSchema(BaseSchema):
         return response.status_code
 
     @override
-    def evaluate_server_error(self, case: Case, response: Response) -> None:
+    def evaluate_server_error(self, ctx: CheckContext, response: Response, case: Case) -> None:
 
         failure = _response_failure(case, response)
         if isinstance(failure, GraphQLServerError):
@@ -479,7 +479,7 @@ class GraphQLSchema(BaseSchema):
         response: Response,
         *,
         case: Case | None = None,
-    ) -> bool | None:
+    ) -> bool:
 
         case = case if case is not None else operation.Case()
         failure = _response_failure(case, response)
@@ -487,7 +487,7 @@ class GraphQLSchema(BaseSchema):
             raise failure
         # Only this check reports `data` mismatches, so the walk over `data` runs once per response.
         validate_data(case, response)
-        return None
+        return True
 
 
 def _response_value(body: str | bytes, pointer: object) -> object:

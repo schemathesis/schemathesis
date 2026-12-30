@@ -7,7 +7,6 @@ from queue import Queue
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
-from schemathesis.checks import check_applies_to
 from schemathesis.cli.commands.run.handlers.base import BackgroundWriterHandler
 from schemathesis.cli.events import LoadingFinished
 from schemathesis.core.cache.io import effective_directory
@@ -124,20 +123,11 @@ def _run(
                     writer.write(crash, overwrite=is_reported)
             if item.success:
                 for case_id, checks in item.recorder.checks.items():
-                    case = item.recorder.cases[case_id].value
-                    operation = case.operation
+                    operation = item.recorder.cases[case_id].value.operation
                     # Checks run only on responses, so the server did not drop this connection
                     names = passed.setdefault(operation.label, {NETWORK_ERROR})
-                    response = item.recorder.find_response(case_id=case_id)
-                    # A check also passes on requests and responses that do not show whether the failure is fixed
                     names.update(
-                        check.name
-                        for check in checks
-                        if check.status == Status.SUCCESS
-                        and check.name not in names
-                        and check_applies_to(check.name, case)
-                        and response is not None
-                        and operation.schema.shows_failure_is_fixed(check.name, case, response, item.recorder)
+                        check.name for check in checks if check.status == Status.SUCCESS and check.inconclusive is None
                     )
 
         for operation in passed.keys() - failed:

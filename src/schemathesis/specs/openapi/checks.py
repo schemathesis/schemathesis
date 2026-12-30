@@ -13,7 +13,7 @@ from urllib.parse import ParseResult, parse_qs, urlparse
 
 import schemathesis
 from schemathesis.auths import without_credentials
-from schemathesis.checks import CheckContext, CheckFunction
+from schemathesis.checks import CheckContext, CheckFunction, Inconclusive, mark_refused_credentials
 from schemathesis.core import NOT_SET, media_types
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.failures import AcceptedNegativeData, AuthScenario, Failure, IgnoredAuth, reason_phrase
@@ -203,6 +203,7 @@ def content_type_conformance(ctx: CheckContext, response: Response, case: Case) 
     schema = _get_openapi_schema(case)
     documented_content_types = schema.get_content_types(case.operation, response)
     if not documented_content_types:
+        ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
         return None
     content_type = response_content_type(response)
     if content_type is None:
@@ -247,10 +248,9 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
     from schemathesis.specs.openapi.validation import invalid_header_schema, maybe_raise_one_or_more
 
     response_definition = case.operation.responses.find_by_status_code(response.status_code)
-    if response_definition is None:
-        return None
-    headers = response_definition.headers
+    headers = response_definition.headers if response_definition is not None else None
     if not headers:
+        ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
         return None
 
     errors: list[Failure] = []
@@ -391,7 +391,9 @@ def _header_readings(
 @schemathesis.check
 @skips_request_shape_probes
 def response_schema_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
-    return case.operation.validate_response(response, case=case)
+    if not case.operation.schema.validate_response(case.operation, response, case=case):
+        ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
+    return None
 
 
 def _is_stringifying_media_type(media_type: str) -> bool:
@@ -796,6 +798,10 @@ def _negative_body_replaced_by_caller(ctx: CheckContext, case: Case) -> bool:
 
 @schemathesis.check
 def negative_data_rejection(ctx: CheckContext, response: Response, case: Case) -> bool | None:
+    # Reading `Case.meta` would revalidate the case.
+    if case._meta is not None and not case._meta.generation.mode.is_negative:
+        ctx.internals.inconclusive = Inconclusive.REQUEST
+    mark_refused_credentials(ctx, response, case)
     return case.operation.schema.evaluate_negative_data(ctx, response, case)
 
 
@@ -1094,6 +1100,9 @@ def _grants_credentials(operation: APIOperation) -> bool:
 
 @schemathesis.check
 def positive_data_acceptance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
+    # Reading `Case.meta` would revalidate the case.
+    if case._meta is not None and not case._meta.generation.mode.is_positive:
+        ctx.internals.inconclusive = Inconclusive.REQUEST
     return case.operation.schema.evaluate_positive_data(ctx, response, case)
 
 
@@ -1105,9 +1114,13 @@ def _openapi_positive_data_acceptance(ctx: CheckContext, response: Response, cas
 
     config = ctx.config.positive_data_acceptance
 
+    # Such responses are sent before the data is validated, or instead of validating it.
+    if response.status_code in AUTH_REJECTION_STATUSES or response.status_code == 429 or response.status_code >= 500:
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
     if meta.generation.mode.is_positive and not case.operation.schema.is_response_status_expected(
         response, config.expected_statuses or []
     ):
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
         # A schema promises which requests are well formed, not which credentials exist.
         if response.status_code in CREDENTIAL_REJECTION_STATUSES and _grants_credentials(case.operation):
             return None
@@ -1141,6 +1154,11 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
     if meta is None:
         return None
     data = meta.phase.data
+    if (
+        coverage_scenario(case) != CoverageScenario.MISSING_PARAMETER
+        or data.parameter_location != ParameterLocation.HEADER
+    ):
+        ctx.internals.inconclusive = Inconclusive.REQUEST
     if not isinstance(data, CoveragePhaseData) or is_request_shape_probe(case):
         return None
     if (
@@ -1194,6 +1212,10 @@ def _targets_generated_resource(ctx: CheckContext, operation: APIOperation) -> b
 def unsupported_method(ctx: CheckContext, response: Response, case: Case) -> bool | None:
     meta = case.meta
     assert meta is not None
+    if coverage_scenario(case) != CoverageScenario.UNSPECIFIED_HTTP_METHOD:
+        ctx.internals.inconclusive = Inconclusive.REQUEST
+    elif response.status_code != 405:
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
     if not isinstance(meta.phase.data, CoveragePhaseData) or response.request.method == "OPTIONS":
         return None
     data = meta.phase.data
@@ -1243,10 +1265,9 @@ IMPLICIT_METHODS = frozenset({"head", "options"})
 @schemathesis.check
 @requires_openapi_schema
 def allow_header_conformance(ctx: CheckContext, response: Response, case: Case) -> bool | None:
-    if response.request.method != "OPTIONS":
-        return None
-    advertised = _advertised_methods(response)
+    advertised = _advertised_methods(response) if response.request.method == "OPTIONS" else None
     if not advertised:
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
         return None
     allow_header = ", ".join(response.headers["allow"])
     declared = {method.lower() for method in case.operation.schema[case.operation.path]}
@@ -1312,7 +1333,7 @@ def _resource_recreated_after_delete(
     return False
 
 
-def _find_creating_parent(scenario: CheckInternals | RecordedScenario, case: Case) -> Case | None:
+def _find_creating_parent(scenario: CheckInternals, case: Case) -> Case | None:
     """The request right before `case`, if it is a successful POST that created exactly what `case` addresses."""
     parent = scenario.find_parent(case_id=case.id)
     if parent is None:
@@ -1331,6 +1352,16 @@ def _find_creating_parent(scenario: CheckInternals | RecordedScenario, case: Cas
     ):
         return parent
     return None
+
+
+def _is_deleted_resource_gone(scenario: CheckInternals, response: Response, case: Case) -> bool:
+    """Whether the API does not find a resource that an earlier request in the scenario deleted."""
+    return (
+        response.status_code in (404, 410)
+        and scenario.recorder is not None
+        and scenario.find_parent(case_id=case.id) is not None
+        and resource_was_deleted(scenario.recorder, case)
+    )
 
 
 def _takes_all_values_from_links(case: Case) -> bool:
@@ -1368,6 +1399,9 @@ def _stale_cache_hint(response: Response) -> str:
 @requires_openapi_schema
 @skips_request_shape_probes
 def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | None:
+    if not _is_deleted_resource_gone(ctx.internals, response, case):
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
+
     # Another scenario may have created the resource again under the same id
     if ctx.internals.has_concurrent_scenarios:
         return None
@@ -1437,6 +1471,9 @@ def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | 
 @requires_openapi_schema
 @skips_request_shape_probes
 def ensure_resource_availability(ctx: CheckContext, response: Response, case: Case) -> bool | None:
+    if not is_success_status(response.status_code) or _find_creating_parent(ctx.internals, case) is None:
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
+
     # Another scenario may have deleted the resource
     if ctx.internals.has_concurrent_scenarios:
         return None
@@ -1487,7 +1524,10 @@ def _openapi_ignored_auth(ctx: CheckContext, response: Response, case: Case) -> 
 
     operation = case.operation
     if has_effective_optional_auth(operation, operation.schema.raw_schema):
+        ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
         return True
+    if response.status_code >= 400 and response.status_code not in AUTH_REJECTION_STATUSES:
+        ctx.internals.inconclusive = Inconclusive.RESPONSE
     # An invalid path parameter can miss the operation's route entirely, so the response says nothing about its auth.
     if case.meta is not None and case.meta.is_negative_at(ParameterLocation.PATH):
         return None
@@ -1713,38 +1753,3 @@ def resource_was_deleted(recorder: RecordedScenario, case: Case, *, created_by: 
         elif prior_case.path == case.path and _is_prefix_operation(prior_path, case_path):
             return True
     return False
-
-
-def shows_failure_is_fixed(check_name: str, case: Case, response: Response, scenario: RecordedScenario) -> bool:
-    """Whether a pass of the check on `response` means that its failure is gone.
-
-    Checks also pass on responses that say nothing about the failure, e.g. a 401 sent before the data is validated.
-    """
-    status_code = response.status_code
-    if check_name == "positive_data_acceptance":
-        return _shows_accepted_data(case, response)
-    if check_name == "unsupported_method":
-        return status_code == 405
-    if check_name == "allow_header_conformance":
-        return response.request.method == "OPTIONS" and bool(_advertised_methods(response))
-    if check_name == "ignored_auth":
-        return status_code < 400 or status_code in AUTH_REJECTION_STATUSES
-    if check_name == "use_after_free":
-        # Only a request that follows another one can read what an earlier request deleted.
-        return (
-            status_code in (404, 410)
-            and scenario.find_parent(case_id=case.id) is not None
-            and resource_was_deleted(scenario, case)
-        )
-    if check_name == "ensure_resource_availability":
-        return is_success_status(status_code) and _find_creating_parent(scenario, case) is not None
-    return case.operation.schema.documents_checked_part(check_name, case.operation, response)
-
-
-def _shows_accepted_data(case: Case, response: Response) -> bool:
-    # Such responses are sent before the data is validated, or instead of validating it.
-    if response.status_code in AUTH_REJECTION_STATUSES or response.status_code == 429 or response.status_code >= 500:
-        return False
-    schema = case.operation.schema
-    config = schema.config.checks_config_for(operation=case.operation).positive_data_acceptance
-    return schema.is_response_status_expected(response, config.expected_statuses or [])

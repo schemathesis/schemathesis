@@ -253,6 +253,7 @@ WRONG_HEADER = ({"id": 1}, 200, {"X-Limit": "x"})
 WRONG_CONTENT_TYPE = ("id", 200, {"Content-Type": "text/csv"})
 UNAUTHORIZED = ({}, 401)
 NOT_FOUND = ({}, 404)
+NO_CONTENT = ("", 204)
 
 
 @pytest.mark.parametrize(
@@ -261,6 +262,7 @@ NOT_FOUND = ({}, 404)
         ("response_schema_conformance", WRONG_BODY, UNAUTHORIZED, "run", True),
         ("response_schema_conformance", WRONG_BODY, UNAUTHORIZED, "fuzz", True),
         ("response_schema_conformance", WRONG_BODY, NOT_FOUND, "run", True),
+        ("response_schema_conformance", WRONG_BODY, NO_CONTENT, "run", True),
         ("response_schema_conformance", WRONG_BODY, VALID_ITEM, "run", False),
         ("response_headers_conformance", WRONG_HEADER, UNAUTHORIZED, "run", True),
         ("response_headers_conformance", WRONG_HEADER, NOT_FOUND, "run", True),
@@ -273,6 +275,7 @@ NOT_FOUND = ({}, 404)
         "body-not-documented",
         "body-not-documented-in-fuzz",
         "body-of-undocumented-status",
+        "status-without-body",
         "body-fixed",
         "headers-not-documented",
         "headers-of-undocumented-status",
@@ -291,7 +294,7 @@ def test_crash_file_is_kept_when_response_has_nothing_to_compare(
         "headers": {"X-Limit": {"schema": {"type": "integer"}}},
         "content": {"application/json": {"schema": item}},
     }
-    responses = {"200": success, "401": {"description": "Unauthorized"}}
+    responses = {"200": success, "204": success, "401": {"description": "Unauthorized"}}
     app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": responses}}})
     sent = [broken]
 
@@ -500,6 +503,34 @@ def test_crash_file_is_kept_when_response_does_not_show_a_fix(
     cli.main(arguments[0], url, f"--checks={check}", *arguments[1:])
 
     assert _crash_files(crash_cache_dir(tmp_path)) == (recorded if is_kept else [])
+
+
+def test_crash_file_is_kept_when_hook_reports_missing_resource(cli, ctx, app_runner, tmp_path):
+    app = ctx.openapi.make_flask_app({"/items": {"get": {"responses": {"200": {"description": "OK"}}}}})
+    statuses = [400]
+    app.add_url_rule("/items", "items", lambda: ({}, statuses[-1]))
+    module = ctx.write_pymodule(
+        """
+@schemathesis.hook
+def classify_call_outcome(context, case, response):
+    if response.status_code == 422:
+        return schemathesis.CallOutcome.UNREACHABLE
+"""
+    )
+    arguments = (
+        app_runner.openapi_url(app),
+        "--checks=positive_data_acceptance",
+        "--phases=fuzzing",
+        "--max-examples=1",
+    )
+    cli.run(*arguments, hooks=module)
+    recorded = _crash_files(crash_cache_dir(tmp_path))
+    assert recorded
+
+    statuses.append(422)
+    cli.run(*arguments, hooks=module)
+
+    assert _crash_files(crash_cache_dir(tmp_path)) == recorded
 
 
 @pytest.mark.parametrize(
