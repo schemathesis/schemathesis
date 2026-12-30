@@ -708,14 +708,13 @@ class SoapSchema(BaseSchema):
     def evaluate_negative_data(self, ctx: CheckContext, response: Response, case: Case) -> bool | None:
         meta = case.meta
         expected_statuses = ctx.config.negative_data_rejection.expected_statuses
-        if (
-            meta is None
-            or meta.generation.mode.is_positive
-            or replaces_body(ctx.internals.transport_kwargs or {})
+        if meta is None or meta.generation.mode.is_positive or replaces_body(ctx.internals.transport_kwargs or {}):
+            return None
+        if isinstance(read_message(response), MalformedEnvelope):
             # Only an envelope tells that the service processed the request.
-            or isinstance(read_message(response), MalformedEnvelope)
-            or self.is_response_status_expected(response, expected_statuses)
-        ):
+            ctx.internals.inconclusive = Inconclusive.NOT_DOCUMENTED
+            return None
+        if self.is_response_status_expected(response, expected_statuses):
             return None
         raise AcceptedNegativeData(
             operation=case.operation.label,
