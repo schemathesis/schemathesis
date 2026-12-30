@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import lru_cache
+from functools import lru_cache, partial
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from urllib.parse import urlencode
 
@@ -11,6 +11,7 @@ import jsonschema_rs
 from hypothesis import reject
 from hypothesis import strategies as st
 from hypothesis.errors import InvalidArgument
+from jsonschema_rs import canonical
 
 from schemathesis.config import GenerationConfig
 from schemathesis.core.control import SkipTest
@@ -22,9 +23,12 @@ from schemathesis.core.jsonschema import (
     STANDARD_FORMATS,
     VALIDATED_FORMATS_BY_DRAFT,
     property_schemas,
+    resolve_ref_keeping_bundle,
+    schema_with_bundle,
     supplemental_formats,
 )
-from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue
+from schemathesis.core.jsonschema.patterns import matches_every_string
+from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, as_object_schema, iter_objects
 from schemathesis.core.media_types import is_json, is_json_sequence, is_xml_lenient
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
@@ -49,6 +53,7 @@ from schemathesis.specs.openapi.negative.value_channel import (
     collect_value_targets,
     has_value_targets,
 )
+from schemathesis.specs.openapi.sent_parameters import readings_of_any_text
 from schemathesis.specs.openapi.utils import xml_null_readings
 from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
 
@@ -58,6 +63,7 @@ VALUE_CHANNEL_PROBABILITY = 0.3
 SentValueCheck = Callable[[str, dict[str, Any], Sequence[Mutation], jsonschema_rs.Validator | None], bool]
 
 if TYPE_CHECKING:
+    from schemathesis.specs.openapi.adapter.parameters import OpenApiParameter
     from schemathesis.specs.openapi.negative.types import Draw, Schema
 
 
@@ -195,19 +201,59 @@ def _standard_format_check(name: str) -> Callable[[str], bool]:
     return jsonschema_rs.Draft202012Validator({"format": name}, validate_formats=True).is_valid
 
 
+def _checks_rejecting_custom_formats(
+    validator_cls: type[jsonschema_rs.Validator], custom_format_names: frozenset[str]
+) -> dict[str, Callable[[str], bool]]:
+    """Check standard formats for real and fail the rest (enables format-violating fuzzing); skip `binary`/`byte`."""
+    formats: dict[str, Callable[[str], bool]] = dict(supplemental_formats(validator_cls) or {})
+    natively_validated = VALIDATED_FORMATS_BY_DRAFT.get(validator_cls, frozenset())
+    for name in custom_format_names - _UNCHECKED_FORMATS - natively_validated - formats.keys():
+        formats[name] = _standard_format_check(name) if name in STANDARD_FORMATS else _always_invalid
+    return formats
+
+
 @lru_cache
 def get_validator_rejecting_custom_formats(cache_key: CacheKey) -> jsonschema_rs.Validator:
-    """Check standard formats for real and fail the rest (enables format-violating fuzzing); skip `binary`/`byte`."""
-    formats: dict[str, Any] = dict(supplemental_formats(cache_key.validator_cls) or {})
-    natively_validated = VALIDATED_FORMATS_BY_DRAFT.get(cache_key.validator_cls, frozenset())
-    for name in cache_key.custom_format_names - _UNCHECKED_FORMATS - natively_validated - formats.keys():
-        formats[name] = _standard_format_check(name) if name in STANDARD_FORMATS else _always_invalid
+    """A validator that no value of a custom format passes."""
     return cache_key.validator_cls(
         cache_key.schema,
-        formats=formats,
+        formats=_checks_rejecting_custom_formats(cache_key.validator_cls, cache_key.custom_format_names),
         validate_formats=True,
         pattern_options=FANCY_REGEX_OPTIONS,
     )
+
+
+def accepts_any_text(parameter: OpenApiParameter, custom_format_names: frozenset[str]) -> bool:
+    """Whether servers read every text sent for a parameter as a valid value; `False` if that is unknown."""
+    validator_cls = parameter.adapter.jsonschema_validator_cls
+    canonicalize = partial(
+        jsonschema_rs.canonicalize,
+        draft=CANONICALIZE_DRAFT_BY_VALIDATOR[validator_cls],
+        # The checks that generated values have to fail.
+        formats=_checks_rejecting_custom_formats(validator_cls, custom_format_names),
+        validate_formats=True,
+        ignore_unknown_formats=True,
+        pattern_options=FANCY_REGEX_OPTIONS,
+    )
+
+    def accepts(schema: JsonSchema) -> bool:
+        accepted = canonicalize(schema)
+        return any(accepted.covers(reading) is canonical.Containment.YES for reading in readings)
+
+    try:
+        schema = resolve_ref_keeping_bundle(deepclone(as_object_schema(parameter.validation_schema)))
+        for node in iter_objects(schema):
+            pattern = node.get("pattern")
+            if isinstance(pattern, str) and matches_every_string(pattern):
+                del node["pattern"]
+        readings = [canonicalize(reading) for reading in readings_of_any_text(parameter)]
+        # Servers accept a text that fits several `oneOf` branches, so one branch open to any text is enough.
+        branches = schema.get("oneOf")
+        if isinstance(branches, list) and any(accepts(schema_with_bundle(branch, schema)) for branch in branches):
+            del schema["oneOf"]
+        return accepts(schema)
+    except ValueError:
+        return False
 
 
 def _negates_format(metadata: MutationMetadata) -> bool:

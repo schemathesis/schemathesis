@@ -2413,8 +2413,8 @@ def test_syntax_fuzzing_sends_non_json_bytes():
     )
 
 
-def _operation_with_parameters(ctx, parameters, *, version="3.0.2"):
-    operation = ctx.openapi.load_operation("GET /items/{itemId}", {"parameters": parameters}, version=version)
+def _operation_with_parameters(ctx, parameters, *, version="3.0.2", **kwargs):
+    operation = ctx.openapi.load_operation("GET /items/{itemId}", {"parameters": parameters}, version=version, **kwargs)
     return operation
 
 
@@ -2526,11 +2526,69 @@ def test_unnegatable_path_falls_back_to_positive(ctx):
         pytest.param({"properties": {"x": {"minLength": 2}}}, "3.0.2", id="untyped-properties"),
         pytest.param({"type": "string", "minLength": 1, "nullable": True}, "3.0.2", id="nullable"),
         pytest.param({"type": "string", "nullable": False}, "3.0.2", id="not-nullable"),
+        pytest.param({"type": "string", "format": "objectid", "x-go-name": "ID"}, "3.0.2", id="unknown-format"),
+        pytest.param({"type": "string", "pattern": ".*"}, "3.0.2", id="pattern-of-any-text"),
+        pytest.param({"anyOf": [{"$ref": "#/components/schemas/Id"}, {"type": "integer"}]}, "3.0.2", id="reference"),
+        pytest.param(
+            {"oneOf": [{"type": "string", "format": "uuid"}, {"type": "string"}]}, "3.0.2", id="overlapping-one-of"
+        ),
+        # Any text is a comma-separated list of strings.
+        pytest.param({"type": "array", "items": {"type": "string"}}, "3.0.2", id="strings"),
     ],
 )
 def test_path_schema_leaves_nothing_to_negate(ctx, path_schema, version):
-    operation = _operation_with_parameters(ctx, [{**PLAIN_STRING_PARAMETER, "schema": path_schema}], version=version)
+    operation = _operation_with_parameters(
+        ctx,
+        [{**PLAIN_STRING_PARAMETER, "schema": path_schema}],
+        version=version,
+        components={"schemas": {"Id": {"type": "string"}}},
+    )
     operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE])
+
+    with pytest.raises(SkipTest, match="Impossible to generate negative test cases"):
+
+        @run_given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), max_examples=1)
+        def test(case):
+            pass
+
+
+# Health checks stay on: too many filtered out cases fail the run for users.
+@pytest.mark.parametrize("location", ["path", "query"])
+def test_parameters_accepting_any_text_are_not_negated(ctx, location):
+    names = [f"name{number}" for number in range(16)]
+    any_text = [
+        ctx.openapi.parameter(location, name, {"type": "string", "x-go-name": "ID"}, required=location == "path")
+        for name in names
+    ]
+    item_id = ctx.openapi.parameter(location, "itemId", {"type": "integer"})
+    path = "/" + "/".join(f"{{{name}}}" for name in [*names, "itemId"]) if location == "path" else "/items"
+    operation = ctx.openapi.load_operation(f"GET {path}", {"parameters": [*any_text, item_id]})
+    operation.schema.config.generation.update(allow_extra_parameters=False)
+
+    @given(case=operation.as_strategy(generation_mode=GenerationMode.NEGATIVE))
+    @settings(max_examples=10, database=None, deadline=None, derandomize=True)
+    def test(case):
+        values = case.path_parameters if location == "path" else case.query
+        assert not re.fullmatch("-?[0-9]+", str(values.get("itemId")))
+
+    test()
+
+
+@pytest.mark.parametrize(
+    ("location", "schema", "is_required"),
+    [
+        ("header", {"type": "array", "items": {"type": "string"}}, False),
+        ("query", {"type": "string"}, False),
+        ("query", {"type": "array", "items": {"type": "string"}, "minItems": 1}, False),
+        # Without its only parameter the query is empty.
+        ("query", {"type": "string"}, True),
+    ],
+    ids=["header-strings", "query-string", "query-strings", "query-required-string"],
+)
+def test_parameter_accepting_any_text_leaves_nothing_to_negate(ctx, location, schema, is_required):
+    parameter = ctx.openapi.parameter(location, "X-Tags", schema, required=is_required)
+    operation = ctx.openapi.load_operation("GET /items", {"parameters": [parameter]})
+    operation.schema.config.generation.update(modes=[GenerationMode.NEGATIVE], allow_extra_parameters=False)
 
     with pytest.raises(SkipTest, match="Impossible to generate negative test cases"):
 
@@ -2640,15 +2698,20 @@ def test_omitting_required_header_next_to_explicit_one_is_negative(ctx):
 
 
 @pytest.mark.parametrize(
-    "path_schema",
+    ("path_parameter", "version"),
     [
-        {"maxLength": 3},
-        {"anyOf": [{"type": "integer"}, False]},
+        ({"schema": {"maxLength": 3}}, "3.1.0"),
+        ({"schema": {"anyOf": [{"type": "integer"}, False]}}, "3.1.0"),
+        ({"schema": {"type": "string", "format": "json-pointer"}}, "3.0.2"),
+        ({"schema": {"type": "array", "items": {"type": "string"}, "minItems": 2}}, "3.0.2"),
+        # The text `5` is JSON for a number.
+        ({"content": {"application/json": {"schema": {"not": {"type": "integer"}}}}}, "3.0.2"),
     ],
-    ids=["untyped", "false-branch"],
+    ids=["untyped", "false-branch", "known-format", "two-strings", "json"],
 )
-def test_path_text_is_negated(ctx, path_schema):
-    operation = _operation_with_parameters(ctx, [{**PLAIN_STRING_PARAMETER, "schema": path_schema}], version="3.1.0")
+def test_path_text_is_negated(ctx, path_parameter, version):
+    parameter = {"name": "itemId", "in": "path", "required": True, **path_parameter}
+    operation = _operation_with_parameters(ctx, [parameter], version=version)
     modes = [
         case.meta.components[ParameterLocation.PATH].mode
         for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 10)
