@@ -111,8 +111,9 @@ from schemathesis.specs.openapi.coverage._wire import (
     ensure_valid_path_parameter_schema,
 )
 from schemathesis.specs.openapi.formats import format_length_bounds, format_lengths_for
-from schemathesis.specs.openapi.utils import parameter_types, sent_text_is_valid, xml_null_readings
-from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
+from schemathesis.specs.openapi.sent_bodies import body_readings
+from schemathesis.specs.openapi.utils import parameter_types, sent_text_is_valid
+from schemathesis.transport.serialization import Binary, contains_binary
 
 # A string where these alone surround `format`: nothing else can widen what the generator produces.
 _FORMAT_WITH_LENGTH_KEYS = frozenset({"format", "maxLength", "minLength", "type"})
@@ -3029,17 +3030,10 @@ def drop_negatives_any_draft_accepts(
 ) -> Generator[CoverageValue, None, None]:
     """Negatives a validator of any draft rejects; a value one draft accepts is a valid request under it."""
     validators = [validator for (validator,) in _make_branch_validators([schema], ctx, strict=False)]
-    is_sent_as_sequence = ctx.wire.is_json_sequence_body()
-    is_sent_as_xml = ctx.wire.is_xml_body()
+    media_type = ctx.wire.media_type if ctx.wire.location == ParameterLocation.BODY else None
     for value in values:
-        if value.generation_mode == GenerationMode.NEGATIVE and (
-            any(_accepted_by_any(validators, reading) for reading in json_sequence_readings(value.value))
-            if is_sent_as_sequence
-            else _accepted_by_any(validators, value.value)
-            or (
-                is_sent_as_xml
-                and any(_accepted_by_any(validators, reading) for reading in xml_null_readings(value.value, schema))
-            )
+        if value.generation_mode == GenerationMode.NEGATIVE and any(
+            _accepted_by_any(validators, reading) for reading in body_readings(value.value, schema, media_type)
         ):
             continue
         yield value

@@ -29,7 +29,7 @@ from schemathesis.core.jsonschema import (
 )
 from schemathesis.core.jsonschema.patterns import matches_every_string
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, iter_objects
-from schemathesis.core.media_types import is_json, is_json_sequence, is_xml_lenient
+from schemathesis.core.media_types import is_json, is_xml_lenient, parse
 from schemathesis.core.mutations import MutationMetadata, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import deepclone
@@ -53,8 +53,8 @@ from schemathesis.specs.openapi.negative.value_channel import (
     collect_value_targets,
     has_value_targets,
 )
-from schemathesis.specs.openapi.utils import xml_null_readings
-from schemathesis.transport.serialization import Binary, contains_binary, json_sequence_readings
+from schemathesis.specs.openapi.sent_bodies import body_readings
+from schemathesis.transport.serialization import Binary, contains_binary
 
 SYNTAX_FUZZING_PROBABILITY = 0.25
 VALUE_CHANNEL_PROBABILITY = 0.3
@@ -362,10 +362,7 @@ def negative_strategy(
 
     # Parameters reach the server as text, so a mutated one whose text is an accepted value is not negative.
     is_sent_as_text = location != ParameterLocation.BODY
-    # A JSON sequence body is negative only if every way a server may read it is
-    is_sent_as_sequence = location == ParameterLocation.BODY and is_json_sequence(media_type)
-    # The same goes for nulls in an XML body
-    is_sent_as_xml = location == ParameterLocation.BODY and is_xml_lenient(media_type)
+    body_media_type = parse(media_type) if location == ParameterLocation.BODY and media_type is not None else None
     body_schema = schema
     if is_sent_as_text:
         container = validation_schema if validation_schema is not None else schema
@@ -429,19 +426,13 @@ def negative_strategy(
                     )
                 )
             )
-        elif is_sent_as_sequence:
+        else:
+            # A body is negative only if every way a server may read it is.
             strategy = strategy.filter(
-                lambda value: all(filter_values(reading, chosen) for reading in json_sequence_readings(value))
-            )
-        elif is_sent_as_xml:
-            strategy = strategy.filter(
-                lambda value: (
-                    filter_values(value, chosen)
-                    and all(filter_values(reading, chosen) for reading in xml_null_readings(value, body_schema))
+                lambda value: all(
+                    filter_values(reading, chosen) for reading in body_readings(value, body_schema, body_media_type)
                 )
             )
-        else:
-            strategy = strategy.filter(lambda value: filter_values(value, chosen))
         return strategy.map(lambda value: GeneratedValue(value, metadata))
 
     if target_descriptors is None:

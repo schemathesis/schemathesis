@@ -41,7 +41,6 @@ from schemathesis.core.jsonschema.types import (
     JsonSchemaObject,
     JsonValue,
     as_object_schema,
-    declared_types,
     get_types,
     iter_objects,
 )
@@ -77,6 +76,7 @@ from schemathesis.specs.openapi.adapter.validators import ensure_object
 from schemathesis.specs.openapi.converter import permit_forbidden_properties, to_json_schema
 from schemathesis.specs.openapi.formats import HEADER_FORMAT, STRING_FORMATS
 from schemathesis.specs.openapi.headers import KNOWN_HEADER_FORMATS
+from schemathesis.specs.openapi.sent_bodies import readings_of_any_body
 from schemathesis.specs.openapi.sent_parameters import is_invalid_as_sent, readings_of_any_text
 from schemathesis.specs.openapi.serialization import name_as_written
 from schemathesis.specs.openapi.utils import parameter_types
@@ -1695,28 +1695,12 @@ class OpenApiBody(OpenApiComponent):
 
             schema = self.optimized_schema
             if isinstance(schema, dict):
-                readings = self._readings_of_any_content(schema)
+                readings = readings_of_any_body(schema, self.media_type)
                 self._is_negatable = not self._accepts_every_value(schema, readings) if readings else can_negate(schema)
             else:
                 self._is_negatable = False
         assert not isinstance(self._is_negatable, NotSet)
         return self._is_negatable
-
-    def _readings_of_any_content(self, schema: JsonSchemaObject) -> list[JsonSchemaObject]:
-        """Values servers may read from any content of a media type that cannot carry every JSON value."""
-        from schemathesis.specs.openapi.negative.utils import is_binary_format
-
-        # A schema without a type accepts any text, but usually describes an object.
-        types = declared_types(resolve_ref_keeping_bundle(schema)) or ()
-        text: list[JsonSchemaObject] = [{"type": "string"}] if "string" in types else []
-        if is_binary_format(schema) or media_types.is_xml_lenient(self.media_type):
-            return text
-        if media_types.is_form_urlencoded(self.media_type):
-            return [*text, {"type": "object", "additionalProperties": {"type": "string"}}]
-        if is_json_sequence(self.media_type) and "array" in types:
-            # A non-array value goes out as one record, which may read as a one-item array.
-            return [{"type": "array"}]
-        return []
 
     @property
     def location(self) -> ParameterLocation:

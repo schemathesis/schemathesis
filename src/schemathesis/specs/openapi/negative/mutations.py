@@ -23,7 +23,8 @@ from schemathesis.generation.hypothesis import uniform_randoms
 from schemathesis.specs.openapi.coverage._schema import ANNOTATION_KEYWORDS
 from schemathesis.specs.openapi.headers import PLAIN_HEADER_FORMATS
 from schemathesis.specs.openapi.negative.types import Draw, Schema
-from schemathesis.specs.openapi.negative.utils import can_negate, is_binary_format
+from schemathesis.specs.openapi.negative.utils import can_negate
+from schemathesis.specs.openapi.utils import is_binary_format
 
 PathKeyword: TypeAlias = Literal[
     "properties", "items", "oneOf", "anyOf", "allOf", "additionalProperties", "patternProperties"
