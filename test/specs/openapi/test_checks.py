@@ -862,6 +862,7 @@ OBJECT_WITH_ARRAY_PARAMETER = {
 }
 NESTED_OBJECT_PARAMETER = {"type": "object", "properties": {"a": {"type": "object"}}, "additionalProperties": False}
 UNTYPED_OBJECT_PARAMETER = {"properties": {"a": {"type": "integer"}}}
+ALL_OF_OBJECT_PARAMETER = {"allOf": [OBJECT_PARAMETER]}
 DEEP_OBJECT = {"style": "deepObject", "explode": True}
 JOINED = {"explode": False}
 
@@ -925,6 +926,12 @@ JOINED = {"explode": False}
         ({"schema": UNTYPED_OBJECT_PARAMETER, **JOINED}, {"filter": "a,abc"}, False),
         ({"schema": UNTYPED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "abc"}, True),
         ({"schema": UNTYPED_OBJECT_PARAMETER, **DEEP_OBJECT}, {"filter[a]": "1"}, False),
+        ({"schema": ALL_OF_OBJECT_PARAMETER}, {"a": "abc"}, True),
+        (
+            {"schema": {"type": "object", "properties": {"a": ALL_OF_OBJECT_PARAMETER}}, **DEEP_OBJECT},
+            {"filter[a][a]": "abc"},
+            True,
+        ),
         ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {"filter": "null"}, True),
         ({"content": {"application/json": {"schema": ARRAY_PARAMETER}}}, {"filter": "[1, 2]"}, False),
         ({"content": {"application/json": {"schema": OBJECT_PARAMETER}}}, {"filter": '{"a": "x"}'}, True),
@@ -983,6 +990,8 @@ JOINED = {"explode": False}
         "untyped-joined-object-text",
         "untyped-deep-object-invalid-member",
         "untyped-deep-object-valid",
+        "all-of-object-invalid-member",
+        "all-of-deep-object-invalid-nested-member",
         "json-array-null",
         "json-array-valid",
         "json-object-invalid-member",
@@ -1589,6 +1598,12 @@ _FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
             {"filter": {"env": False, "tier": 5}},
             False,
         ),
+        (
+            {"in": "query", "style": "deepObject", "explode": True, "schema": ALL_OF_OBJECT_PARAMETER},
+            ("filter",),
+            {"filter": {"a": 5}},
+            False,
+        ),
     ],
     ids=[
         "form-exploded",
@@ -1600,6 +1615,7 @@ _FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
         "header",
         "nested-member",
         "map-of-strings",
+        "all-of-valid",
     ],
 )
 def test_negative_data_rejection_on_additional_properties_of_object_parameter(ctx, parameter, path, value, reported):
@@ -2517,6 +2533,20 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
             ("query", "fields"),
             "/properties/query/properties/fields",
         ),
+        (
+            {
+                "name": "query",
+                "in": "querystring",
+                "content": {
+                    "application/x-www-form-urlencoded": {
+                        "schema": {"allOf": [DEEP_OBJECT_FORM]},
+                        "encoding": {"fields": {"style": "deepObject"}},
+                    }
+                },
+            },
+            ("query", "fields"),
+            "/properties/query/properties/fields",
+        ),
     ],
     ids=[
         "query",
@@ -2526,6 +2556,7 @@ def _additional_properties_mutation(location, path, pointer, parameter=None):
         "querystring",
         "querystring-property-ref",
         "querystring-nested-ref",
+        "querystring-all-of",
     ],
 )
 @DEEP_OBJECT_MEMBERS
