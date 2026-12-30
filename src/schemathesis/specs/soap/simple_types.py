@@ -9,6 +9,7 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Any
 from weakref import WeakKeyDictionary
 
+import jsonschema_rs
 from xmlschema.validators import XsdAtomic, XsdComplexType, XsdList, XsdSimpleType, XsdUnion
 
 from schemathesis.specs.soap import formats
@@ -40,6 +41,8 @@ _SUPPORTED_FACETS = {
 }
 # Types whose values are unique or refer to other parts of the document, so a listed value is not valid everywhere.
 _CONTEXTUAL_TYPES = frozenset({"ID", "IDREF", "ENTITY", "QName", "NOTATION"})
+# Types that accept any name, which must then be unique or have a target.
+_TYPES_OF_NAMES = frozenset({"ID", "IDREF", "ENTITY"})
 _NOT_WHITESPACE = r"[^\s\u0085]"
 # Values without leading, trailing or repeated whitespace, which the receiver would otherwise remove.
 _COLLAPSED_PATTERN = f"^(?:{_NOT_WHITESPACE}+(?: {_NOT_WHITESPACE}+)*)?$"
@@ -64,6 +67,8 @@ _ENUMERATIONS: WeakKeyDictionary[XsdSimpleType, list[str]] = WeakKeyDictionary()
 def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
     """Schema of the values of a type; raises `UnsupportedMessage`."""
     facets = _facets(type_)
+    if "enumeration" in facets:
+        return _enumeration(type_)
     items = item_type(type_)
     if items is not None:
         return _list(type_, items, facets)
@@ -71,8 +76,6 @@ def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
         return _union(type_, facets)
     builtin = _builtin_name(type_)
     primitive = local_name(type_.primitive_type.name or "") if isinstance(type_, XsdAtomic) else builtin
-    if "enumeration" in facets and not _CONTEXTUAL_TYPES & {builtin, primitive}:
-        return _enumeration(type_)
     # Limits that allow both ends of the generated durations allow the rest of them.
     if builtin == "duration" and all(type_.is_valid(value) for value in formats.DURATION_LIMITS):
         return _duration(facets)
@@ -89,10 +92,39 @@ def simple_type(type_: XsdSimpleType) -> JsonSchemaObject:
     return _string(type_, builtin, facets)
 
 
+def fixed_text(type_: XsdSimpleType, text: str) -> JsonSchemaObject:
+    """Schema of the only text that a declaration allows; raises `UnsupportedMessage`."""
+    name = _contextual_type(type_, text)
+    if name is not None:
+        raise UnsupportedMessage(f"fixed value of `xs:{name}`")
+    return {"const": text}
+
+
+def _contextual_type(type_: XsdSimpleType, text: str) -> str | None:
+    """Name of the type that makes `text` depend on the rest of the document, if it does."""
+    items = item_type(type_)
+    if items is not None:
+        names = (_contextual_type(items, item) for item in text.split())
+    elif type_.is_union():
+        members = _member_types(type_)
+        # The first type that accepts the text decides what it means. None accepts a name with an undeclared prefix.
+        accepting = next((member for member in members if member.is_valid(text)), None)
+        names = (_contextual_type(member, text) for member in (members if accepting is None else [accepting]))
+    else:
+        builtin = _builtin_name(type_)
+        return builtin if builtin in _CONTEXTUAL_TYPES else None
+    return next((name for name in names if name is not None), None)
+
+
 def item_type(type_: XsdSimpleType) -> XsdSimpleType | None:
     """Type of the items of a list type, which a restriction has from its base; `None` for other types."""
     # `is_list()` is also true for a union if all its members are lists.
     return next((ancestor.item_type for ancestor in _chain(type_) if isinstance(ancestor, XsdList)), None)
+
+
+def _member_types(type_: XsdSimpleType) -> list[XsdSimpleType]:
+    """Member types of a union type, which a restriction has from its base."""
+    return next(ancestor.member_types for ancestor in _chain(type_) if isinstance(ancestor, XsdUnion))
 
 
 def _chain(type_: XsdSimpleType) -> Iterator[XsdSimpleType]:
@@ -137,7 +169,11 @@ def _enumeration(type_: XsdSimpleType) -> JsonSchemaObject:
         listing = next(ancestor for ancestor in _chain(type_) if f"{XSD}enumeration" in ancestor.facets).elem
         assert listing is not None
         listed = [node.get("value", "") for node in listing.iter(f"{XSD}enumeration")]
-        values = _ENUMERATIONS[type_] = [value for value in listed if type_.is_valid(value)]
+        contextual = {value: name for value in listed if (name := _contextual_type(type_, value)) is not None}
+        values = [value for value in listed if value not in contextual and type_.is_valid(value)]
+        if not values and contextual:
+            raise UnsupportedMessage(f"`enumeration` on `xs:{next(iter(contextual.values()))}`")
+        _ENUMERATIONS[type_] = values
     if not values:
         raise UnsupportedMessage("enumeration without a valid value")
     return {"enum": list(values)}
@@ -191,8 +227,6 @@ def _pattern(facet: XsdPatternFacets) -> str:
 
 
 def _list(type_: XsdSimpleType, items: XsdSimpleType, facets: dict[str, list[Any]]) -> JsonSchemaObject:
-    if "enumeration" in facets:
-        return _enumeration(type_)
     _refuse_other(facets, _LENGTHS, "a list type")
     low, high = _length_limits(facets)
     schema: JsonSchemaObject = {"type": "array", "items": _without_whitespace(simple_type(items))}
@@ -217,24 +251,56 @@ def _without_whitespace(schema: JsonSchemaObject) -> JsonSchemaObject:
     if "allOf" not in schema and "pattern" not in schema and schema.get("format") in (None, formats.TOKEN):
         limits = {name: value for name, value in schema.items() if name != "format"}
         return {**limits, "pattern": formats.LEXICAL_PATTERNS["NMTOKEN"]}
-    return {"allOf": [schema, {"pattern": f"^{_NOT_WHITESPACE}+$"}]}
+    return {**schema, "allOf": [*schema.get("allOf", []), {"pattern": f"^{_NOT_WHITESPACE}+$"}]}
 
 
 def _union(type_: XsdSimpleType, facets: dict[str, list[Any]]) -> JsonSchemaObject:
-    if "enumeration" in facets:
-        return _enumeration(type_)
     _refuse_other(facets, frozenset(), "a union type")
     members = []
     failure: UnsupportedMessage | None = None
-    # A restriction has the member types of its base.
-    for member in next(ancestor.member_types for ancestor in _chain(type_) if isinstance(ancestor, XsdUnion)):
+    takes_names = False
+    for member in _member_types(type_):
         try:
-            members.append(simple_type(member))
+            schema: JsonSchemaObject | None = simple_type(member)
         except UnsupportedMessage as exc:
-            failure = exc
+            schema, failure = None, exc
+        # The first type that accepts a value decides what it means.
+        if schema is not None and takes_names:
+            schema = _without_names(schema)
+        if schema is not None:
+            members.append(schema)
+        takes_names = takes_names or _takes_names(member)
     if failure is not None and not members:
         raise failure
     return {"anyOf": members}
+
+
+def _takes_names(type_: XsdSimpleType) -> bool:
+    items = item_type(type_)
+    if items is not None:
+        return _takes_names(items)
+    if type_.is_union():
+        return any(_takes_names(member) for member in _member_types(type_))
+    return _builtin_name(type_) in _TYPES_OF_NAMES
+
+
+def _without_names(schema: JsonSchemaObject) -> JsonSchemaObject | None:
+    """Schema of the values that cannot be identifiers or references, `None` if there are none."""
+    if "anyOf" in schema:
+        members = [member for item in schema["anyOf"] if (member := _without_names(item)) is not None]
+        return {"anyOf": members} if members else None
+    if "enum" in schema:
+        values = [value for value in schema["enum"] if re.match(formats.NAMES, value) is None]
+        return {"enum": values} if values else None
+    if schema["type"] == "array":
+        items = _without_names(schema["items"])
+        return None if items is None else {**schema, "items": items}
+    if schema["type"] != "string":
+        # `true` and `false` are names, numbers are not.
+        return None if schema["type"] == "boolean" else schema
+    others = {**schema, "not": {"pattern": formats.NAMES}}
+    is_impossible = jsonschema_rs.canonicalize(others).satisfiability() is jsonschema_rs.canonical.Satisfiability.NO
+    return None if is_impossible or schema.get("format") in formats.FORMATS_OF_NAMES else others
 
 
 def _number(type_: XsdSimpleType, primitive: str, facets: dict[str, list[Any]]) -> JsonSchemaObject:
