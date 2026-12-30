@@ -434,6 +434,8 @@ PIN_CASES = [
     (r"^([A-Za-z](-|_|.)?)+$", 101),
     (r"^[a-z]+$", 40),
     (SPLIT_UUID, 47),
+    # A group matching 1 or 3 characters, never 2.
+    (r"^([a-z]|%[0-9]{2})*$", 256),
 ]
 
 
@@ -473,6 +475,10 @@ def test_pinned_pattern_stays_within_the_original_language(pattern, length, data
         (r"^[a-z]+$", None, None),
         # Further than the walk goes.
         (r"^[a-z]+$", 100_000, 100_000),
+        # Takes three different branches, one of each.
+        (r"^(?:a{6}|b{10}|c{15}){3}$", 31, 31),
+        # Values drawn for a lookahead repeat its text, so they miss the pinned length.
+        (r"^P(?:\d+D)?(?:T(?=\d)(?:\d+H)?(?:\d+M)?)?$", 7, 7),
     ],
 )
 def test_pin_pattern_length_leaves_unsupported_shapes_alone(pattern, min_length, max_length):
@@ -499,7 +505,7 @@ def test_pin_pattern_length_random(data):
         ("^()+$", None, 4096, "^$"),
         ("^[Ѐ-ӿ]+$", None, 4096, "^[Ѐ-ӿ]+$"),
         ("^(?:^)*a+$", None, 4096, "^a{1}$"),
-        ("^(?:ab|abcd)+$", None, 4096, "^(?:ab|abcd)+$"),
+        ("^(?:ab|abcd)+$", None, 4096, "^(?:ab(?:)){1}$"),
     ],
 )
 def test_pin_pattern_length_rewrite(pattern, min_length, max_length, expected):

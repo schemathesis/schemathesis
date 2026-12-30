@@ -50,6 +50,7 @@
 - Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.
 - Runs hanging while collecting examples from nested or recursive `oneOf`, `anyOf` and `allOf` schemas.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
+- Coverage phase hanging or missing boundary-length strings for patterns with groups of different lengths, like `^([a-z]|%[0-9]{2})*$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.
 - `Unsupported type: 'Binary'` errors on `oneOf` with `$ref` branches containing `format: binary`.
 - Numbers and booleans in `enum` or `const` ignored for header and cookie parameters without `type`.
