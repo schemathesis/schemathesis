@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 from collections.abc import Callable
 
 import hypothesis
@@ -14,6 +15,7 @@ import schemathesis
 from schemathesis.core.errors import InvalidRegexPattern, InvalidRegexType, InvalidSchema
 from schemathesis.engine import Status, events
 from schemathesis.engine.run import PhaseName
+from schemathesis.specs.graphql.scalars import UnknownScalar
 from schemathesis.specs.openapi.checks import negative_data_rejection
 from test.apps.catalog.openapi import basic
 from test.engine.helpers import (
@@ -505,3 +507,17 @@ def test_coverage_phase_sends_oversized_strings_after_every_other_case(ctx):
 
     sent = ["oversized" if len(item.body) > 65536 else f"{item.method} {item.path}" for item in api.requests]
     assert sent[sent.index("oversized") :] == ["oversized"]
+
+
+def test_coverage_phase_sends_cases_generated_before_an_error(ctx):
+    api = ctx.graphql.apps.canned_response({"data": {"search": 1}})
+    schema = ctx.graphql.load_sdl("scalar FooBar type Query { search(term: FooBar!, limit: Int!): Int }")
+    schema.config.update(base_url=api.schema_url)
+
+    stream = _coverage_only(schema)
+
+    [scenario] = stream.find_all(events.ScenarioFinished)
+    sent = [json.loads(item.request.body)["query"] for item in scenario.recorder.interactions.values()]
+    assert sent == ["{\n  search(limit: 0)\n}", "{\n  search(term: null, limit: 0)\n}"]
+    errors = stream.find_all(events.NonFatalError, phase=PhaseName.COVERAGE)
+    assert [type(event.value) for event in errors] == [UnknownScalar]

@@ -34,8 +34,8 @@ Connection failed
 Reproduce with:
 
     # The server responded to this request; this or the next one may have crashed it
-    curl -X POST -H 'Content-Type: application/json' -d '{"size": 99999}' http://127.0.0.1/collections
     curl -X POST -H 'Content-Type: application/json' -d '{"size": 100000}' http://127.0.0.1/collections
+    curl -X POST -H 'Content-Type: application/json' -d '{"size": 99999}' http://127.0.0.1/collections
 
     st replay <PLACEHOLDER>
 ____________________________________ Server ____________________________________
@@ -43,9 +43,11 @@ Server Unavailable
 
 http://127.0.0.1 stopped responding. Last requests before it went away:
 
+    curl -X POST -H 'Content-Type: application/json' -d '{"size": 99999}' http://127.0.0.1/collections
+
     curl -X POST -H 'Content-Type: application/json' -d '{"size": 100000}' http://127.0.0.1/collections
 
-    curl -X POST -H 'Content-Type: application/json' -d '{"size": 99999}' http://127.0.0.1/collections
+    curl -X POST -H 'Content-Type: application/json' -d '{"size": 1}' http://127.0.0.1/collections
 
     curl -X POST -H 'Content-Type: application/json' -d '{"size": 0}' http://127.0.0.1/collections
 

@@ -66,7 +66,7 @@ Reproduce with:
 
     Invalid data should have been rejected
     Expected: 400, 401, 403, 404, 422, 428, 5xx
-    Invalid component: Missing `Accept-Language` at header
+    Invalid component: parameter `Accept-Language` in header - invalid enum value
 
 [406] Not Acceptable:
 
@@ -84,7 +84,7 @@ Reproduce with:
 
     Invalid data should have been rejected
     Expected: 400, 401, 403, 404, 422, 428, 5xx
-    Invalid component: parameter `$lang` in query - incorrect type
+    Invalid component: parameter `$lang` in query - invalid enum value
 
 [200] OK:
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass, replace
 from enum import Enum, auto
+from itertools import chain
 from typing import TYPE_CHECKING, Any, TypeGuard, cast
 
 import jsonschema_rs
@@ -675,13 +676,37 @@ def _generate_coverage_values_from_custom_strategy(
         )
 
 
-def _generate_raw_body_coverage_values(body: OpenApiBody) -> list[tuple[str, CoverageValue]]:
+def _custom_body_values(
+    run: CoverageRun, body: OpenApiBody
+) -> Generator[tuple[str, dict[str, str] | None, CoverageValue], None, None]:
+    """Values from strategies the user registered or file samples, with the content type of each multipart part."""
+    multipart = _generate_multipart_body_from_custom_strategies(run, body)
+    if multipart is None:
+        for media_type, value in _generate_raw_body_coverage_values(body):
+            yield media_type, None, value
+        return
+    multipart_body, part_content_types = multipart
+    yield (
+        body.media_type,
+        part_content_types,
+        CoverageValue.with_positive(
+            value=multipart_body,
+            scenario=CoverageScenario.EXAMPLE_VALUE,
+            description="Multipart body with custom encoding",
+        ),
+    )
+
+
+def _generate_raw_body_coverage_values(body: OpenApiBody) -> Generator[tuple[str, CoverageValue], None, None]:
     """Values from a custom media type strategy, or a file sample when the media type is a file format."""
-    values = list(_generate_coverage_values_from_custom_strategy(body.media_type))
-    if values:
-        return values
-    return [
-        (
+    values = _generate_coverage_values_from_custom_strategy(body.media_type)
+    first = next(values, None)
+    if first is not None:
+        yield first
+        yield from values
+        return
+    for media_type, sample in body.iter_file_samples(body.media_type):
+        yield (
             media_type,
             CoverageValue.with_positive(
                 value=Binary(sample),
@@ -689,8 +714,6 @@ def _generate_raw_body_coverage_values(body: OpenApiBody) -> list[tuple[str, Cov
                 description=f"File sample: {media_type}",
             ),
         )
-        for media_type, sample in body.iter_file_samples(body.media_type)
-    ]
 
 
 def _generate_multipart_body_from_custom_strategies(
@@ -1132,28 +1155,10 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
     for body in operation.body:
         instant = Instant()
 
-        multipart = _generate_multipart_body_from_custom_strategies(run, body)
-        custom_values: list[tuple[str, dict[str, str] | None, CoverageValue]]
-        if multipart is not None:
-            multipart_body, part_content_types = multipart
-            custom_values = [
-                (
-                    body.media_type,
-                    part_content_types,
-                    CoverageValue.with_positive(
-                        value=multipart_body,
-                        scenario=CoverageScenario.EXAMPLE_VALUE,
-                        description="Multipart body with custom encoding",
-                    ),
-                )
-            ]
-        else:
-            custom_values = [
-                (media_type, None, value) for media_type, value in _generate_raw_body_coverage_values(body)
-            ]
-
-        if custom_values:
-            first_media_type, first_content_types, first_custom_value = custom_values[0]
+        custom_values = _custom_body_values(run, body)
+        first_custom = next(custom_values, None)
+        if first_custom is not None:
+            first_media_type, first_content_types, first_custom_value = first_custom
             if body.is_required:
                 template.has_generated_required_body = True
             elapsed = instant.elapsed
@@ -1162,7 +1167,7 @@ def _body_cases(run: CoverageRun) -> Generator[Case, None, None]:
                 template.body_is_fallback_negative = False
                 template.set_body(first_custom_value, first_media_type, first_content_types)
             if GenerationMode.POSITIVE in generation_modes:
-                for resolved_media_type, content_types, custom_value in custom_values:
+                for resolved_media_type, content_types, custom_value in chain((first_custom,), custom_values):
                     if _is_invalid_positive(template, custom_value):
                         continue
                     data = template.with_body(
@@ -1348,7 +1353,8 @@ def _unexpected_method_cases(
     emitter = run.emitter
     sent_path = prepare_path(operation.path, template.unmodified().kwargs.get("path_parameters"))
     # Path-level: each `(path, method)` pair runs once across declared operations.
-    methods = sorted(unexpected_methods - declared_methods(operation, sent_path))
+    # A failure may end the operation, so `DELETE`, which may remove data, goes last.
+    methods = sorted(unexpected_methods - declared_methods(operation, sent_path), reverse=True)
     filter_set = operation.schema.filter_set
     for method in methods:
         # Excluding an operation means "never send this request", even when the schema does not declare it.
@@ -1792,8 +1798,10 @@ def iter_coverage_cases(
         # mix two negatives in one case.
         return
     if GenerationMode.NEGATIVE in generation_modes:
-        yield from _unexpected_method_cases(run, unexpected_methods, unexpected_methods_seen)
-        yield from _content_type_probes(run)
         yield from _duplicate_query_cases(run, generate_duplicate_query_parameters)
         yield from _missing_required_cases(run)
     yield from _container_combinations(run)
+    if GenerationMode.NEGATIVE in generation_modes:
+        # Responses to these never move the operation to another configured user, so ordinary requests go first.
+        yield from _unexpected_method_cases(run, unexpected_methods, unexpected_methods_seen)
+        yield from _content_type_probes(run)

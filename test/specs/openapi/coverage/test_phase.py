@@ -89,7 +89,6 @@ class Pattern:
 
 
 POSITIVE_CASES = [
-    {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"j-prop": 0}},
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "0000"}, "body": {"j-prop": 0}},
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "9223372036854775808", "q2": "000"}, "body": {"j-prop": 0}},
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "6", "q2": "000"}, "body": {"j-prop": 0}},
@@ -99,9 +98,9 @@ POSITIVE_CASES = [
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"x-prop": Pattern(".+")}},
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"x-prop": Pattern(".+")}},
     {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"j-prop": 2**63}},
+    {"headers": {"h1": "5", "h2": "000"}, "query": {"q1": "5", "q2": "000"}, "body": {"j-prop": 0}},
 ]
 MIXED_CASES = [
-    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
     # Missing required body
     {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}},
     {"query": {"q1": "5"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
@@ -156,6 +155,7 @@ MIXED_CASES = [
     {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": False},
     {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": 0},
     {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 2**63}},
+    {"query": {"q1": "5", "q2": "000"}, "headers": {"h1": "5", "h2": "000"}, "body": {"j-prop": 0}},
 ]
 
 
@@ -212,7 +212,7 @@ def test_phase_no_body(ctx):
         ],
     )
     assert_positive_coverage(
-        schema, [{"query": {"q1": "5"}}, {"query": {"q1": "9223372036854775808"}}, {"query": {"q1": "6"}}]
+        schema, [{"query": {"q1": "9223372036854775808"}}, {"query": {"q1": "6"}}, {"query": {"q1": "5"}}]
     )
 
 
@@ -227,10 +227,10 @@ def test_with_example(ctx):
 
 
 EXPECTED_EXAMPLES = [
-    {"query": {"q1": "A1", "q2": "10"}},
     {"query": {"q1": "A1", "q2": "9223372036854775808"}},
     {"query": {"q1": "A1", "q2": "20"}},
     {"query": {"q1": "B2", "q2": "10"}},
+    {"query": {"q1": "A1", "q2": "10"}},
 ]
 
 
@@ -281,7 +281,7 @@ def test_with_referenced_examples(ctx):
     schema = build_schema(
         ctx, **kwargs, version="3.0.2", components={"examples": {"Special": {"value": "special-ref"}}}
     )
-    assert_positive_coverage(schema, [{"query": {"q1": "special-ref"}}, {"query": {"q1": "inline"}}])
+    assert_positive_coverage(schema, [{"query": {"q1": "inline"}}, {"query": {"q1": "special-ref"}}])
 
 
 def test_with_optional_parameters(ctx):
@@ -297,14 +297,6 @@ def test_with_optional_parameters(ctx):
     assert_positive_coverage(
         schema,
         [
-            {
-                "query": {
-                    "q1": "A1",
-                    "q2": "10",
-                    "q3": "15",
-                    "q4": "20",
-                },
-            },
             {
                 "query": {
                     "q1": "A1",
@@ -338,6 +330,14 @@ def test_with_optional_parameters(ctx):
             {"query": {"q1": "A1", "q2": "10", "q3": "15", "q4": "9223372036854775808"}},
             {"query": {"q1": "A1", "q2": "10", "q3": "9223372036854775808", "q4": "20"}},
             {"query": {"q1": "A1", "q2": "9223372036854775808", "q3": "15", "q4": "20"}},
+            {
+                "query": {
+                    "q1": "A1",
+                    "q2": "10",
+                    "q3": "15",
+                    "q4": "20",
+                },
+            },
         ],
     )
 
@@ -466,13 +466,13 @@ def test_with_example_openapi_3(ctx):
     assert_positive_coverage(
         schema,
         [
+            {"query": {"q1": "A1", "q2": "9223372036854775808"}},
             {
                 "query": {
                     "q1": "A1",
                     "q2": "10",
                 },
             },
-            {"query": {"q1": "A1", "q2": "9223372036854775808"}},
         ],
     )
 
@@ -504,12 +504,12 @@ def test_with_response_example_openapi_3(ctx):
         [
             {
                 "path_parameters": {
-                    "itemId": "123456",
+                    "itemId": "456789",
                 },
             },
             {
                 "path_parameters": {
-                    "itemId": "456789",
+                    "itemId": "123456",
                 },
             },
         ],
@@ -1113,7 +1113,6 @@ def test_negative_type_violations_for_enum_property_under_allof(ctx):
         schema,
         [GenerationMode.POSITIVE, GenerationMode.NEGATIVE],
         [
-            {"body": {"color": "red"}},
             # Missing required body
             {},
             {"body": [None, None]},
@@ -1129,6 +1128,7 @@ def test_negative_type_violations_for_enum_property_under_allof(ctx):
             {"body": {"color": False}},
             {"body": {"color": 0}},
             {"body": {"color": "blue"}},
+            {"body": {"color": "red"}},
         ],
     )
 
@@ -1182,9 +1182,9 @@ def test_positive_oneof_number_branch_covered_when_example_pins_string(ctx):
         schema,
         [GenerationMode.POSITIVE],
         [
-            {"query": {"statusCode": "0"}},
             {"query": {"statusCode": "5xx"}},
             {"query": {"statusCode": "9223372036854775808"}},
+            {"query": {"statusCode": "0"}},
         ],
     )
 
@@ -1240,12 +1240,12 @@ def test_no_redundant_type_violations_for_enum_string_property_in_multipart(ctx)
         schema,
         [GenerationMode.POSITIVE, GenerationMode.NEGATIVE],
         [
-            {"body": {"color": "red"}},
             # Missing required body
             {},
             {"body": {"color": "AAA"}},
             {"body": {}},
             {"body": {"color": "blue"}},
+            {"body": {"color": "red"}},
         ],
     )
 
@@ -1720,7 +1720,7 @@ def test_required_and_optional_headers(ctx):
     ("extra", "expected"),
     [
         ({}, ["0"]),
-        ({"pattern": "[0-9]{1}", "minLength": 1}, ["0", "00"]),
+        ({"pattern": "[0-9]{1}", "minLength": 1}, ["00", "0"]),
     ],
 )
 def test_path_parameter_invalid_example(ctx, extra, expected):
@@ -1787,12 +1787,12 @@ def test_path_parameter_as_string_non_empty(ctx):
         [
             {
                 "path_parameters": {
-                    "id": "0",
+                    "id": "00",
                 },
             },
             {
                 "path_parameters": {
-                    "id": "00",
+                    "id": "0",
                 },
             },
         ],
@@ -1813,10 +1813,10 @@ def test_path_parameter_preserves_min_length(ctx):
     assert_positive_coverage(
         schema,
         [
-            {"path_parameters": {"uid": "0" * 5}},
             {"path_parameters": {"uid": "0" * 63}},
             {"path_parameters": {"uid": "0" * 64}},
             {"path_parameters": {"uid": "0" * 6}},
+            {"path_parameters": {"uid": "0" * 5}},
         ],
         path=("/foo/{uid}", "post"),
     )
@@ -1843,8 +1843,8 @@ def test_incorrect_headers_with_loose_schema(ctx):
                 {"headers": {"authorization": "null"}},
             ],
             [
-                {"headers": {"authorization": ""}},
                 {"headers": {"authorization": "null"}},
+                {"headers": {"authorization": ""}},
             ],
         ),
     )
@@ -2088,13 +2088,6 @@ def test_query_parameters_with_nested_enum(ctx):
             {
                 "query": {
                     "q1": [
-                        "A",
-                    ],
-                },
-            },
-            {
-                "query": {
-                    "q1": [
                         "F",
                     ],
                 },
@@ -2135,6 +2128,13 @@ def test_query_parameters_with_nested_enum(ctx):
                     ],
                 },
             },
+            {
+                "query": {
+                    "q1": [
+                        "A",
+                    ],
+                },
+            },
         ],
     )
 
@@ -2159,9 +2159,9 @@ def test_query_parameters_dont_exceed_max_length(ctx):
     assert_positive_coverage(
         schema,
         [
-            {"query": {"foo": "bar.spam.0"}},
             {"query": {"foo": "bar.spam.00000000000000000000000000000000000000000000000000"}},
             {"query": {"foo": "bar.spam.000000000000000000000000000000000000000000000000000"}},
+            {"query": {"foo": "bar.spam.0"}},
         ],
     )
 
@@ -3975,15 +3975,15 @@ def test_negative_body_for_any_of_with_only_a_false_branch(ctx, app_runner):
     raw_schema = build_schema(ctx, body={"anyOf": [False]}, version="3.1.0")
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert described_bodies(cases) == [
-        ("Value is not allowed", {}),
-        ("Value is not allowed", [None, None]),
-        ("Value is not allowed", 2**63),
-        ("Value is not allowed", 0),
-        ("Value is not allowed", OVERSIZED),
-        ("Value is not allowed", ""),
-        ("Value is not allowed", False),
-        ("Value is not allowed", True),
         ("Value is not allowed", None),
+        ("Value is not allowed", True),
+        ("Value is not allowed", False),
+        ("Value is not allowed", ""),
+        ("Value is not allowed", OVERSIZED),
+        ("Value is not allowed", 0),
+        ("Value is not allowed", 2**63),
+        ("Value is not allowed", [None, None]),
+        ("Value is not allowed", {}),
     ]
 
 
@@ -3991,12 +3991,12 @@ def test_no_item_negatives_when_items_accept_everything(ctx, app_runner):
     raw_schema = build_schema(ctx, body={"type": "array", "items": True, "maxItems": 1}, version="3.1.0")
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert described_bodies(cases) == [
-        ("Array with more items than allowed by maxItems", [None, None]),
-        ("Incorrect type", {}),
-        ("Incorrect type", "AAA"),
-        ("Incorrect type", None),
-        ("Incorrect type", False),
         ("Incorrect type", 0),
+        ("Incorrect type", False),
+        ("Incorrect type", None),
+        ("Incorrect type", "AAA"),
+        ("Incorrect type", {}),
+        ("Array with more items than allowed by maxItems", [None, None]),
     ]
 
 
@@ -4011,22 +4011,22 @@ def test_negative_additional_property_values_next_to_explicit_true(ctx, app_runn
     )
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert [description for description, _ in described_bodies(cases)] == [
-        "o -> Object with invalid additional property: Incorrect type",
-        "o -> Object with invalid additional property: Incorrect type",
-        "o -> Object with invalid additional property: Incorrect type",
-        "o -> Object with invalid additional property: Incorrect type",
-        "o -> Object with invalid additional property: Incorrect type",
-        "o -> Object with invalid additional property: Incorrect type",
-        "o: Incorrect type",
-        "o: Incorrect type",
-        "o: Incorrect type",
-        "o: Incorrect type",
-        "o: Incorrect type",
         "Incorrect type",
         "Incorrect type",
         "Incorrect type",
         "Incorrect type",
         "Incorrect type",
+        "o: Incorrect type",
+        "o: Incorrect type",
+        "o: Incorrect type",
+        "o: Incorrect type",
+        "o: Incorrect type",
+        "o -> Object with invalid additional property: Incorrect type",
+        "o -> Object with invalid additional property: Incorrect type",
+        "o -> Object with invalid additional property: Incorrect type",
+        "o -> Object with invalid additional property: Incorrect type",
+        "o -> Object with invalid additional property: Incorrect type",
+        "o -> Object with invalid additional property: Incorrect type",
     ]
 
 
@@ -4045,7 +4045,7 @@ def test_positive_multipart_value_for_binary_one_of_branch(ctx, app_runner):
         ctx,
         body={
             "type": "object",
-            "properties": {"f": {"oneOf": [{"type": "string", "format": "binary"}, {"type": "integer"}]}},
+            "properties": {"f": {"oneOf": [{"type": "integer"}, {"type": "string", "format": "binary"}]}},
             "required": ["f"],
         },
         media_type="multipart/form-data",
@@ -4111,11 +4111,11 @@ def test_negative_min_properties_on_string_body_not_repeated(ctx, app_runner):
     raw_schema = build_schema(ctx, body={"type": "string", "minProperties": 1})
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert described_bodies(cases) == [
-        ("Incorrect type", {}),
-        ("Incorrect type", [None, None]),
-        ("Incorrect type", None),
-        ("Incorrect type", False),
         ("Incorrect type", 0),
+        ("Incorrect type", False),
+        ("Incorrect type", None),
+        ("Incorrect type", [None, None]),
+        ("Incorrect type", {}),
     ]
 
 
@@ -4127,13 +4127,13 @@ def test_no_short_header_value_when_pattern_needs_non_latin_characters(ctx, app_
     )
     cases = coverage_phase_cases(ctx, app_runner, raw_schema, GenerationMode.NEGATIVE)
     assert [case.meta.phase.data.description for case in cases if case.meta.phase.data.parameter == "X-Key"] == [
-        "Missing `X-Key` at header",
+        "Incorrect type",
+        "Incorrect type",
+        "Incorrect type",
+        "Incorrect type",
+        "Incorrect type",
         "Value not matching the '^€+$' pattern",
-        "Incorrect type",
-        "Incorrect type",
-        "Incorrect type",
-        "Incorrect type",
-        "Incorrect type",
+        "Missing `X-Key` at header",
     ]
 
 
@@ -8754,7 +8754,7 @@ UNREPRESENTABLE_HEADER = {"type": "string", "pattern": "^-$"}
     [
         (
             {"X-A": {"type": "string", "enum": ["a"]}, "X-Dash": UNREPRESENTABLE_HEADER},
-            [("Default positive test case", {"X-A": "a"}), ("Only required properties", {})],
+            [("Only required properties", {}), ("Default positive test case", {"X-A": "a"})],
         ),
         (
             {
@@ -8764,12 +8764,12 @@ UNREPRESENTABLE_HEADER = {"type": "string", "pattern": "^-$"}
                 "X-C": {"type": "string", "enum": ["c"]},
             },
             [
-                ("Default positive test case", {"X-A": "a", "X-B": "b", "X-C": "c"}),
                 ("All required and 2 optional properties", {"X-A": "a", "X-B": "b"}),
                 ("All required properties and optional 'X-C'", {"X-C": "c"}),
                 ("All required properties and optional 'X-B'", {"X-B": "b"}),
                 ("All required properties and optional 'X-A'", {"X-A": "a"}),
                 ("Only required properties", {}),
+                ("Default positive test case", {"X-A": "a", "X-B": "b", "X-C": "c"}),
             ],
         ),
     ],
@@ -8801,9 +8801,9 @@ def test_positive_body_for_repeated_consumes_entry_is_not_sent_twice(ctx):
         consumes=["application/json", "application/json"],
     )
     assert [(case.media_type, case.body) for case in collect_cases(operation, GenerationMode.POSITIVE)] == [
-        ("application/json", {"a": 0}),
         ("application/json", {"a": 2**63}),
         ("application/json", {}),
+        ("application/json", {"a": 0}),
     ]
 
 
@@ -8900,7 +8900,7 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 "required": ["ab"],
             },
             None,
-            [{"ab": 0}, {"ab": 2**63}],
+            [{"ab": 2**63}, {"ab": 0}],
             [
                 {},
                 {"ab": {}},
@@ -8923,7 +8923,7 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 "required": ["a", "b"],
             },
             None,
-            [{"a": "aa", "b": "aa"}, {"a": "aa", "b": "aaa"}, {"a": "aaa", "b": "aa"}],
+            [{"a": "aa", "b": "aaa"}, {"a": "aaa", "b": "aa"}, {"a": "aa", "b": "aa"}],
             [
                 {"a": "aa"},
                 {"b": "aa"},
@@ -8951,7 +8951,7 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 "items": {"type": "object", "properties": {"a": {"type": "string", "pattern": "(?<=a+)b"}}},
             },
             None,
-            [[{}], []],
+            [[], [{}]],
             [[[None, None]], ["AAA"], [None], [False], [0], {}, "AAA", None, False, 0],
         ),
         (
@@ -8962,7 +8962,7 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 "required": ["a"],
             },
             {"F": False},
-            [{"a": 0}, {"a": 2**63}],
+            [{"a": 2**63}, {"a": 0}],
             [
                 {},
                 {"a": "AAA"},
@@ -9046,7 +9046,7 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
                 "required": ["a"],
             },
             None,
-            [{"a": [0, "", ""]}, {"a": [0, "", "", ""]}],
+            [{"a": [0, "", "", ""]}, {"a": [0, "", ""]}],
             None,
         ),
         (
@@ -9098,7 +9098,7 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
             [[]],
             [{}, "AAA", None, False, 0],
         ),
-        ("3.0.2", {"type": "string", "multipleOf": 2}, None, ["", OVERSIZED], [{}, [None, None], None, False, 0]),
+        ("3.0.2", {"type": "string", "multipleOf": 2}, None, [OVERSIZED, ""], [{}, [None, None], None, False, 0]),
         ("3.0.2", {"type": "array", "uniqueItems": False}, None, [[]], [{}, "AAA", None, False, 0]),
         (
             "3.0.2",
@@ -9112,14 +9112,14 @@ BODY_TYPE_VIOLATIONS = [[None, None], "AAA", None, False, 0]
             "3.1.0",
             {"type": "integer", "minimum": 6, "exclusiveMinimum": 5},
             None,
-            [6, 2**63, 7],
+            [2**63, 7, 6],
             [5, {}, [None, None], "AAA", None, False, 2.5890419884777833e-42],
         ),
         (
             "3.0.2",
             {"type": "string", "minLength": 2, "not": {"maxLength": 1}},
             None,
-            ["00", OVERSIZED, "000"],
+            [OVERSIZED, "000", "00"],
             [[], 2**63, "0", True, {}, [None, None], None, False, 0],
         ),
         ("3.0.2", {"type": "array", "maxItems": 40000}, None, [[]], [{}, "AAA", None, False, 0]),
@@ -9213,22 +9213,22 @@ def test_form_body_with_a_false_any_of_branch(ctx):
         "required": ["a"],
     }
     operation = body_operation(ctx, body, version="3.1.0", media_type="application/x-www-form-urlencoded")
-    assert coverage_bodies(operation, GenerationMode.POSITIVE) == [{"a": 0}, {"a": 4}, {"a": 5}]
+    assert coverage_bodies(operation, GenerationMode.POSITIVE) == [{"a": 4}, {"a": 5}, {"a": 0}]
     assert coverage_bodies(operation, GenerationMode.NEGATIVE) == [{}, {"a": 6}, {"a": "AAA"}, {"a": True}, {"a": 0.5}]
 
 
 @pytest.mark.parametrize(
     ("schema", "lengths"),
     [
-        ({"pattern": "^[a-z]+$", "minLength": 9000}, [9000, 9001]),
-        ({"pattern": "^[A-Z]+$", "minLength": 12000}, [12000, 12001]),
+        ({"pattern": "^[a-z]+$", "minLength": 9000}, [9001, 9000]),
+        ({"pattern": "^[A-Z]+$", "minLength": 12000}, [12001, 12000]),
         ({"pattern": "^[A-Z]{12000,}$"}, [12000]),
         ({"pattern": "^[A-Z]+$", "minLength": 17000, "maxLength": 17000}, [17000]),
-        ({"pattern": r"^\p{L}+$", "minLength": 9000}, [9000, 9001]),
-        ({"pattern": "^(?=.*[0-9])[a-z0-9]+$", "minLength": 9000}, [9000, 9001]),
+        ({"pattern": r"^\p{L}+$", "minLength": 9000}, [9001, 9000]),
+        ({"pattern": "^(?=.*[0-9])[a-z0-9]+$", "minLength": 9000}, [9001, 9000]),
         ({"pattern": "^(?=[a-z])[a-z0-9]+$", "minLength": 9000, "maxLength": 9000}, [9000]),
         ({"pattern": "^([A-Z]{12000,}){2}$"}, [24000]),
-        ({"pattern": "^([A-Z]+|[0-9]+)$", "minLength": 9000}, [9000, 9001]),
+        ({"pattern": "^([A-Z]+|[0-9]+)$", "minLength": 9000}, [9001, 9000]),
     ],
     ids=[
         "min-length",

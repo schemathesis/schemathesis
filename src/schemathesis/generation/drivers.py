@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import warnings
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
@@ -170,46 +169,40 @@ class CoverageGenerator:
         auth_context = auths.AuthContext(operation=operation, app=operation.app)
         extra_data_source = self._feedback.extra_data_source
         error_feedback = self._feedback.error_feedback
-        with warnings.catch_warnings():
-            warnings.filterwarnings(
-                "ignore",
-                message=".*but this is not valid syntax for a Python regular expression.*",
-                category=UserWarning,
-            )
-            hook_context = HookContext(operation=operation)
-            # Per-test hooks are a pytest-plugin feature; the engine has none.
-            dispatchers = case_hook_dispatchers(operation, self._hooks)
-            # Cases share values to save memory, so each one needs its own copy when hooks may edit it.
-            edited_by_hooks = any(
-                dispatcher.defines("map_case") or dispatcher.defines("before_call") for dispatcher in dispatchers
-            )
+        hook_context = HookContext(operation=operation)
+        # Per-test hooks are a pytest-plugin feature; the engine has none.
+        dispatchers = case_hook_dispatchers(operation, self._hooks)
+        # Cases share values to save memory, so each one needs its own copy when hooks may edit it.
+        edited_by_hooks = any(
+            dispatcher.defines("map_case") or dispatcher.defines("before_call") for dispatcher in dispatchers
+        )
 
-            unserializable = self._problems.unserializable_media_types
-            # Matching a media type against every registered serializer is costly and the result never changes here.
-            serializable: set[str] = set()
-            for case in operation.schema.iter_coverage_cases(
-                operation,
-                generation_modes=self._generation_modes,
-                generation_config=self._generation_config,
-                extra_data_source=extra_data_source,
-                error_feedback=error_feedback,
-                session=self._session,
-            ):
-                if case.media_type not in serializable:
-                    if without_unserializable_payload(case, operation.schema.transport, unserializable) is None:
-                        continue
-                    if case.media_type:
-                        serializable.add(case.media_type)
-                if edited_by_hooks:
-                    _detach_containers(case)
-                adjust_urlencoded_payload(case)
-                auths.set_on_generated_case(case, auth_context, self._auth_storage)
-                self._override.apply_to(case)
-                case._record_starting_state()
-                processed = _apply_filter_and_map_hooks(case, dispatchers, hook_context)
-                if processed is None:
+        unserializable = self._problems.unserializable_media_types
+        # Matching a media type against every registered serializer is costly and the result never changes here.
+        serializable: set[str] = set()
+        for case in operation.schema.iter_coverage_cases(
+            operation,
+            generation_modes=self._generation_modes,
+            generation_config=self._generation_config,
+            extra_data_source=extra_data_source,
+            error_feedback=error_feedback,
+            session=self._session,
+        ):
+            if case.media_type not in serializable:
+                if without_unserializable_payload(case, operation.schema.transport, unserializable) is None:
                     continue
-                yield processed
+                if case.media_type:
+                    serializable.add(case.media_type)
+            if edited_by_hooks:
+                _detach_containers(case)
+            adjust_urlencoded_payload(case)
+            auths.set_on_generated_case(case, auth_context, self._auth_storage)
+            self._override.apply_to(case)
+            case._record_starting_state()
+            processed = _apply_filter_and_map_hooks(case, dispatchers, hook_context)
+            if processed is None:
+                continue
+            yield processed
 
 
 def build_coverage_generator(

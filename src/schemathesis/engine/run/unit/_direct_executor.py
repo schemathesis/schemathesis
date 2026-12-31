@@ -24,12 +24,7 @@ from schemathesis.engine.run.unit._errors import (
 from schemathesis.engine.run.unit._scenario import finish_scenario, iter_closing_events, start_scenario
 from schemathesis.generation.drivers import GenerationProblems
 from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_output
-from schemathesis.generation.meta import (
-    MEDIA_TYPE_PROBES,
-    CoverageScenario,
-    coverage_scenario,
-    order_for_lifo_execution,
-)
+from schemathesis.generation.meta import CoverageScenario, coverage_scenario
 
 if TYPE_CHECKING:
     from schemathesis.engine.context import EngineContext
@@ -44,20 +39,6 @@ _NO_CASES_REASONS = {
 }
 
 
-def _collect_within_budget(generator: CaseGenerator, ctx: EngineContext) -> list[Case]:
-    """Enumerate the generator, stopping once the run has no time left to test what it produces."""
-    cases = []
-    for case in generator:
-        cases.append(case)
-        if ctx.has_to_stop:
-            break
-        if ctx.is_operation_slice_expired:
-            # Generating used up the share; the cases already paid for still get sent
-            ctx.clear_operation_slice()
-            break
-    return cases
-
-
 @dataclass(slots=True)
 class HeldBackCases:
     """Coverage cases of one operation sent after every other coverage case."""
@@ -68,30 +49,6 @@ class HeldBackCases:
 
     def __iter__(self) -> Iterator[Case]:
         return iter(self.cases)
-
-
-def _send_order(generator: CaseGenerator, ctx: EngineContext) -> Iterator[Case]:
-    """Buffer every generated case and yield them in the LIFO order of Hypothesis `Phase.explicit`."""
-    # Matching that order keeps engine output equal to the pytest path.
-    return reversed(order_for_lifo_execution(_collect_within_budget(generator, ctx)))
-
-
-def _cases_to_send(generator: CaseGenerator, ctx: EngineContext, held_back: list[Case]) -> Iterator[Case]:
-    """Yield the cases to send now, Content-Type probes after the rest.
-
-    Cases a server may not survive go to `held_back` instead, so they cannot cut off the cases of other operations.
-    """
-    holds_back = not isinstance(generator, HeldBackCases)
-    probes: list[Case] = []
-    for case in _send_order(generator, ctx):
-        scenario = coverage_scenario(case)
-        if holds_back and scenario is CoverageScenario.OVERSIZED_STRING:
-            held_back.append(case)
-        elif scenario in MEDIA_TYPE_PROBES:
-            probes.append(case)
-        else:
-            yield case
-    yield from probes
 
 
 def run_driver(
@@ -120,10 +77,16 @@ def run_driver(
         # Silence Hypothesis stderr chatter so it doesn't leak into the engine's event stream.
         with ignore_hypothesis_output():
             held_back: list[Case] = []
-            for case in _cases_to_send(generator, ctx, held_back):
+            holds_back = not isinstance(generator, HeldBackCases)
+            for case in generator:
                 # Read the stop reason once: a second clock read could pass the deadline and fake an interrupt.
                 raise_if_stopped(ctx.stop_reason)
-                # Cases are generated before any is sent, so what earlier responses taught about auth is applied here.
+                # A server may not survive these, so they must not cut off the cases of other operations.
+                if holds_back and coverage_scenario(case) is CoverageScenario.OVERSIZED_STRING:
+                    held_back.append(case)
+                    continue
+                # Examples and held-back cases are generated before any is sent, so what earlier responses taught
+                # about auth is applied here.
                 set_learned_on_case(case)
                 switch_to_assigned_user(case)
                 any_case_ran = True
@@ -135,8 +98,6 @@ def run_driver(
                     continue
             # A scenario cut short drops them, like any other case it never reached.
             if held_back:
-                # Their own run reorders them like fresh cases; undo the reordering they already went through.
-                held_back.reverse()
                 ctx.held_back_cases[operation.label] = held_back
     except (FailureGroup, Failure):
         status = Status.FAILURE

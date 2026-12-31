@@ -37,7 +37,7 @@ def test_api(case):
     result.assert_outcomes(failed=1)
     assert "ZeroDivisionError: division by zero" in result.stdout.str()
     assert "Reproduce with" in result.stdout.str()
-    assert "curl -X GET http://testserver/fail" in result.stdout.str()
+    assert "curl -X GET -H 'Accept: application/xml' http://testserver/fail" in result.stdout.str()
 
 
 def with_lifespan(data: dict):
