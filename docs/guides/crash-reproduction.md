@@ -150,7 +150,7 @@ Without the right credentials, a case is never reported as fixed. If a masked va
     `Authorization` header was masked in the crash file; provide it via config, -H, --auth or an auth hook
 ```
 
-A replay the API rejects is never reported as fixed either. When a step gets `401`, `403` or a redirect to a sign-in page but the recorded request did not, for example because a token expired or `-H` sends a wrong one, the case shows as `! ERROR` and the crash file is kept:
+A replay whose credentials the API rejects is never reported as fixed either. When a step gets `401`, `403` or a redirect to a sign-in page but the recorded request did not, for example because a token expired or `-H` sends a wrong one, the case shows as `! ERROR` and the crash file is kept:
 
 ```
   ! ERROR  GET /protected
