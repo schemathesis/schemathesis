@@ -34,6 +34,7 @@ from schemathesis.core.parameters import (
 from schemathesis.core.transforms import resolve_path, to_wire_text
 from schemathesis.core.transport import (
     AUTH_REJECTION_STATUSES,
+    MISSING_RESOURCE_STATUSES,
     SAFE_METHODS,
     CallOutcome,
     Response,
@@ -985,7 +986,7 @@ def missing_required_header(ctx: CheckContext, response: Response, case: Case) -
             is_expected = case.operation.schema.is_response_status_expected(response, config.expected_statuses or [])
         if not is_expected:
             # A drawn identifier rarely exists, so the server can reject the request before reading headers.
-            if response.status_code == 404 and _targets_generated_resource(ctx, case.operation):
+            if response.status_code in MISSING_RESOURCE_STATUSES and _targets_generated_resource(ctx, case.operation):
                 return None
             sorted_statuses = sorted(expected_statuses)
             allowed = ", ".join(map(str, sorted_statuses))
@@ -1027,7 +1028,7 @@ def unsupported_method(ctx: CheckContext, response: Response, case: Case) -> boo
     if data.scenario == CoverageScenario.UNSPECIFIED_HTTP_METHOD:
         if response.status_code != 405:
             # Drawn path ids rarely exist, and routing returns 404 before method dispatch can return 405.
-            if response.status_code == 404 and _targets_generated_resource(ctx, case.operation):
+            if response.status_code in MISSING_RESOURCE_STATUSES and _targets_generated_resource(ctx, case.operation):
                 return None
             from schemathesis.specs.openapi.adapter.security import declares_security
 
@@ -1284,7 +1285,7 @@ def ensure_resource_availability(ctx: CheckContext, response: Response, case: Ca
         return None
 
     # Only 404 signals a missing resource; 400/422 are validation, 401/403 auth and 409 conflict errors
-    if response.status_code != 404:
+    if response.status_code not in MISSING_RESOURCE_STATUSES:
         return None
 
     parent = _find_creating_parent(ctx.internals, case)
