@@ -22,6 +22,7 @@ from schemathesis.core.jsonschema import (
     property_schemas,
     resolve_bundled_ref,
     resolve_ref_keeping_bundle,
+    resolve_ref_with_siblings,
     schema_with_bundle,
     try_make_validator,
 )
@@ -704,12 +705,13 @@ def _contains_nul(value: object) -> bool:
 
 def _declared_body_properties(alternative: OpenApiBody) -> tuple[set[str], bool] | None:
     """Top-level property names the body schema declares, plus whether extras are already forbidden."""
-    raw = alternative.raw_schema
-    if not isinstance(raw, dict):
+    # The raw schema may still have keywords next to `$ref` that its Open API version ignores.
+    schema = alternative.validation_schema
+    if not isinstance(schema, dict):
         return None
     declared: set[str] = set()
     forbids_extras = False
-    for node in iter_composed(raw, raw.get(BUNDLE_STORAGE_KEY)):
+    for node in iter_composed(schema, schema.get(BUNDLE_STORAGE_KEY)):
         properties = node.get("properties")
         if isinstance(properties, dict):
             declared.update(properties)
@@ -793,11 +795,12 @@ def _declared_type_at(alternative: OpenApiBody, location: str) -> tuple[list[str
         return None
     schema: object = alternative.raw_schema
     bundle = schema.get(BUNDLE_STORAGE_KEY) if isinstance(schema, dict) else None
+    resolve = resolve_ref_with_siblings if alternative.adapter.ref_siblings_apply else resolve_bundled_ref
     path = segments[1:-1:2]
     for name in path:
-        properties = resolve_bundled_ref(schema, bundle).get("properties") if isinstance(schema, dict) else None
+        properties = resolve(schema, bundle).get("properties") if isinstance(schema, dict) else None
         schema = properties.get(name) if isinstance(properties, dict) else None
-    declared = resolve_bundled_ref(schema, bundle).get("type") if isinstance(schema, dict) else None
+    declared = resolve(schema, bundle).get("type") if isinstance(schema, dict) else None
     if isinstance(declared, list):
         declared = " | ".join(map(str, declared))
     return (path, declared) if isinstance(declared, str) else None

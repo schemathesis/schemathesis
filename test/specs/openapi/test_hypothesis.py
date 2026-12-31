@@ -2977,6 +2977,68 @@ def test_discriminator_property_pinned_in_generation(ctx, cat_name, discriminato
         assert case.body["petType"] in valid_values
 
 
+def _pinned_pet(value):
+    return {
+        "type": "object",
+        "properties": {"petType": {"type": "string", "enum": [value]}},
+        "required": ["petType"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("version", "schemas", "expected"),
+    [
+        (
+            "3.1.0",
+            {
+                "Cat": {"allOf": [{"$ref": "#/components/schemas/Pet", **_pinned_pet("kitty")}]},
+                "Dog": {"allOf": [{"$ref": "#/components/schemas/Pet", **_pinned_pet("puppy")}]},
+            },
+            {"kitty", "puppy"},
+        ),
+        (
+            "3.0.2",
+            {
+                "Cat": {"allOf": [{"$ref": "#/components/schemas/Pet", **_pinned_pet("kitty")}]},
+                "Dog": {"allOf": [{"$ref": "#/components/schemas/Pet", **_pinned_pet("puppy")}]},
+            },
+            {"Cat", "Dog"},
+        ),
+        (
+            "3.0.2",
+            {
+                "Cat": {"$ref": "#/components/schemas/Kitten"},
+                "Dog": {"$ref": "#/components/schemas/Puppy"},
+                "Kitten": _pinned_pet("kitty"),
+                "Puppy": _pinned_pet("puppy"),
+            },
+            {"kitty", "puppy"},
+        ),
+    ],
+    ids=["next-to-reference", "next-to-reference-before-3.1", "behind-reference"],
+)
+def test_discriminator_value_pinned_by_referenced_branch(ctx, version, schemas, expected):
+    operation = ctx.openapi.load_operation(
+        "POST /pets",
+        {
+            "requestBody": ctx.openapi.request_body(
+                {
+                    "oneOf": [{"$ref": "#/components/schemas/Cat"}, {"$ref": "#/components/schemas/Dog"}],
+                    "discriminator": {"propertyName": "petType"},
+                }
+            ),
+        },
+        version=version,
+        components={
+            "schemas": {
+                "Pet": {"type": "object", "properties": {"petType": {"type": "string"}}, "required": ["petType"]},
+                **schemas,
+            }
+        },
+    )
+    assert {case.body["petType"] for case in generate_many(operation.as_strategy(), 10)} == expected
+
+
 def _pets_with_default_mapping(ctx, default_mapping, other_pet_tag):
     return ctx.openapi.load_operation(
         "POST /pets",

@@ -9,7 +9,13 @@ from urllib.parse import quote, unquote
 from schemathesis.core import Body
 from schemathesis.core.deserialization import SSE_LINE_RE
 from schemathesis.core.errors import UnboundPrefix
-from schemathesis.core.jsonschema import passes_validator, schema_with_bundle, try_make_validator
+from schemathesis.core.jsonschema import (
+    BUNDLE_STORAGE_KEY,
+    merge_ref_siblings,
+    passes_validator,
+    schema_with_bundle,
+    try_make_validator,
+)
 from schemathesis.core.jsonschema.resolver import Resolver, make_root_resolver, resolve_reference_with_uri
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_types
 from schemathesis.core.parameters import DelimitedValue, EncodedPath
@@ -354,10 +360,11 @@ def serialize_xml_with_schema(
 def _resolve_xml_schema(
     resolver: Resolver, schema: dict[str, Any], seen: set[str] | None = None
 ) -> tuple[Resolver, dict[str, Any]]:
-    """Follow a `$ref` chain to the schema it ends at, keeping the `xml` hints declared along the way."""
+    """Follow a `$ref` chain to the schema it ends at, keeping the keywords declared along the way."""
     # A hint declared closer to the referencing schema overrides the same hint further down the chain
     xml: dict[str, Any] = {}
     seen = set() if seen is None else seen
+    references = []
     while "$ref" in schema:
         hints = schema.get("xml", {})
         # Next to `$ref`, `nodeType: none` is the default and leaves the node type to the referenced schema
@@ -369,7 +376,10 @@ def _resolve_xml_schema(
         if uri in seen or not isinstance(target, dict):
             break
         seen.add(uri)
+        references.append({key: value for key, value in schema.items() if key not in (BUNDLE_STORAGE_KEY, "xml")})
         resolver, schema = target_resolver, target
+    for reference in reversed(references):
+        schema = merge_ref_siblings(reference, schema)
     return resolver, {**schema, "xml": {**schema.get("xml", {}), **xml}}
 
 

@@ -226,6 +226,38 @@ def test_operation_scope_dict_binding_beats_global_literal(ctx):
 
 
 @pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("version", "limit", "expected"),
+    [
+        ("3.1.0", {"maxLength": 3}, {"EUR"}),
+        ("3.1.0", {"maxLength": 9}, {"EUR", "EURO"}),
+        ("3.0.2", {"maxLength": 3}, {None}),
+    ],
+    ids=["stricter-than-target", "looser-than-target", "ignored-before-3.1"],
+)
+def test_dictionary_for_field_declared_next_to_reference(ctx, version, limit, expected):
+    values = ["EUR", "EURO", "EUROS"]
+    config = {
+        "dictionaries": {"currencies": {"values": values}},
+        "parameters": {"body.currency": {"dictionary": "currencies"}},
+    }
+    body = {
+        "$ref": "#/components/schemas/Payment",
+        "properties": {"currency": {"$ref": "#/components/schemas/Currency", **limit}},
+        "required": ["currency"],
+    }
+    schema = ctx.openapi.load_schema(
+        _path_with_body(body),
+        version=version,
+        config=SchemathesisConfig.from_dict(config),
+        components={"schemas": {"Payment": {"type": "object"}, "Currency": {"type": "string", "maxLength": 4}}},
+    )
+    cases = generate_many(schema["/items"]["POST"].as_strategy(), 10)
+    sent = [case.body.get("currency") for case in cases]
+    assert {value if value in values else None for value in sent} == expected
+
+
+@pytest.mark.hypothesis_nested
 def test_literal_skipped_when_path_does_not_resolve(ctx):
     schema = _load_schema(
         ctx,

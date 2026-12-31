@@ -12,7 +12,7 @@ from decimal import Decimal
 from email.parser import BytesParser
 from email.policy import HTTP
 from io import BytesIO, StringIO
-from urllib.parse import parse_qsl, unquote
+from urllib.parse import parse_qsl, unquote, urlencode
 from xml.etree import ElementTree
 
 import pytest
@@ -732,6 +732,105 @@ def test_urlencoded_body_follows_encoding(ctx, body_schema, encoding, expected, 
     assert sorted(parse_qsl(case.call().text)) == sorted(expected)
 
 
+# Open API 3.0 ignores keywords next to `$ref`.
+@pytest.mark.parametrize(
+    ("version", "expected_text", "expected_filenames"),
+    [
+        ("3.1.0", "name=n&ids=1%7C2&f%5Ba%5D=1", {"file": "file", "photo": "photo", "scan": "scan"}),
+        ("3.0.2", "name=n&f=a&ids=1&ids=2", {"file": "file", "photo": None, "scan": None}),
+    ],
+    ids=["applied", "ignored"],
+)
+def test_form_fields_next_to_reference(ctx, version, expected_text, expected_filenames):
+    fields = {"f": {"type": "object"}, "ids": {"$ref": "#/components/schemas/Ids", "maxItems": 2}}
+    url_encoded = {
+        "schema": {"allOf": [{"$ref": "#/components/schemas/Named", "properties": fields}]},
+        "encoding": {"f": {"style": "deepObject"}, "ids": {"style": "pipeDelimited", "explode": False}},
+    }
+    scan = {"$ref": "#/components/schemas/Text", "format": "binary"}
+    upload = {
+        "schema": {
+            "$ref": "#/components/schemas/Upload",
+            "properties": {"photo": {"type": "string", "format": "binary"}},
+            "allOf": [{"$ref": "#/components/schemas/Any", "properties": {"scan": scan}}],
+        }
+    }
+    operation = ctx.openapi.load_operation(
+        "POST /form",
+        {"requestBody": {"content": {"application/x-www-form-urlencoded": url_encoded, "multipart/form-data": upload}}},
+        version=version,
+        components={
+            "schemas": {
+                "Named": {"type": "object", "properties": {"name": {"type": "string"}}},
+                "Any": {},
+                "Ids": {"$ref": "#/components/schemas/Any", "type": "array"},
+                "Text": {"type": "string"},
+                "Upload": {"allOf": [{"properties": {"file": {"type": "string", "format": "binary"}}}]},
+            }
+        },
+    )
+    text = operation.Case(
+        body={"name": "n", "f": {"a": 1}, "ids": [1, 2]}, media_type="application/x-www-form-urlencoded"
+    )
+    files = operation.Case(body=dict.fromkeys(expected_filenames, b"x"), media_type="multipart/form-data")
+    assert urlencode(text.as_transport_kwargs(base_url="http://127.0.0.1")["data"], doseq=True) == expected_text
+    sent = files.as_transport_kwargs(base_url="http://127.0.0.1")["files"]
+    assert {name: part[0] for name, part in sent} == expected_filenames
+
+
+UPLOAD = {"$ref": "#/components/schemas/Upload"}
+DESCRIBED = {"properties": {"photo": {"description": "Avatar"}, "filter": {"description": "Search filter"}}}
+DESCRIBED_BY_REFERENCE = {"properties": dict.fromkeys(DESCRIBED["properties"], {"$ref": "#/components/schemas/Notes"})}
+BINARY = {"type": "string", "format": "binary"}
+
+
+@pytest.mark.parametrize(
+    ("version", "photo", "filename"),
+    [
+        ("3.0.2", BINARY, "photo"),
+        ("3.0.2", {"$ref": "#/components/schemas/File"}, "photo"),
+        # Open API 3.0 ignores keywords next to `$ref`.
+        ("3.0.2", {"$ref": "#/components/schemas/Text", "format": "binary"}, None),
+        ("3.1.0", BINARY, "photo"),
+        ("3.1.0", {"$ref": "#/components/schemas/File"}, "photo"),
+        ("3.1.0", {"$ref": "#/components/schemas/Text", "format": "binary"}, "photo"),
+    ],
+    ids=["3.0-inline", "3.0-ref", "3.0-next-to-ref", "3.1-inline", "3.1-ref", "3.1-next-to-ref"],
+)
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {**UPLOAD, **DESCRIBED},
+        {"allOf": [{**UPLOAD, **DESCRIBED}]},
+        {"allOf": [DESCRIBED, UPLOAD]},
+        {"allOf": [UPLOAD, DESCRIBED_BY_REFERENCE]},
+    ],
+    ids=["next-to-ref", "next-to-ref-in-all-of", "before-ref", "by-ref"],
+)
+def test_form_fields_described_apart_from_their_type(ctx, schema, version, photo, filename):
+    media_types = {
+        "application/x-www-form-urlencoded": {"schema": schema, "encoding": {"filter": {"style": "deepObject"}}},
+        "multipart/form-data": {"schema": schema},
+    }
+    operation = ctx.openapi.load_operation(
+        "POST /form",
+        {"requestBody": {"content": media_types}},
+        version=version,
+        components={
+            "schemas": {
+                "File": BINARY,
+                "Text": {"type": "string"},
+                "Notes": {"description": "See the guide"},
+                "Upload": {"type": "object", "properties": {"photo": photo, "filter": {"type": "object"}}},
+            }
+        },
+    )
+    text = operation.Case(body={"filter": {"a": 1}}, media_type="application/x-www-form-urlencoded")
+    files = operation.Case(body={"photo": b"x"}, media_type="multipart/form-data")
+    assert text.as_transport_kwargs(base_url="http://127.0.0.1")["data"] == {"filter[a]": 1}
+    assert [part[0] for _, part in files.as_transport_kwargs(base_url="http://127.0.0.1")["files"]] == [filename]
+
+
 @pytest.mark.parametrize("body", [[1, 2], 5], ids=["array", "scalar"])
 @pytest.mark.parametrize("transport", ["requests", "wsgi"])
 def test_urlencoded_non_object_body_is_sent_as_json(ctx, body, transport):
@@ -1184,13 +1283,32 @@ def test_multipart_form_fields_default_content_types(ctx, transport, version, de
             [[None, "application/json", '{"x": "1"}'], [None, "application/json", '{"x": "2"}']],
         ),
         (
+            "3.1.0",
+            {
+                "schema": {
+                    "type": "array",
+                    "prefixItems": [{"$ref": "#/components/schemas/Any", "type": "object"}],
+                    "items": {"anyOf": [{"$ref": "#/components/schemas/Any", "type": "object"}, {"type": "null"}]},
+                }
+            },
+            [{"x": "1"}, {"x": "2"}],
+            [[None, "application/json", '{"x": "1"}'], [None, "application/json", '{"x": "2"}']],
+        ),
+        (
             "3.2.0",
             {"schema": {"type": "array", "items": {}}, "itemEncoding": {"contentType": "image/jpg"}},
             [[None], {"a": 1}, b"JPG"],
             [[None, "image/jpg", "[null]"], [None, "image/jpg", '{"a": 1}'], [None, "image/jpg", "JPG"]],
         ),
     ],
-    ids=["by-position", "nested", "defaults", "ref-items", "untyped-items-without-serializer"],
+    ids=[
+        "by-position",
+        "nested",
+        "defaults",
+        "ref-items",
+        "type-next-to-ref-items",
+        "untyped-items-without-serializer",
+    ],
 )
 def test_multipart_mixed_array_items_are_unnamed_parts(ctx, transport, version, media_type_object, body, expected):
     app = ctx.openapi.make_flask_app(
@@ -1202,7 +1320,7 @@ def test_multipart_mixed_array_items_are_unnamed_parts(ctx, transport, version, 
             }
         },
         version=version,
-        components={"schemas": {"Item": {"type": "object", "xml": {"name": "item"}}}},
+        components={"schemas": {"Item": {"type": "object", "xml": {"name": "item"}}, "Any": {}}},
     )
 
     @app.route("/upload", methods=["POST"])
@@ -3281,6 +3399,16 @@ ALTERNATIVES = [
             b'<root id="1"></root>',
         ),
         (
+            {
+                "$ref": "#/components/schemas/Item",
+                "properties": {"id": {"type": "integer", "xml": {"attribute": True}}},
+            },
+            {"Item": _object_with({"name": {"type": "string", "xml": {"name": "title"}}})},
+            "3.1.0",
+            {"id": 1, "name": "x"},
+            b'<Item id="1"><title>x</title></Item>',
+        ),
+        (
             {"$ref": "#/components/schemas/Item"},
             {"Item": {"$ref": "#/components/schemas/Other"}, "Other": {"$ref": "#/components/schemas/Item"}},
             "3.0.2",
@@ -4073,6 +4201,7 @@ ALTERNATIVES = [
         "reference-alias-chain-array-items",
         "reference-alias-xml-overrides-target",
         "reference-sibling-xml-attribute",
+        "attribute-next-to-reference",
         "reference-cycle",
         "all-of-attribute",
         "all-of-nested-references",

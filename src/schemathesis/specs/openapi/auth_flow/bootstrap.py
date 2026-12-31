@@ -10,8 +10,8 @@ from schemathesis.config import DynamicTokenAuthConfig
 from schemathesis.core.errors import InvalidSchema
 from schemathesis.core.jsonschema import (
     passes_validator,
-    resolve_bundled_ref,
     resolve_ref_keeping_bundle,
+    resolve_ref_with_siblings,
     schema_with_bundle,
     try_make_validator,
 )
@@ -68,19 +68,17 @@ class OpenApiAuthFlow:
             if body.resolved_schema is not None and isinstance(body.resolved_schema.get("properties"), dict)
         )
         schema = _object_schema(cast("JsonSchemaObject", body.optimized_schema))
-        # Keywords beside a `$ref` would be lost with it.
         declared = {
-            name: resolve_bundled_ref(subschema, schema.get(BUNDLE_STORAGE_KEY))
-            if isinstance(subschema, dict) and subschema.keys() == {"$ref"}
-            else subschema
+            name: resolve_ref_with_siblings(subschema, schema.get(BUNDLE_STORAGE_KEY))
             for name, subschema in schema["properties"].items()
+            if isinstance(subschema, dict)
         }
-        properties = {
-            name: {**subschema, "minLength": 1}
-            if isinstance(subschema, dict) and subschema.get("type") == "string" and "minLength" not in subschema
-            else subschema
+        not_blank = {
+            name: {"allOf": [schema["properties"][name], {"minLength": 1}]}
             for name, subschema in declared.items()
+            if subschema.get("type") == "string" and "minLength" not in subschema
         }
+        properties = {**schema["properties"], **not_blank}
         strategy = make_positive_strategy(
             {**schema, "type": "object", "required": list(properties), "properties": properties},
             operation.label,
@@ -96,7 +94,7 @@ class OpenApiAuthFlow:
             return None
         # Accounts with an ordinary role get only part of the API, so take the most privileged one available.
         for name, subschema in declared.items():
-            if isinstance(subschema, dict) and isinstance(subschema.get("enum"), list):
+            if isinstance(subschema.get("enum"), list):
                 privileged = privileged_value(subschema["enum"])
                 if privileged is not None:
                     value[name] = cast("JsonValue", privileged)

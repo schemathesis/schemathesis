@@ -35,8 +35,11 @@ from schemathesis.core.jsonschema import (
     CANONICALIZE_DRAFT_BY_VALIDATOR,
     FANCY_REGEX_OPTIONS,
     bundled_target,
+    is_bare_reference,
     make_validator,
     passes_validator,
+    resolve_ref_in_own_bundle,
+    resolve_ref_with_siblings,
     schema_with_bundle,
     try_make_validator,
 )
@@ -634,7 +637,8 @@ def _resolve_pointer_binding(
     dictionaries = operation.schema.config.dictionaries
     dictionary = dictionaries.get(binding.dictionary) or operation.schema.suggestions.dictionaries[binding.dictionary]
     # Values fetched from the API take the field's type, so an integer ID fills a string field.
-    ty = _first_supported_type(leaf_schema) if dictionary.source is not None else None
+    declared = resolve_ref_in_own_bundle(leaf_schema) if isinstance(leaf_schema, dict) else leaf_schema
+    ty = _first_supported_type(declared) if dictionary.source is not None else None
     return _ResolvedPointerBinding(
         pointer=pointer,
         dictionary=dictionary,
@@ -703,7 +707,12 @@ def _walk_leaf_schema(
             if target is None:
                 return None
             visited.add(reference)
-            return _walk_leaf_schema(target, segments, bundled, visited, unique)
+            if is_bare_reference(current):
+                return _walk_leaf_schema(target, segments, bundled, visited, unique)
+            # The field's values have to satisfy the keywords on both sides of the reference.
+            if not segments:
+                return current, ()
+            current = resolve_ref_with_siblings(current, bundled)
     if not segments:
         return (current, ()) if isinstance(current, (dict, bool)) else None
     if not isinstance(current, dict):

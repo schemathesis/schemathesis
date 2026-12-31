@@ -10,6 +10,7 @@ from hypothesis import strategies as st
 from schemathesis.config import GenerationConfig
 from schemathesis.core import transport
 from schemathesis.core.deserialization import register_deserializer
+from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.hypothesis.examples import generate_many
 from schemathesis.generation.modes import GenerationMode
@@ -404,6 +405,21 @@ def test_consumer_walker_records_path_for_nested_property():
         },
     }
     assert iter_consumer_leaves(schema) == [_descriptor(path=("user", "email"))]
+
+
+def test_consumer_walker_reads_keywords_next_to_references():
+    contact = {"$ref": "#/x-bundled/Contact"}
+    schema = {
+        "allOf": [
+            {**contact, "properties": {"name": {"$ref": "#/x-bundled/Text", "format": "uuid"}}},
+            {**contact, "properties": {"email": {"type": "string", "format": "email"}}},
+        ],
+        BUNDLE_STORAGE_KEY: {"Contact": {"type": "object"}, "Text": {"type": "string"}},
+    }
+    assert {(leaf.path, leaf.format) for leaf in iter_consumer_leaves(schema)} == {
+        (("name",), "uuid"),
+        (("email",), "email"),
+    }
 
 
 def test_consumer_walker_includes_uuid_descriptors():

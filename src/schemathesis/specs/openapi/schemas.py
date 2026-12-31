@@ -864,7 +864,9 @@ class OpenApiSchema(BaseSchema):
         if alternative is None:
             return jsonify_python_specific_types(body)
         # Each property is serialized like a query parameter, following the media type's `encoding`
-        serialize = _build_urlencoded_serializer(alternative.definition)
+        serialize = _build_urlencoded_serializer(
+            alternative.definition, ref_siblings_apply=self.adapter.ref_siblings_apply
+        )
         return jsonify_python_specific_types(serialize(dict(body)))
 
     @override

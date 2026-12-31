@@ -895,10 +895,12 @@ def declared_field_values(response: OpenApiResponse, pointer: str, field: str) -
         if entry is None or not isinstance(entry[1], dict):
             return None
         current_resolver, current = entry
-    return allowed_values(current, current_resolver)
+    return allowed_values(current, current_resolver, ref_siblings_apply=response.adapter.ref_siblings_apply)
 
 
-def allowed_values(schema: Mapping[str, Any], resolver: Resolver | None) -> list[Any] | None:
+def allowed_values(
+    schema: Mapping[str, Any], resolver: Resolver | None, *, ref_siblings_apply: bool
+) -> list[Any] | None:
     """Values `enum` or `const` limit `schema` to that its `type` allows; `None` when it lists none.
 
     Without a resolver, references are followed into the schema's bundle.
@@ -915,15 +917,20 @@ def allowed_values(schema: Mapping[str, Any], resolver: Resolver | None) -> list
         # A nullable schema accepts `null` along with everything under it; OpenAPI 3.0 keeps `nullable` next to `$ref`.
         nullable = nullable or _is_nullable(node)
         if "$ref" in node:
+            target_resolver = current_resolver
             if current_resolver is None:
                 # Without a resolver every node is a bundled body schema or one of its `allOf` branches.
-                node = resolve_bundled_ref(cast("dict[str, Any]", node), bundled)
+                target: Mapping[str, Any] = resolve_bundled_ref(cast("dict[str, Any]", node), bundled)
             else:
                 try:
-                    current_resolver, node = maybe_resolve_with_resolver(node, current_resolver)
+                    target_resolver, target = maybe_resolve_with_resolver(node, current_resolver)
                 except (RefResolutionError, InvalidSchema):
                     continue
-            nullable = nullable or _is_nullable(node)
+            if ref_siblings_apply and target is not node:
+                pending.append((target_resolver, target, nullable))
+            else:
+                current_resolver, node = target_resolver, target
+                nullable = nullable or _is_nullable(node)
         if (id(node), nullable) in seen:
             continue
         seen.add((id(node), nullable))

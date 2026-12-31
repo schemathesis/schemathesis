@@ -333,6 +333,10 @@ def _composed_nodes(schema: JsonSchemaObject, bundled: JsonSchemaObject) -> list
     return nodes
 
 
+def _resolve_body(body: OpenApiBody, schema: JsonSchemaObject) -> JsonSchemaObject:
+    return resolve_ref_in_own_bundle(schema, ref_siblings_apply=body.adapter.ref_siblings_apply)
+
+
 def assigns_identifier(operation: APIOperation, resource_name: str) -> bool:
     """Whether the request body declares a `readOnly` identifier of `resource_name`, which the server sets."""
     for body in operation.body:
@@ -340,7 +344,7 @@ def assigns_identifier(operation: APIOperation, resource_name: str) -> bool:
         if not isinstance(schema, dict):
             continue
         bundled = schema.get(BUNDLE_STORAGE_KEY, {})
-        properties, _ = _flatten_composition(resolve_ref_in_own_bundle(schema), bundled)
+        properties, _ = _flatten_composition(_resolve_body(body, schema), bundled)
         for name, subschema in properties.items():
             lower = name.lower()
             if (
@@ -357,7 +361,7 @@ def is_optional_body_field(operation: APIOperation, name: str) -> bool:
     for body in operation.body:
         # Boolean schemas require no fields.
         schema = body.raw_schema if isinstance(body.raw_schema, dict) else {}
-        _, required = _flatten_composition(resolve_ref_in_own_bundle(schema), schema.get(BUNDLE_STORAGE_KEY, {}))
+        _, required = _flatten_composition(_resolve_body(body, schema), schema.get(BUNDLE_STORAGE_KEY, {}))
         if name not in required:
             return True
     return False
@@ -412,7 +416,7 @@ def _resolve_body_dependencies(
         return
     resources = state.resources
 
-    resolved = resolve_ref_in_own_bundle(schema)
+    resolved = _resolve_body(body, schema)
     bundled = schema.get(BUNDLE_STORAGE_KEY, {})
 
     # An array body sends the resource as its first item
@@ -1365,7 +1369,7 @@ def _accepts_read_values(
     schema: OpenApiSchema, reader_label: str, output: OutputSlot, field: str, field_schema: dict[str, Any]
 ) -> bool:
     # A read `state` may hold values an update rejects, e.g. `running` when only `success` or `failed` can be set.
-    accepted = allowed_values(field_schema, None)
+    accepted = allowed_values(field_schema, None, ref_siblings_apply=schema.adapter.ref_siblings_apply)
     if accepted is None:
         return True
     reader = schema.find_operation_by_label(reader_label)

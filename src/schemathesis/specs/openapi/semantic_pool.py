@@ -229,7 +229,10 @@ def _iter_merged_parts(
         inner = ancestors
         if isinstance(reference, str):
             if reference in visited:
-                continue
+                # Only the keywords next to the reference are new.
+                branch = {key: value for key, value in branch.items() if key != "$ref"}
+                if not branch:
+                    continue
             visited.add(reference)
             inner = ancestors | {reference}
         yield from _iter_merged_parts(resolve_ref_in_bundle_of(branch, root), root, inner, visited)

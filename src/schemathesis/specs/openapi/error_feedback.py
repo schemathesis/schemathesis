@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from itertools import pairwise
 from typing import TYPE_CHECKING, Any, Protocol
 
 from schemathesis.core.error_feedback.store import (
@@ -22,13 +23,13 @@ from schemathesis.core.error_feedback.store import (
 )
 from schemathesis.core.jsonschema import (
     BUNDLE_STORAGE_KEY,
+    is_bare_reference,
     is_valid,
     iter_branches,
     iter_composed,
     matches_pattern,
     property_schemas,
     resolve_bundled_ref,
-    resolve_ref_in_own_bundle,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.patterns import is_valid_python_regex, normalize_regex
@@ -96,13 +97,16 @@ def _forbids_path(
     """Whether no value valid against `schema` can hold `path`, because a closed object on the way omits its key."""
     if not path:
         return False
-    schema = resolve_bundled_ref(schema, bundled)
-    key = (id(schema), path)
-    if key not in visited:
-        # A schema that reaches itself through its own branches adds nothing on the second visit.
-        visited[key] = False
-        visited[key] = _forbids_path_uncached(schema, path, bundled, visited)
-    return visited[key]
+    # A value satisfies both the target of a `$ref` and the keywords next to it.
+    for node in iter_composed(schema, bundled, ()):
+        key = (id(node), path)
+        if key not in visited:
+            # A schema that reaches itself through its own branches adds nothing on the second visit.
+            visited[key] = False
+            visited[key] = _forbids_path_uncached(node, path, bundled, visited)
+        if visited[key]:
+            return True
+    return False
 
 
 def _forbids_path_uncached(
@@ -184,7 +188,7 @@ def _container_as_declared(root: dict[str, Any], location: ParameterLocation) ->
 def _require_unless_forbidden(obj: dict[str, Any], leaf: str, bundled: object) -> None:
     """Mark `leaf` as required on `obj` unless `obj` forbids it as an undeclared property."""
     if not _forbids_path(obj, (leaf,), bundled, {}):
-        _ensure_required_in_object(obj, leaf)
+        _ensure_required_in_object(_node_declaring(obj, leaf, bundled), leaf)
 
 
 def _is_object_schema(schema: dict[str, Any]) -> bool:
@@ -194,19 +198,24 @@ def _is_object_schema(schema: dict[str, Any]) -> bool:
     return "properties" in schema or "required" in schema
 
 
-def _collect_object_targets(schema: dict[str, Any]) -> list[dict[str, Any]]:
+def _collect_object_targets(schema: dict[str, Any], bundled: object) -> list[dict[str, Any]]:
     """Root + every object branch of `oneOf`/`anyOf`/`allOf` worth descending into."""
-    schema = resolve_ref_in_own_bundle(schema)
+    nodes = list(iter_composed(schema, bundled, ()))
     targets: list[dict[str, Any]] = []
-    if _is_object_schema(schema):
-        targets.append(schema)
-    for keyword in ("oneOf", "anyOf", "allOf"):
-        branches = schema.get(keyword)
-        if isinstance(branches, list):
-            for branch in branches:
-                if isinstance(branch, dict) and _is_object_schema(branch):
-                    targets.append(branch)
+    if any(_is_object_schema(node) for node in nodes):
+        # The keywords next to a `$ref` and its target describe one object.
+        targets.append(next(node for node in nodes if not is_bare_reference(node)))
+    for node in nodes:
+        for branch in iter_branches(node, ("oneOf", "anyOf", "allOf")):
+            if isinstance(branch, dict) and _is_object_schema(branch):
+                targets.append(branch)
     return targets
+
+
+def _node_declaring(schema: dict[str, Any], name: str | int, bundled: object) -> dict[str, Any]:
+    """The schema, among `schema` and its reference targets, that declares `name`; the last one when none does."""
+    nodes = list(iter_composed(schema, bundled, ()))
+    return next((node for node in nodes if name in (node.get("properties") or {})), nodes[-1])
 
 
 def _ensure_required_in_object(obj: dict[str, Any], leaf: str) -> None:
@@ -240,18 +249,18 @@ def _require_leaf(schema: dict[str, Any], path: ParameterPath, bundled: object) 
     *prefix, leaf = path
     assert isinstance(leaf, str)
     if any(isinstance(step, int) for step in prefix):
-        for target in _walk_to_properties(schema, tuple(prefix), bundled):
+        for target in _walk(schema, tuple(prefix), bundled)[1]:
             _require_unless_forbidden(target, leaf, bundled)
         return
-    current = schema
-    for step in prefix:
+    current = _node_declaring(schema, path[0], bundled)
+    for step, following in pairwise(path):
         assert isinstance(step, str)
         properties = current.setdefault("properties", {})
         nested = properties.get(step)
         if not isinstance(nested, dict):
             nested = {"type": "object", "properties": {}}
             properties[step] = nested
-        current = resolve_bundled_ref(nested, bundled)
+        current = _node_declaring(nested, following, bundled)
     _ensure_required_in_object(current, leaf)
 
 
@@ -286,12 +295,14 @@ def _walk_to_property(
 ) -> tuple[ParameterPath, dict[str, Any]] | None:
     """Descend `schema` along `path`; return the path with array steps as integers and the first leaf prop dict."""
     typed_path, leaves = _walk(schema, path, bundled)
-    return (typed_path, leaves[0]) if leaves else None
+    return (typed_path, resolve_bundled_ref(leaves[0], bundled)) if leaves else None
 
 
 def _walk_to_properties(schema: dict[str, Any], path: ParameterPath, bundled: object) -> list[dict[str, Any]]:
     """Descend `schema` along `path`; return every leaf prop dict a value at that path must satisfy."""
-    return _walk(schema, path, bundled)[1]
+    leaves = (resolve_bundled_ref(leaf, bundled) for leaf in _walk(schema, path, bundled)[1])
+    # Branches sharing one component resolve to the same dict; keep it once.
+    return list({id(leaf): leaf for leaf in leaves}.values())
 
 
 def _walk(schema: dict[str, Any], path: ParameterPath, bundled: object) -> tuple[ParameterPath, list[dict[str, Any]]]:
@@ -301,7 +312,7 @@ def _walk(schema: dict[str, Any], path: ParameterPath, bundled: object) -> tuple
     """
     if not path:
         return path, []
-    current = [resolve_bundled_ref(schema, bundled)]
+    current = [schema]
     typed_path: list[str | int] = []
     for step in path:
         name = str(step)
@@ -309,29 +320,30 @@ def _walk(schema: dict[str, Any], path: ParameterPath, bundled: object) -> tuple
         if found:
             typed_path.append(name)
         elif isinstance(step, int) or is_array_index(step):
-            found = [node["items"] for node in current if isinstance(node.get("items"), dict)]
+            nodes = [node for root in current for node in iter_composed(root, bundled, ())]
+            found = [node["items"] for node in nodes if isinstance(node.get("items"), dict)]
             typed_path.append(int(step))
         else:
             typed_path.append(step)
-        # Branches sharing one component resolve to the same dict; keep it once.
-        current = list({id(leaf): leaf for leaf in (resolve_bundled_ref(nested, bundled) for nested in found)}.values())
+        current = list({id(nested): nested for nested in found}.values())
     return tuple(typed_path), current
 
 
 def _declared_properties(node: dict[str, Any], name: str, bundled: object, seen: set[int]) -> list[dict[str, Any]]:
-    node = resolve_bundled_ref(node, bundled)
-    if id(node) in seen:
-        return []
-    seen.add(id(node))
-    properties = node.get("properties")
-    declared = properties.get(name) if isinstance(properties, dict) else None
-    if isinstance(declared, dict):
-        return [declared]
-    # Any `oneOf`/`anyOf` branch may match, so each declaring branch gets the constraint; `allOf` repeats are harmless.
-    found = []
-    for branch in iter_branches(node, ("allOf", "oneOf", "anyOf")):
-        if isinstance(branch, dict):
-            found.extend(_declared_properties(branch, name, bundled, seen))
+    found: list[dict[str, Any]] = []
+    for part in iter_composed(node, bundled, ()):
+        if id(part) in seen:
+            break
+        seen.add(id(part))
+        properties = part.get("properties")
+        declared = properties.get(name) if isinstance(properties, dict) else None
+        if isinstance(declared, dict):
+            found.append(declared)
+            continue
+        # Any `oneOf`/`anyOf` branch may match, so each declaring branch gets the constraint; `allOf` repeats are harmless.
+        for branch in iter_branches(part, ("allOf", "oneOf", "anyOf")):
+            if isinstance(branch, dict):
+                found.extend(_declared_properties(branch, name, bundled, seen))
     return found
 
 
@@ -350,10 +362,11 @@ def _observed_properties(
     """Every property schema the observations are about, paired with its observation."""
     if not isinstance(schema, dict):
         return
-    targets = _collect_object_targets(schema)
+    bundled = schema.get(BUNDLE_STORAGE_KEY)
+    targets = _collect_object_targets(schema, bundled)
     for observation in observations:
         for target in targets:
-            for prop in _walk_to_properties(target, observation.parameter_path, schema.get(BUNDLE_STORAGE_KEY)):
+            for prop in _walk_to_properties(target, observation.parameter_path, bundled):
                 yield observation, prop
 
 
@@ -629,15 +642,14 @@ class RequiredFieldAdjustment:
         if not isinstance(schema, dict):
             return schema
 
-        targets = _collect_object_targets(schema)
+        bundled = schema.get(BUNDLE_STORAGE_KEY)
+        targets = _collect_object_targets(schema, bundled)
         if not targets:
             return schema
 
-        bundled = schema.get(BUNDLE_STORAGE_KEY)
-        root = resolve_ref_in_own_bundle(schema)
         for observation in observations:
             path = observation.parameter_path
-            for target in _targets_allowing_path(location, root, targets, path, bundled):
+            for target in _targets_allowing_path(location, schema, targets, path, bundled):
                 _require_leaf(target, path, bundled)
 
         return schema
@@ -660,7 +672,10 @@ class UnexpectedPropertyAdjustment:
         if not isinstance(schema, dict):
             return schema
 
-        targets = _collect_object_targets(schema)
+        bundled = schema.get(BUNDLE_STORAGE_KEY)
+        targets = [
+            node for target in _collect_object_targets(schema, bundled) for node in iter_composed(target, bundled, ())
+        ]
         if not targets:
             return schema
 
@@ -706,14 +721,17 @@ class AdditionalPropertiesAdjustment:
         bundled = schema.get(BUNDLE_STORAGE_KEY)
         for observation in observations:
             path = observation.parameter_path
-            for root in [schema] if not path else _walk_to_properties(schema, path, bundled):
+            for root in [schema] if not path else _walk(schema, path, bundled)[1]:
                 # A closed `allOf` branch would forbid the properties its siblings declare.
-                all_of = resolve_ref_in_own_bundle(root).get("allOf")
-                siblings = {id(branch) for branch in all_of} if isinstance(all_of, list) else set()
-                for target in _collect_object_targets(root):
+                siblings = {
+                    id(branch)
+                    for node in iter_composed(root, bundled, ())
+                    for branch in iter_branches(node, ("allOf",))
+                }
+                for target in _collect_object_targets(root, bundled):
                     if id(target) not in siblings:
                         # Closing an object that composes through `allOf` must keep the properties its branches declare.
-                        if isinstance(target.get("allOf"), list):
+                        if isinstance(target.get("allOf"), list) or "$ref" in target:
                             properties = target.setdefault("properties", {})
                             if isinstance(properties, dict):
                                 for node in iter_composed(target, bundled, ("allOf",)):

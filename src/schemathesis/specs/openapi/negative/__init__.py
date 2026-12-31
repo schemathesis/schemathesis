@@ -23,7 +23,7 @@ from schemathesis.core.jsonschema import (
     STANDARD_FORMATS,
     VALIDATED_FORMATS_BY_DRAFT,
     property_schemas,
-    resolve_ref_keeping_bundle,
+    resolve_bare_ref_keeping_bundle,
     schema_with_bundle,
     supplemental_formats,
 )
@@ -243,7 +243,7 @@ def accepts_every_value(
         return any(accepted.covers(reading) is canonical.Containment.YES for reading in canonical_readings)
 
     try:
-        schema = resolve_ref_keeping_bundle(deepclone(schema))
+        schema = resolve_bare_ref_keeping_bundle(deepclone(schema))
         for node in iter_objects(schema):
             pattern = node.get("pattern")
             if isinstance(pattern, str) and matches_every_string(pattern):

@@ -2627,6 +2627,23 @@ def test_parameter_accepting_any_text_leaves_nothing_to_negate(ctx, location, sc
             pass
 
 
+def test_limit_next_to_reference_is_negated(ctx):
+    code = {"$ref": "#/components/schemas/Text", "type": "string", "maxLength": 2}
+    operation = ctx.openapi.load_operation(
+        "GET /items",
+        {"parameters": [ctx.openapi.parameter("query", "code", code)]},
+        version="3.1.0",
+        components={"schemas": {"Text": {"type": "string"}}},
+    )
+    operation.schema.config.generation.update(allow_extra_parameters=False)
+    codes = [
+        case.query["code"]
+        for case in generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 10)
+        if "code" in case.query
+    ]
+    assert codes and all(len(str(code)) > 2 for code in codes), codes
+
+
 LIMIT_HEADER = {"name": "X-Limit", "in": "header", "required": True, "schema": {"type": "integer"}}
 LIMIT_QUERY = {"name": "limit", "in": "query", "required": True, "schema": {"type": "integer"}}
 

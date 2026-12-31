@@ -25,6 +25,7 @@ from schemathesis.core.errors import (
 from schemathesis.core.jsonschema import (
     CANONICALIZE_DRAFT_BY_VALIDATOR,
     collect_object_properties,
+    resolve_bare_ref_keeping_bundle,
     resolve_bundled_ref,
     resolve_ref_keeping_bundle,
 )
@@ -558,13 +559,19 @@ def _accept_any_value_for(
 ) -> dict[str, Any]:
     """`schema` with `names` accepting any value wherever it or its `allOf` branches declare them."""
     visited = set() if visited is None else visited
-    resolved = resolve_bundled_ref(schema, bundled)
-    if id(resolved) in visited:
+    target = resolve_bundled_ref(schema, bundled)
+    if len(schema) == 1:
+        schema = target
+    if id(schema) in visited:
         # Every branch applies to the same value, so repeating one adds nothing.
         return {}
-    visited.add(id(resolved))
-    result = _accept_any_value_in_properties(resolved, names)
-    branches = resolved.get("allOf")
+    visited.add(id(schema))
+    result = _accept_any_value_in_properties(schema, names)
+    branches = schema.get("allOf")
+    if target is not schema:
+        del result["$ref"]
+        # The target applies together with the keywords next to the reference.
+        branches = [target, *(branches if isinstance(branches, list) else [])]
     if isinstance(branches, list):
         result["allOf"] = [
             _accept_any_value_for(branch, names, bundled, visited) if isinstance(branch, dict) else branch
@@ -591,9 +598,9 @@ def _build_form_strategy_with_encoding(
 
     `None` without a registered strategy or a comma-separated list of content types.
     """
-    schema = resolve_ref_keeping_bundle(as_object_schema(parameter.optimized_schema))
+    schema = resolve_bare_ref_keeping_bundle(as_object_schema(parameter.optimized_schema))
     # A schema composing its properties through `allOf` may leave `type` to its branches.
-    if schema.get("type", "object") != "object":
+    if resolve_ref_keeping_bundle(schema).get("type", "object") != "object":
         return None
 
     properties, _ = collect_object_properties(schema)

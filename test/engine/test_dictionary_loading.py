@@ -12,9 +12,11 @@ from schemathesis.engine.run import PhaseName
 from schemathesis.engine.run.dictionary_loading import DictionaryLoad
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.hypothesis.examples import generate_many
+from test.apps.builders import flask_app
 from test.apps.catalog.graphql import bookstore
 from test.apps.catalog.grpc.descriptors import load as load_grpc
 from test.apps.catalog.openapi import nested
+from test.apps.fragments import handlers, schemas
 from test.utils import EventStream
 
 PARENTS = {"from-operation": "GET /api/parents", "pointer": "/data/*/id", "parameters": {"query.limit": 100}}
@@ -414,6 +416,23 @@ def test_parent_and_child_in_any_location_come_from_the_same_listing(ctx, path, 
     pairs = set(_read_cases(ctx, path, method, read_pair, {"dictionary": "children"}))
     assert pairs <= PAIRS
     assert len({parent for parent, _ in pairs}) == 2
+
+
+# The API lists integer parent IDs, while the referenced schema declares `type: string`.
+def test_fetched_values_reach_body_field_with_keywords_next_to_reference(ctx):
+    parent_id = {"$ref": "#/components/schemas/ParentId", "description": "Who gets the message"}
+    body = {"type": "object", "properties": {"parentId": parent_id}, "required": ["parentId"]}
+    app = flask_app(
+        {**schemas.parents_with_children(), "/api/messages": {"post": {"requestBody": ctx.openapi.request_body(body)}}},
+        handlers.register_parents_with_children,
+        version="3.1.0",
+        components={"schemas": {"ParentId": {"type": "string"}}},
+    )
+    config = {"dictionaries": {"parents": PARENTS}, "parameters": {"body.parentId": {"dictionary": "parents"}}}
+    schema = ctx.openapi.load_app_schema(app, config=SchemathesisConfig.from_dict(config))
+    _run_setup(schema)
+    cases = generate_many(schema["/api/messages"]["POST"].as_strategy(), 10)
+    assert {case.body["parentId"] for case in cases} <= {"1", "2", "3"}
 
 
 # Only parent `1` fits `parentId`, and only the first child of each parent fits `childId`.
