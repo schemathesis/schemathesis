@@ -3210,11 +3210,13 @@ UNIQUE_ARRAY_ITEMS = [
         "required": ["id", "name"],
     },
     {},
+    # 500 values, as many as the arrays need.
+    {"type": "integer", "minimum": 1, "maximum": 500},
 ]
 
 
 # Distinct elements past what one draw holds have to come from more than one draw.
-@pytest.mark.parametrize("items", UNIQUE_ARRAY_ITEMS, ids=["object", "any"])
+@pytest.mark.parametrize("items", UNIQUE_ARRAY_ITEMS, ids=["object", "any", "every-integer"])
 def test_positive_unique_array_with_a_large_min_items(ctx_factory, items):
     schema = {"type": "array", "items": items, "uniqueItems": True, "minItems": 500}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
@@ -3223,22 +3225,7 @@ def test_positive_unique_array_with_a_large_min_items(ctx_factory, items):
     assert_conform(values, schema)
 
 
-def test_distinct_array_with_an_uncacheable_annotation(ctx_factory):
-    schema = {
-        "type": "array",
-        "items": {"type": "integer"},
-        "examples": [b"not-json"],
-        "uniqueItems": True,
-        "minItems": 65,
-    }
-    ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.POSITIVE])
-
-    values = ctx._distinct_array(schema, 65)
-
-    assert (len(values), len(set(values))) == (65, 65)
-
-
-@pytest.mark.parametrize("items", UNIQUE_ARRAY_ITEMS, ids=["object", "any"])
+@pytest.mark.parametrize("items", UNIQUE_ARRAY_ITEMS, ids=["object", "any", "every-integer"])
 def test_negative_unique_array_one_short_of_a_large_min_items(ctx_factory, items):
     schema = {"type": "array", "items": items, "uniqueItems": True, "minItems": 500}
     ctx = ctx_factory(location=ParameterLocation.BODY, generation_modes=[GenerationMode.NEGATIVE])
@@ -3385,19 +3372,6 @@ def test_all_of_with_one_branch_covers_the_same_values_as_the_branch(ctx_factory
         for schema in (branch, {"allOf": [branch], **extra})
     ]
     assert wrapped == alone
-
-
-# 80 strings match the pattern, so batches of 64 fill up but no draw ever reaches `minItems` of 100.
-def test_unique_array_min_items_past_its_item_domain_is_unsatisfiable(ctx_factory):
-    schema = {
-        "type": "array",
-        "items": {"type": "string", "pattern": "^[a-h][0-9]$"},
-        "uniqueItems": True,
-        "minItems": 100,
-    }
-    ctx = ctx_factory(location=ParameterLocation.BODY, validator_cls=jsonschema_rs.Draft202012Validator)
-    with pytest.raises(Unsatisfiable):
-        ctx._distinct_array(schema, 100)
 
 
 # Branches pin the same property to incompatible schemas; values must leave that property out.

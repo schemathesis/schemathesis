@@ -23,22 +23,9 @@ Schemathesis dev
 _________________________________ POST /items __________________________________
 Failed Health Check
 
-Minimum possible example is too large for request body (application/json)
-Schema:
+Minimum possible example is too large for this operation
 
-{
-    "items": {
-        "items": {
-            "pattern": "^[a-f]{20}$",
-            "type": "string"
-        },
-        "minItems": 20,
-        "type": "array"
-    },
-    // Output truncated...
-}
-
-This usually means:
+Unable to identify the specific parameter. Common causes:
   - Arrays with large minimum size (e.g., minItems: 100)
   - Many required properties with their own large minimums
   - Nested structures that multiply size requirements
@@ -52,8 +39,7 @@ Need more help?
 
 API Operations:
   Selected: 1/1
-  Tested: 0
-  Errored: 1
+  Tested: 1
 
 Test Phases:
   ⏭  Examples (disabled)
@@ -65,7 +51,7 @@ Errors:
   🚫 Failed Health Check: 1
 
 Test cases:
-  No test cases were generated
+  N generated, N passed
 
 Seed: 42
 

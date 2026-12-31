@@ -6,13 +6,24 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from decimal import Decimal
 from functools import lru_cache
-from typing import Any, overload
+from typing import Any, TypeVar, cast, overload
 
 import jsonschema_rs
 
 from schemathesis.core.jsonschema.types import JsonValue
 
 deepclone = jsonschema_rs.canonical.schema.clone
+
+T = TypeVar("T")
+
+
+def separate_copy(value: T) -> T:
+    """A copy of a container; other values cannot be edited in place."""
+    if isinstance(value, (dict, list)):
+        return deepclone(value)
+    if isinstance(value, tuple):
+        return cast("T", tuple(separate_copy(item) for item in value))
+    return value
 
 
 # Any character but braces may appear in a placeholder name, including `.`, `:`, `!` and `[`.

@@ -57,6 +57,7 @@
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
 - Coverage phase hanging or missing boundary-length strings for patterns with groups of different lengths, like `^([a-z]|%[0-9]{2})*$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.
+- `Failed Health Check` errors or skipped operations on schemas with many required properties or array items.
 - `Unsupported type: 'Binary'` errors on `oneOf` with `$ref` branches containing `format: binary`.
 - Numbers and booleans in `enum` or `const` ignored for header and cookie parameters without `type`.
 - Coverage phase skipping blank numeric parameters, like `?limit=`, depending on which operation runs first.

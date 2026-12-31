@@ -21,7 +21,7 @@ from hypothesis.strategies._internal.lazy import unwrap_strategies
 from jsonschema_rs import canonical
 
 from schemathesis.config import OutputConfig
-from schemathesis.core import INTERNAL_BUFFER_SIZE, MAX_DRAWN_ARRAY_ITEMS, MAX_STRING_LENGTH
+from schemathesis.core import INTERNAL_BUFFER_SIZE, MAX_STRING_LENGTH
 from schemathesis.core.errors import (
     InvalidSchema,
     UnsupportedRegexPattern,
@@ -49,9 +49,9 @@ from schemathesis.core.jsonschema.patterns import (
     update_quantifier,
 )
 from schemathesis.core.output import truncate_json
-from schemathesis.core.transforms import deepclone
 from schemathesis.core.validation import has_surrounding_whitespace
 from schemathesis.generation.jsonschema.context import Alphabet, StrategyContext
+from schemathesis.generation.jsonschema.required_values import dictionaries_of, lists_of, subsets_of, tuples_of
 from schemathesis.transport.serialization import Binary, binary_as_text, contains_binary
 
 if TYPE_CHECKING:
@@ -137,21 +137,23 @@ class _Node(DeferredStrategy):
     # Without this, a schema used in many places, or by itself, repeats its whole strategy at every use, and Hypothesis
     # error messages grow too large to read.
 
-    def __init__(self, strategy: SearchStrategy[JsonValue], kind: canonical.CanonicalKind, recursive: bool) -> None:
+    def __init__(
+        self, strategy: SearchStrategy[JsonValue], schema: jsonschema_rs.CanonicalSchema, recursive: bool
+    ) -> None:
         super().__init__(lambda: strategy)
-        self.kind = kind
+        self.schema = schema
         # Whether a value from here can contain itself again, so nesting has no fixed limit.
         self.recursive = recursive
 
     def __repr__(self) -> str:
-        return f"schema({self.kind.value})"
+        return f"schema({self.schema.kind.value})"
 
 
 def from_schema(schema: jsonschema_rs.CanonicalSchema, ctx: StrategyContext) -> _Node:
     cached = ctx.cache.get(schema)
     if cached is None:
         strategy, recursive = _build_and_track_cycles(partial(_build, schema, ctx), ctx)
-        cached = _Node(strategy, schema.kind, recursive)
+        cached = _Node(strategy, schema, recursive)
         ctx.cache[schema] = cached
     elif cached.recursive:
         ctx.cyclic = True
@@ -541,12 +543,6 @@ def _array(
     drawn = _leaf_when_deep(_sized_list(element, view.distinctness, kwargs), leaf)
     if kwargs and ctx.building_cycle:
         drawn = _ListsOrEmpty(element, drawn)
-    if all_distinct:
-        return drawn
-    if min_size > MAX_DRAWN_ARRAY_ITEMS and (max_items is None or max_items >= min_size):
-        # Each item uses several random choices, so a large minimum can exceed one draw's buffer. Repeating one item
-        # stays small.
-        return st.one_of(element.map(lambda item: _copies(item, min_size)), drawn)
     return drawn
 
 
@@ -574,10 +570,29 @@ def _sized_list(
     element: SearchStrategy[JsonValue], distinctness: canonical.Distinctness, bounds: _SizeBounds
 ) -> SearchStrategy[JsonValue]:
     if distinctness is canonical.Distinctness.ALL_DISTINCT:
-        return st.lists(element, unique_by=json_identity, **bounds)
+        return _items(element, bounds, unique=True)
     if distinctness is canonical.Distinctness.SOME_REPEATED:
-        return st.lists(element, **bounds).map(_with_repeat)
-    return st.lists(element, **bounds)
+        return _items(element, bounds, unique=False).map(_with_repeat)
+    return _items(element, bounds, unique=False)
+
+
+def _items(element: SearchStrategy[JsonValue], bounds: _SizeBounds, *, unique: bool) -> SearchStrategy[list[JsonValue]]:
+    return lists_of(element, key=json_identity, is_unique=unique, listed=partial(_listed_values, element), **bounds)
+
+
+def _listed_values(element: SearchStrategy[JsonValue]) -> list[JsonValue] | None:
+    """Every value of the item, or `None` when there are too many to list."""
+    if not isinstance(element, _Node):
+        return None
+    view = element.schema.view()
+    if isinstance(view, canonical.EnumView):
+        return cast("list[JsonValue]", view.values)
+    if not isinstance(view, canonical.IntegerView) or view.minimum is None or view.maximum is None:
+        return None
+    if view.maximum - view.minimum > 2 * INTERNAL_BUFFER_SIZE:
+        # The longest array takes under half of them, so random values reach it quickly.
+        return None
+    return list(filter(_validator(element.schema), range(view.minimum, view.maximum + 1)))
 
 
 def _with_prefix_and_contains(
@@ -734,7 +749,9 @@ def _arrays_for_layout(
     # Skip an empty prefix: an empty `st.tuples` still costs a draw.
     parts: list[SearchStrategy[Sequence[JsonValue]]] = []
     if layout.entries:
-        parts.append(st.tuples(*[from_schema(entry, ctx) for entry in layout.entries]))
+        entries = [from_schema(entry, ctx) for entry in layout.entries]
+        # Copies of one value would repeat in a unique array.
+        parts.append(st.tuples(*entries) if all_distinct else tuples_of(entries))
     parts.extend(
         _rule_matches(placement, ctx, unique=all_distinct)
         for placement in layout.placements
@@ -748,11 +765,10 @@ def _arrays_for_layout(
     if max_items is not None:
         kwargs["max_size"] = max_items - fixed
     # `unique_by` keeps tail items distinct; the filter in `_array_from_parts` catches duplicates across parts.
-    unique_by = json_identity if all_distinct else None
-    drawn = st.lists(tail, unique_by=unique_by, **kwargs)
+    drawn = _items(tail, kwargs, unique=all_distinct)
     if nests and min_size != kwargs.get("max_size"):
         # Every tail item above the minimum adds another nesting level.
-        drawn = _LeafWhenDeep(drawn, st.lists(tail, unique_by=unique_by, min_size=min_size, max_size=min_size))
+        drawn = _LeafWhenDeep(drawn, _items(tail, {"min_size": min_size, "max_size": min_size}, unique=all_distinct))
     if max_items is not None and ctx.building_cycle:
         drawn = _ListsOrEmpty(tail, drawn)
     parts.append(drawn)
@@ -991,9 +1007,7 @@ def _rule_matches(placement: _RulePlacement, ctx: StrategyContext, *, unique: bo
         # Canonicalization missed a contradiction: no value matches the rule, so this layout has no valid array. Other
         # layouts or other branches may still work.
         return st.nothing()
-    repeated = st.lists(
-        element, min_size=count, max_size=count + placement.extra, unique_by=json_identity if unique else None
-    )
+    repeated = _items(element, {"min_size": count, "max_size": count + placement.extra}, unique=unique)
     try:
         repeated.validate()
     except InvalidArgument as exc:
@@ -1116,13 +1130,6 @@ def _parts_unique(parts: tuple[Sequence[JsonValue], ...]) -> bool:
             return False
         seen |= keys
     return True
-
-
-def _copies(item: JsonValue, length: int) -> list[JsonValue]:
-    # A shared container would let an edit at one index show up at every other.
-    if isinstance(item, (dict, list)):
-        return [deepclone(item) for _ in range(length)]
-    return [item] * length
 
 
 def _can_repeat(view: jsonschema_rs.canonical.ArrayView) -> bool:
@@ -1286,7 +1293,7 @@ def _keyed_object(
     high = len(keys) if max_properties is None else min(len(keys), max_properties - len(required))
     # A coin flip per optional key would include half of them, and that grows at every nesting level. Built once here,
     # not once per generated value.
-    picker = st.sets(st.sampled_from(keys), min_size=low, max_size=high) if keys else None
+    picker = subsets_of(keys, min_size=low, max_size=high) if keys else None
     # One strategy per chosen key set, reused across draws; building one per value repeats Hypothesis' validation.
     object_for = lru_cache(maxsize=64)(partial(_fixed_object, required, optional))
     if extra is not None and minimum == 0 and max_properties is None:
@@ -1439,7 +1446,7 @@ class _ExtraEntries(st.SearchStrategy):
         self.entries = entries
         self.low = low
         # Unique by `itemgetter(0)`, so a repeated key is rejected before its value is generated.
-        self.collected = st.lists(entries, unique_by=itemgetter(0), min_size=low, max_size=high).map(dict)
+        self.collected = lists_of(entries, key=itemgetter(0), is_unique=True, min_size=low, max_size=high).map(dict)
 
     def calc_is_empty(self, recur: Callable[[SearchStrategy], bool]) -> bool:
         # No key can be generated; with a minimum that is an error, otherwise there are no extra keys.
@@ -1537,7 +1544,7 @@ def _fixed_object(
     optional: dict[str, SearchStrategy[JsonValue]],
     chosen: tuple[str, ...],
 ) -> SearchStrategy[dict[str, JsonValue]]:
-    return st.fixed_dictionaries({**required, **{key: optional[key] for key in chosen}})
+    return dictionaries_of({**required, **{key: optional[key] for key in chosen}})
 
 
 @st.composite

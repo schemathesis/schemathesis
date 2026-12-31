@@ -18,7 +18,6 @@ class GenerationSession:
     __slots__ = (
         "_lock",
         "_pinned",
-        "distinct_elements",
         "draw_outcomes",
         "format_validators",
         "pattern_strategies",
@@ -36,7 +35,6 @@ class GenerationSession:
         self.schemas_without_examples: BoundedCache = BoundedCache(maxsize=4096)
         self.prepared_bundles: BoundedCache = BoundedCache(maxsize=64)
         self.draw_outcomes: BoundedCache = BoundedCache(maxsize=128)
-        self.distinct_elements: BoundedCache = BoundedCache(maxsize=16)
         self.pattern_strategies: BoundedCache = BoundedCache(maxsize=128)
         self.bundles_without_dynamic_refs: BoundedCache = BoundedCache(maxsize=64)
         # `(path, method)` pairs already probed with an undeclared method, so each path gets one probe per method.
@@ -67,7 +65,6 @@ class GenerationSession:
         self.schemas_without_examples.clear()
         self.prepared_bundles.clear()
         self.draw_outcomes.clear()
-        self.distinct_elements.clear()
         self.pattern_strategies.clear()
         self.bundles_without_dynamic_refs.clear()
         with self._lock:
