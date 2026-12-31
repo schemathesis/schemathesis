@@ -358,7 +358,9 @@ class OpenApiExtraDataSource(ExtraDataSource):
         self.requirements = requirements
         self.inputs_by_label = inputs_by_label if inputs_by_label is not None else {}
         self.created_keys_by_label = created_keys_by_label if created_keys_by_label is not None else {}
+        # Spreads single picks, so operations that run side by side get different resources.
         self.usage_tracker = VariantUsageTracker()
+        self._operation_usage_trackers: dict[str, VariantUsageTracker] = {}
         self.semantic_index = semantic_index
         self.semantic_eligible_operations = semantic_eligible_operations
         # Operations whose strategies bind captured variants at build time (consumer side).
@@ -379,6 +381,14 @@ class OpenApiExtraDataSource(ExtraDataSource):
             if location == ParameterLocation.BODY and "/" in name:
                 path = tuple(split_body_key(name))
                 self._nested_body_requirements.setdefault(label, []).append((path, requirement))
+
+    def operation_usage_tracker(self, operation: APIOperation) -> VariantUsageTracker:
+        """Use of captured values by one operation, as values that only others drew are still new to it."""
+        tracker = self._operation_usage_trackers.get(operation.label)
+        if tracker is None:
+            # Workers may get here together; all of them end up with the same tracker.
+            tracker = self._operation_usage_trackers.setdefault(operation.label, VariantUsageTracker())
+        return tracker
 
     # Opaque repr so Hypothesis' argument rendering never walks the live pool that concurrent workers mutate.
     def _repr_pretty_(self, *args: Any, **kwargs: Any) -> None: ...
@@ -885,7 +895,7 @@ class OpenApiExtraDataSource(ExtraDataSource):
             resource_params = dict(case.path_parameters)
 
         variant_key = jsonschema_rs.canonical.json.to_string(plain_str_values(resource_params))
-        self.usage_tracker.record_successful_delete(variant_key)
+        self.operation_usage_tracker(operation).record_successful_delete(variant_key)
 
         # Tombstone and evict the deleted resource; parents stay.
         target = self._deleted_resource(operation, case)

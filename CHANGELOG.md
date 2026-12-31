@@ -44,6 +44,7 @@
 - Fuzzing phase ending after about 30 requests on operations with varied XML responses.
 - `Cannot generate test data` errors after the API rejects an enum value inside a nested object.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
+- Fuzzing trying a known resource, like the authenticated user, in only one operation.
 - Startup hangs on schemas where many `oneOf`, `anyOf` or `allOf` branches refer to the same schemas.
 - Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
 - Runtime error in the examples phase on schemas with a boolean `required`, like `required: true`.
