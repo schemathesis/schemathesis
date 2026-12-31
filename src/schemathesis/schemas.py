@@ -32,6 +32,7 @@ from schemathesis.core.statistic import ApiStatistic, StatefulInference
 from schemathesis.core.time_budget import TimeBudget
 from schemathesis.core.transport import (
     HTTP_STATUS_CODES_BY_CLASS,
+    MISSING_RESOURCE_STATUSES,
     CallOutcome,
     HttpMethod,
     LowercaseHttpMethod,
@@ -882,7 +883,7 @@ class BaseSchema(Mapping):
         return http_status_class(status_code)
 
     def status_code_for(self, status_class: StatusClass) -> int:
-        """The status code the protocol responds with for a status class only one code stands for."""
+        """The status code that names a status class in the protocol."""
         return HTTP_STATUS_CODES_BY_CLASS[status_class]
 
     def response_status_code(self, response: Response) -> int:
@@ -943,7 +944,7 @@ class BaseSchema(Mapping):
                 return CallOutcome.ACCEPTED
         if is_uninformative_status(status_code):
             return CallOutcome.UNINFORMATIVE
-        if status_code == 404:
+        if status_code in MISSING_RESOURCE_STATUSES:
             return CallOutcome.UNREACHABLE
         if status_code == 409:
             return CallOutcome.CONFLICT

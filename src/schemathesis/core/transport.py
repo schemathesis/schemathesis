@@ -32,6 +32,8 @@ LOWERCASE_HTTP_METHODS: frozenset[LowercaseHttpMethod] = frozenset(get_args(Lowe
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 # Statuses for rejected credentials: gateways and frameworks whose first auth scheme has no challenge respond with 403.
 AUTH_REJECTION_STATUSES = frozenset({401, 403})
+# Statuses for a resource that does not exist.
+MISSING_RESOURCE_STATUSES = frozenset({404})
 
 
 def is_lowercase_http_method(value: str) -> TypeGuard[LowercaseHttpMethod]:
@@ -276,18 +278,21 @@ _CLIENT_ERRORS = frozenset(
         StatusClass.RATE_LIMITED,
     }
 )
-# HTTP status -> the class only it stands for.
-_HTTP_STATUS_CLASSES = {
-    401: StatusClass.UNAUTHENTICATED,
-    403: StatusClass.FORBIDDEN,
-    404: StatusClass.NOT_FOUND,
-    405: StatusClass.METHOD_NOT_ALLOWED,
-    409: StatusClass.CONFLICT,
-    429: StatusClass.RATE_LIMITED,
-    500: StatusClass.INTERNAL_ERROR,
-    501: StatusClass.NOT_IMPLEMENTED,
+# Status class -> the HTTP status that names it.
+HTTP_STATUS_CODES_BY_CLASS = {
+    StatusClass.UNAUTHENTICATED: 401,
+    StatusClass.FORBIDDEN: 403,
+    StatusClass.NOT_FOUND: 404,
+    StatusClass.METHOD_NOT_ALLOWED: 405,
+    StatusClass.CONFLICT: 409,
+    StatusClass.RATE_LIMITED: 429,
+    StatusClass.INTERNAL_ERROR: 500,
+    StatusClass.NOT_IMPLEMENTED: 501,
 }
-HTTP_STATUS_CODES_BY_CLASS = {status_class: code for code, status_class in _HTTP_STATUS_CLASSES.items()}
+_HTTP_STATUS_CLASSES = {
+    **{code: status_class for status_class, code in HTTP_STATUS_CODES_BY_CLASS.items()},
+    **dict.fromkeys(MISSING_RESOURCE_STATUSES, StatusClass.NOT_FOUND),
+}
 
 
 def http_status_class(status_code: int) -> StatusClass:

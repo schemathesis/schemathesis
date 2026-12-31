@@ -6,27 +6,18 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from schemathesis.config._diff_base import DiffBase, with_default_enabled
 from schemathesis.config._error import ConfigError
+from schemathesis.core.transport import AUTH_REJECTION_STATUSES, MISSING_RESOURCE_STATUSES
 
 if TYPE_CHECKING:
     from typing import Self
 
 NOT_A_SERVER_ERROR_EXPECTED_STATUSES = ["2xx", "3xx", "4xx"]
-NEGATIVE_DATA_REJECTION_EXPECTED_STATUSES = [
-    "400",
-    "401",
-    "403",
-    "404",
-    "405",
-    "406",
-    "409",
-    "414",
-    "415",
-    "422",
-    "428",
-    "429",
-    "5xx",
-]
-POSITIVE_DATA_ACCEPTANCE_EXPECTED_STATUSES = ["2xx", "3xx", "401", "403", "404", "409", "429", "5xx"]
+# Statuses that do not say whether the request data is valid, so neither data check fails on them.
+_DATA_INDEPENDENT_STATUSES = [*map(str, AUTH_REJECTION_STATUSES | MISSING_RESOURCE_STATUSES | {409, 429}), "5xx"]
+NEGATIVE_DATA_REJECTION_EXPECTED_STATUSES = sorted(
+    ["400", "405", "406", "414", "415", "422", "428", *_DATA_INDEPENDENT_STATUSES]
+)
+POSITIVE_DATA_ACCEPTANCE_EXPECTED_STATUSES = sorted(["2xx", "3xx", *_DATA_INDEPENDENT_STATUSES])
 MISSING_REQUIRED_HEADER_EXPECTED_STATUSES = ["400", "401", "403", "406", "415", "422"]
 
 

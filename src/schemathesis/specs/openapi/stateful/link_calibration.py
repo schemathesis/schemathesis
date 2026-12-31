@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.transport import AUTH_REJECTION_STATUSES
+from schemathesis.core.transport import AUTH_REJECTION_STATUSES, MISSING_RESOURCE_STATUSES
 from schemathesis.engine.link_calibration import LinkCalibrationState
 from schemathesis.specs.openapi.checks import resource_was_deleted
 
@@ -61,7 +61,7 @@ def record_link_outcome(
 
     if resource_was_deleted(recorder, step_input.case):
         return
-    if status in (404, 409):
+    if status in MISSING_RESOURCE_STATUSES or status == 409:
         return
     if not observations:
         calibration.record_unattributed(step_input.transition.id)
