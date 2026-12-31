@@ -14,7 +14,7 @@ from schemathesis.core.curl import get_excluded_headers
 from schemathesis.core.errors import get_request_error_extras
 from schemathesis.core.failures import Failure, FailureGroup, LabeledResponse, labeled_command
 from schemathesis.core.media_types import is_json, is_multipart
-from schemathesis.core.output.sanitization import sanitized_copy
+from schemathesis.core.output.sanitization import is_sensitive_name, sanitized_copy
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import UNRESOLVABLE, iter_decoded_pointer_segments
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     import requests
 
     from schemathesis.checks import CheckContext, CheckFunction
-    from schemathesis.config import ProjectConfig
+    from schemathesis.config import ProjectConfig, SanitizationConfig
     from schemathesis.engine.recorder import ScenarioRecorder
     from schemathesis.generation.case import Case
     from schemathesis.generation.stateful.state_machine import StepOutput
@@ -508,6 +508,16 @@ def _replay_sequence(
         return _errored_outcome(f"check evaluation failed - {exc}", elapsed=elapsed, step_outcomes=step_outcomes)
     if not check_outcomes:
         return _errored_outcome("recorded no checks to verify", elapsed=elapsed, step_outcomes=step_outcomes)
+    # Without credentials there was nothing to refuse, so a check that looks for this status has found its fix.
+    if (
+        rejected is not None
+        and rejected.number == checked_index + 1
+        and recorded_response is not None
+        and schema.classify_status(schema.response_status_code(checked.response)).is_auth_failure
+        and any(check.status is ReplayStatus.FIXED and check.name not in unclear_checks for check in check_outcomes)
+        and not _sends_credentials(checked.response.request, schema.config.output.sanitization)
+    ):
+        rejected = None
     if rejected is None:
         # Any request sent before a dropped one may have crashed the server.
         first_index = 0 if recorded_response is None else checked_index
@@ -954,6 +964,11 @@ _LOCATION_LABELS = {
 
 def _masked_names(masked: list[tuple[ParameterLocation, str]]) -> str:
     return ", ".join(f"`{name}` {_LOCATION_LABELS[location]}" for location, name in masked)
+
+
+def _sends_credentials(request: requests.PreparedRequest, config: SanitizationConfig) -> bool:
+    names = chain(request.headers, parse_qs(urlsplit(request.url or "").query, keep_blank_values=True))
+    return any(is_sensitive_name(name, config=config) for name in names)
 
 
 def _missing_credentials_message(missing: list[tuple[ParameterLocation, str]]) -> str:

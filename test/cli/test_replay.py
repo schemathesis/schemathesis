@@ -4112,6 +4112,52 @@ def test_replay_recorded_auth_failure_is_verified(
     assert crash_file.exists() is kept
 
 
+@pytest.mark.parametrize(
+    ("header", "credentials", "status", "expected"),
+    [
+        ("Authorization", (), 401, "FIXED"),
+        ("X-Tenant", (), 403, "FIXED"),
+        # The token may have expired, so the response does not show that the header is required.
+        ("X-Tenant", ("-H", "Authorization: Bearer token"), 401, "ERROR"),
+    ],
+    ids=["authorization", "custom-header", "credentials-sent"],
+)
+def test_replay_missing_header_refused_as_unauthorized(cli, app_runner, ctx, header, credentials, status, expected):
+    parameters = [{"name": header, "in": "header", "required": True, "schema": {"type": "string"}}]
+    app = ctx.openapi.make_flask_app({"/data": {"get": {"parameters": parameters}}})
+    is_required = [False]
+
+    @app.route("/data")
+    def data():
+        return {}, status if is_required[-1] and header not in request.headers else 200
+
+    cli.run(app_runner.openapi_url(app), "--phases=coverage", "--checks=missing_required_header", *credentials)
+    is_required.append(True)
+
+    result = cli.main("replay", *credentials)
+
+    assert _outcomes(result) == [(expected, "GET /data")], result.output
+
+
+def test_replay_ignored_auth_after_an_earlier_refused_step_is_errored(cli, app_runner, ctx, tmp_path, crash_factory):
+    app = ctx.openapi.make_flask_app(
+        {"/users": {"get": {}}, "/orders": {"get": {"security": [{"ApiKey": []}]}}},
+        components={"securitySchemes": {"ApiKey": {"type": "apiKey", "name": "X-Key", "in": "header"}}},
+    )
+    app.add_url_rule("/users", "users", lambda: ({}, 401))
+    app.add_url_rule("/orders", "orders", lambda: ({}, 401))
+    checks = [FailingCheck(name="ignored_auth")]
+    steps = [
+        Step(method="GET", path="/users", status=200),
+        Step(method="GET", path="/orders", status=200, checks=checks),
+    ]
+    _open_writer(tmp_path, app_runner.openapi_url(app)).write(crash_factory.chain(steps=steps))
+
+    result = cli.main("replay")
+
+    assert _outcomes(result) == [("ERROR", "GET /orders")], result.output
+
+
 def test_replay_ignored_auth_failure_is_fixed_once_credentials_are_enforced(cli, app_runner, ctx, tmp_path):
     app = ctx.openapi.make_flask_app(
         {
