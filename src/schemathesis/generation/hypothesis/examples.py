@@ -46,10 +46,10 @@ def can_generate(strategy: st.SearchStrategy) -> bool:
     return True
 
 
-def generate_many(strategy: st.SearchStrategy[T], max_examples: int) -> list[T]:
+def generate_many(strategy: st.SearchStrategy[T], max_examples: int, *, seed: int = 0) -> list[T]:
     """Up to `max_examples` values; past the first, which is the simplest one, they are random."""
     examples: list[T] = []
-    _add_examples(strategy, examples, None, max_examples)
+    _add_examples(strategy, examples, None, max_examples, seed)
     return examples
 
 
@@ -60,9 +60,14 @@ def add_single_example(
 
 
 def _add_examples(
-    strategy: st.SearchStrategy[T], examples: list[T], suppress_health_check: list | None, max_examples: int
+    strategy: st.SearchStrategy[T],
+    examples: list[T],
+    suppress_health_check: list | None,
+    max_examples: int,
+    seed: int = 0,
 ) -> None:
-    from hypothesis import given, seed, settings
+    import hypothesis
+    from hypothesis import given, settings
 
     applied_settings = settings(default_settings(), max_examples=max_examples)
     if suppress_health_check is not None:
@@ -77,6 +82,6 @@ def _add_examples(
     example_generating_inner_function._hypothesis_internal_database_key = b""  # type: ignore[attr-defined]
 
     # Seed strategy draws so `generate_one(strategy)` is deterministic across processes.
-    example_generating_inner_function = seed(0)(example_generating_inner_function)
+    example_generating_inner_function = hypothesis.seed(seed)(example_generating_inner_function)
 
     example_generating_inner_function()

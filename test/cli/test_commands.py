@@ -523,17 +523,7 @@ def test_suppress_health_check_under_ci_profile(ctx, cli, snapshot_cli, args):
         {
             "/items": {
                 "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {
-                            "type": "array",
-                            "minItems": 40,
-                            "items": {
-                                "type": "array",
-                                "minItems": 20,
-                                "items": {"type": "string", "pattern": "^[a-f]{20}$"},
-                            },
-                        }
-                    ),
+                    "requestBody": ctx.openapi.request_body({"type": "string", "format": "huge"}),
                 }
             }
         }
@@ -543,8 +533,17 @@ def test_suppress_health_check_under_ci_profile(ctx, cli, snapshot_cli, args):
     def items():
         return jsonify({})
 
+    hooks = ctx.write_pymodule(
+        """
+from hypothesis import strategies as st
+
+schemathesis.openapi.format("huge", st.text(alphabet="ab", min_size=20000, max_size=20001))
+"""
+    )
     assert (
-        cli.run_openapi_app(app, "--max-examples=2", "--phases=fuzzing", "--checks=not_a_server_error", *args)
+        cli.run_openapi_app(
+            app, "--max-examples=2", "--phases=fuzzing", "--checks=not_a_server_error", *args, hooks=hooks
+        )
         == snapshot_cli
     )
 

@@ -84,7 +84,7 @@ from schemathesis.core.jsonschema.types import (
     to_json_type_name,
 )
 from schemathesis.core.parameters import EXTRA_PROPERTY_LOCATIONS, HEADER_LOCATIONS, ParameterLocation
-from schemathesis.core.transforms import deepclone, encode_pointer_segment, jsonify_python_specific_types
+from schemathesis.core.transforms import deepclone, encode_pointer_segment, jsonify_python_specific_types, separate_copy
 from schemathesis.core.validation import (
     has_invalid_characters,
     is_latin_1_encodable,
@@ -818,53 +818,12 @@ class CoverageContext:
             return NOT_SET
         return candidate
 
-    def _distinct_array(self, schema: JsonSchemaObject, length: int) -> list[JsonValue]:
-        """An array of `length` distinct elements, gathered from small draws."""
-        batch_schema = {**schema, "type": "array", "minItems": MAX_DRAWN_ARRAY_ITEMS, "maxItems": MAX_DRAWN_ARRAY_ITEMS}
-        # Lengths around one boundary differ only in how many elements they take, so they share one set.
-        cache_key = self.draw_key(batch_schema)
-        cached = MISSING if cache_key is None else self.session.distinct_elements.get(cache_key)
-        # Draw again only when the set is too short for this length but reached the length it was drawn for.
-        if isinstance(cached, tuple) and (len(cached[0]) >= length or len(cached[0]) < cached[1]):
-            elements = cached[0]
-        else:
-            elements = self._draw_distinct(self._strategy_for(batch_schema), length)
-            if cache_key is not None:
-                self.session.distinct_elements[cache_key] = (elements, length)
-        if len(elements) < length:
-            raise Unsatisfiable
-        # A shared element would let one caller's edit show up in another array.
-        return [_separate_copy(element) for element in elements[:length]]
-
-    def _draw_distinct(self, batch: st.SearchStrategy[list[JsonValue]], length: int) -> list[JsonValue]:
-        """Up to this many distinct elements from batches of draws; fewer when the domain runs out."""
-        needed = -(-length // MAX_DRAWN_ARRAY_ITEMS)
-        # Draws overlap, so start with twice the batches this length needs.
-        budget = 2 * needed
-        elements: dict[object, JsonValue] = {}
-        while True:
-            batches: list[list[JsonValue]] = examples.generate_many(batch, max_examples=budget)
-            elements = {}
-            for drawn in batches:
-                for element in drawn:
-                    elements.setdefault(json_identity(element), element)
-            # Fewer batches than asked for means the domain ran out.
-            if len(elements) >= length or len(batches) < budget or not elements:
-                break
-            # Scale the budget by the yield so far; past four times the batches needed, the domain is running out.
-            budget = -(-budget * length * 3 // (2 * len(elements)))
-            if budget > 4 * needed:
-                break
-        return list(elements.values())
-
     def _array_of_copies(self, schema: JsonSchemaObject, length: int) -> list:
         """An array of `length` copies of one drawn element."""
         # Draw a one-element array: a bare element draw skips reconciling `pattern` with the configured alphabet.
         item = self.generate_from_schema({**schema, "type": "array", "minItems": 1, "maxItems": 1})[0]
         # A shared element would let one caller's edit show up at every other index.
-        if isinstance(item, (dict, list)):
-            return [deepclone(item) for _ in range(length)]
-        return [item] * length
+        return [separate_copy(item) for _ in range(length)]
 
     def _filled_object(self, schema: JsonSchemaObject, size: int) -> dict[str, Any]:
         """An object of `size` properties, padded with one drawn value under fresh names."""
@@ -881,7 +840,7 @@ class CoverageContext:
             if name in result or name in declared:
                 continue
             # A shared value would let one caller's edit show up under every other name.
-            result[name] = _separate_copy(filler)
+            result[name] = separate_copy(filler)
         return result
 
     def _long_string_matching(self, schema: JsonSchemaObject, length: int) -> str:
@@ -921,7 +880,7 @@ class CoverageContext:
             if cached is UNSATISFIABLE_RESULT:
                 raise Unsatisfiable
             if cached is not MISSING:
-                return _separate_copy(cached)
+                return separate_copy(cached)
         try:
             value = self._generate_from_schema_inner(schema)
         except Unsatisfiable:
@@ -931,7 +890,7 @@ class CoverageContext:
         if isinstance(value, list) and isinstance(schema, dict) and _honors_contains(schema):
             value = _ensure_contains_bounds(self, value, schema)
         if cache_key is not None:
-            self.session.values[cache_key] = _separate_copy(value)
+            self.session.values[cache_key] = separate_copy(value)
         return value
 
     def _generate_from_schema_inner(self, schema: JsonSchemaObject) -> Any:
@@ -1008,13 +967,11 @@ class CoverageContext:
         if not (
             (items is True or isinstance(items, dict))
             and "contains" not in schema
+            and not schema.get("uniqueItems")
             and (not isinstance(max_items, int) or max_items >= min_items)
         ):
             return NOT_SET
-        if schema.get("uniqueItems"):
-            built = self._distinct_array(schema, min_items)
-        else:
-            built = self._array_of_copies(schema, min_items)
+        built = self._array_of_copies(schema, min_items)
         # Elements satisfy `items` alone; an array failing positional, array or combinator keywords is drawn whole.
         if _is_strictly_valid(built, schema, self):
             return built
@@ -1401,11 +1358,6 @@ def _to_hashable_key(value: T) -> tuple[type, str | bytes | T]:
             serialized = jsonschema_rs.canonical.json.to_string(converted)
         return type(value), _digest(serialized)
     return type(value), value
-
-
-def _separate_copy(value: Any) -> Any:
-    """A copy of a container; other values cannot be edited in place."""
-    return deepclone(value) if isinstance(value, (dict, list)) else value
 
 
 def _canonical_json(value: object) -> str | None:
@@ -2089,7 +2041,7 @@ def _positive_matching_one_branch(
         ctx.session.values[cache_key] = value
     if value is not UNSATISFIABLE_RESULT:
         yield PositiveValue(
-            _separate_copy(value),
+            separate_copy(value),
             scenario=CoverageScenario.DEFAULT_POSITIVE_TEST,
             description="Valid value",
         )

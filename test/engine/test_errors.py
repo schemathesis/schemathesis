@@ -126,16 +126,14 @@ def test_custom_format_with_huge_minimum_reports_slow_parameter(ctx):
     assert statuses == [Status.ERROR]
 
 
-# Only an array repeating one item fits the generation limit, so at most two values do.
-def test_array_beyond_generation_limits_reports_failed_health_check(ctx):
+# The simplest value is small, and most others exceed the generation limit.
+def test_values_beyond_generation_limits_report_failed_health_check(ctx):
+    sizes = st.integers(min_value=0, max_value=99)
+    schemathesis.openapi.format("often-huge", sizes.flatmap(lambda size: st.text(min_size=30000 if size else 1)))
     app = ctx.openapi.make_flask_app(
         {
             "/items": {
-                "post": {
-                    "requestBody": ctx.openapi.request_body(
-                        {"type": "array", "items": {"type": "boolean"}, "minItems": 30000}
-                    ),
-                }
+                "post": {"requestBody": ctx.openapi.request_body({"type": "string", "format": "often-huge"})},
             }
         }
     )
