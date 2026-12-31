@@ -126,6 +126,9 @@
 - Runtime error on GraphQL responses with malformed `errors`, like a list of strings.
 - Runtime error in `ignored_auth` and `object_level_authorization` for WSGI apps passed via `--app`.
 - Runtime error on array parameters or response headers with a list of schemas under `items`.
+- False positive `positive_data_acceptance` and `negative_data_rejection` for `410` responses to requests for deleted resources.
+- False positive `missing_required_header` and `unsupported_method` for `410` responses to generated identifiers.
+- Missed `ensure_resource_availability` failures for created resources that respond with `410`.
 - Stopped runs and tracebacks on JSON responses or schemas nested too deeply for Python.
 - False positive `positive_data_acceptance` for non-ASCII property names in XML bodies.
 - False positive `negative_data_rejection` and `ignored_auth` with a login in the URL or netrc.

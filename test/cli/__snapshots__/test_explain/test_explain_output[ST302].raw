@@ -4,7 +4,7 @@ Stdout:
 ST302  Created resource not found
 checks ensure_resource_availability
 
-404 for a resource that an earlier successful `POST` created.
+404 or 410 for a resource that an earlier successful `POST` created.
 
   POST  /users        201  {"id": "u_42"}
   GET   /users/u_42   404

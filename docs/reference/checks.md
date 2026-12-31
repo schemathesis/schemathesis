@@ -215,7 +215,7 @@ Verifies the API properly rejects invalid input data. When Schemathesis generate
 - ST201 Schema-violating request accepted
 
 Invalid data should have been rejected
-Expected: 400, 401, 403, 404, 405, 406, 409, 414, 415, 422, 428, 429, 5xx
+Expected: 400, 401, 403, 404, 405, 406, 409, 410, 414, 415, 422, 428, 429, 5xx
 Invalid component: Missing `Accept-Language` at header
 ```
 
@@ -240,10 +240,10 @@ Verifies the API accepts valid request data. When Schemathesis generates schema-
 - ST202 Schema-valid request rejected
 
 Valid data should have been accepted
-Expected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx
+Expected: 2xx, 3xx, 401, 403, 404, 409, 410, 429, 5xx
 ```
 
-By default, `expected-statuses` includes `3xx/401/403/404/409/429/5xx` to account for redirects (e.g., to a sign-in page or an OAuth provider), authentication requirements, missing resources, conflicts (e.g., duplicate entries), rate limiting, and downstream failures.
+By default, `expected-statuses` includes `3xx/401/403/404/409/410/429/5xx` to account for redirects (e.g., to a sign-in page or an OAuth provider), authentication requirements, missing or deleted resources, conflicts (e.g., duplicate entries), rate limiting, and downstream failures.
 
 For GraphQL APIs, the check fails when the server rejects a valid query with a validation error. Rejections for exceeding the server's depth, cost, alias, directive or token limits do not count.
 
@@ -328,12 +328,12 @@ They need a multi-step scenario, so they run under `st run`'s stateful phase, `s
 
 Failure codes: [ST301](failures.md#st301).
 
-Detects when deleted resources remain accessible. After a successful `DELETE`, subsequent requests to the same resource should return `404 Not Found`.
+Detects when deleted resources remain accessible. After a successful `DELETE`, subsequent requests to the same resource should return `404 Not Found` or `410 Gone`.
 
 ```text
 - ST301 Deleted resource still available
 
-The API did not return a `HTTP 404 Not Found` response (got `HTTP 200 OK`)
+The API did not return a `HTTP 404 Not Found` or `HTTP 410 Gone` response (got `HTTP 200 OK`)
 for a resource that was previously deleted.
 ```
 
@@ -345,7 +345,7 @@ The failure message lists both the DELETE call and the subsequent operation for 
 
 Failure codes: [ST302](failures.md#st302).
 
-Verifies created resources are immediately accessible. After a successful `POST`, Schemathesis follows links to fetch the resource. The API should return the created resource, not `404 Not Found`.
+Verifies created resources are immediately accessible. After a successful `POST`, Schemathesis follows links to fetch the resource. The API should return the created resource, not `404 Not Found` or `410 Gone`.
 
 ```text
 - ST302 Created resource not found

@@ -1401,7 +1401,7 @@ def test_additional_properties_hint_follows_response_attribution(ctx, response_f
         positive_data_acceptance(check_context(), response, case)
     assert (
         exc.value.message
-        == f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx{hint}"
+        == f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 410, 429, 5xx{hint}"
     )
 
 
@@ -1411,6 +1411,8 @@ def test_additional_properties_hint_follows_response_attribution(ctx, response_f
         pytest.param(405, False, id="405-method-not-allowed-passes"),
         # Uniqueness checks (duplicate email etc.) can return 409 before the server reads the mutated field.
         pytest.param(409, False, id="409-conflict-passes"),
+        # APIs can look up the resource and find it deleted before they validate the rest of the request.
+        pytest.param(410, False, id="410-gone-passes"),
         # Servers with a request line limit refuse long generated values before the application validates them.
         pytest.param(414, False, id="414-uri-too-long-passes"),
         # A throttle refuses the request without checking its data.
@@ -4157,6 +4159,8 @@ def test_response_schema_conformance_with_unspecified_method(ctx, response_facto
         (300, ["2XX", "3XX", "4XX"], True, False),
         (400, ["2XX", "3XX", "4XX"], True, False),
         (500, ["2XX", "3XX", "4XX"], True, True),
+        # Configured statuses replace the default ones, which include 410
+        (410, ["2XX", "404"], True, True),
         # Negative data
         (200, ["200", "400"], False, False),
         (400, ["200", "400"], False, False),
@@ -6821,8 +6825,8 @@ def test_use_after_free_hints_at_cached_response(ctx, response_factory, headers,
     with pytest.raises(UseAfterFree) as exc_info:
         use_after_free(context, get_response, get_case)
     assert exc_info.value.message == (
-        "The API did not return a `HTTP 404 Not Found` response (got `HTTP 200 OK`) for a resource that was "
-        f"previously deleted.\n\nThe resource was deleted with `DELETE /users/alice`{hint}"
+        "The API did not return a `HTTP 404 Not Found` or `HTTP 410 Gone` response (got `HTTP 200 OK`) for a resource "
+        f"that was previously deleted.\n\nThe resource was deleted with `DELETE /users/alice`{hint}"
     )
 
 
@@ -6950,11 +6954,12 @@ def test_use_after_free_skips_resource_recreated_between_delete_and_read(
     ("path", "path_parameters", "status_code", "should_raise"),
     [
         ("/items/{item_id}", {"item_id": "42"}, 404, False),
+        ("/items/{item_id}", {"item_id": "42"}, 410, False),
         ("/items/{item_id}", {"item_id": "42"}, 200, True),
         ("/items", None, 404, True),
     ],
 )
-def test_unsupported_method_404_on_templated_path(
+def test_unsupported_method_missing_resource_on_templated_path(
     ctx, response_factory, path, path_parameters, status_code, should_raise
 ):
     # A generated path parameter rarely points at an existing resource, so routing 404s before method dispatch.
@@ -7052,12 +7057,14 @@ def test_unsupported_method_404_on_pinned_templated_path(ctx, response_factory, 
 
 
 @pytest.mark.parametrize(
-    ("pinned", "should_raise"),
-    [(True, True), (False, False)],
-    ids=["pinned", "generated"],
+    ("pinned", "status_code", "should_raise"),
+    [(True, 404, True), (False, 404, False), (False, 410, False)],
+    ids=["pinned", "generated", "generated-gone"],
 )
-def test_missing_required_header_404_on_templated_path(ctx, response_factory, pinned, should_raise):
-    # A drawn identifier rarely exists, so the server can 404 before it ever looks at headers.
+def test_missing_required_header_missing_resource_on_templated_path(
+    ctx, response_factory, pinned, status_code, should_raise
+):
+    # A drawn identifier rarely exists, so the server can reject it before it ever looks at headers.
     operation = ctx.openapi.load_operation(
         "DELETE /items/{item_id}",
         {
@@ -7089,7 +7096,7 @@ def test_missing_required_header_404_on_templated_path(ctx, response_factory, pi
         Override(query={}, headers={}, cookies={}, path_parameters={"item_id": "42"}, body={}) if pinned else None
     )
     context = check_context(override=override)
-    response = response_factory.requests(status_code=404, method="DELETE")
+    response = response_factory.requests(status_code=status_code, method="DELETE")
     if should_raise:
         with pytest.raises(MissingHeaderNotRejected, match=re.escape("Got 404 when missing required 'X-Token' header")):
             missing_required_header(context, response, case)
@@ -7723,7 +7730,7 @@ def test_positive_data_acceptance_additional_properties_hint(
         positive_data_acceptance(check_context(), _opaque_rejection(response_factory), case)
     assert (
         exc.value.message
-        == f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx{hint}"
+        == f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 410, 429, 5xx{hint}"
     )
 
 
@@ -7748,7 +7755,7 @@ def test_additional_properties_hint_ignores_blame_on_query_parameter(ctx, respon
     with pytest.raises(RejectedPositiveData) as exc:
         positive_data_acceptance(check_context(), response, case)
     assert exc.value.message == (
-        f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx{_EXTRA_PROPERTY_HINT}"
+        f"Valid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 410, 429, 5xx{_EXTRA_PROPERTY_HINT}"
     )
 
 

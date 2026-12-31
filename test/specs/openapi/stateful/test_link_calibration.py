@@ -173,6 +173,7 @@ def test_calibration_read_state_frozen_during_run():
         (400, True),
         (404, False),
         (409, False),
+        (410, False),
         (422, True),
         (401, False),
         (403, False),

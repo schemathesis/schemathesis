@@ -412,13 +412,14 @@ def _missing_test_data_block(ctx: ExecutionContext) -> WarningBlock:
             )
             for (one, many, tip), labels in sorted(labels_by_advice.items())
         ]
-    not_found = ctx.status_code_for(StatusClass.NOT_FOUND)
+    codes = sorted(ctx.warnings.missing_test_data_codes) or [ctx.status_code_for(StatusClass.NOT_FOUND)]
+    names = " or ".join(_status_name(ctx, code) for code in codes)
     return WarningBlock(
         title="Missing test data",
         count=len(missing),
         entity="operation",
-        suffix=f" repeatedly returned {_status_name(ctx, not_found)}, preventing tests from reaching your API's core logic",
-        short_suffix=f"repeatedly returned {_short_status(ctx, not_found)} responses",
+        suffix=f" repeatedly returned {names}, preventing tests from reaching your API's core logic",
+        short_suffix=f"repeatedly returned {' or '.join(_short_status(ctx, code) for code in codes)} responses",
         groups=groups,
         affects_verdict=True,
     )

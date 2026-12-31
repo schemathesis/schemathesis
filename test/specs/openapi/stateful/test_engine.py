@@ -1530,15 +1530,18 @@ def _run_resource_availability_check(ctx, app, stop_event):
 
 # A POST to the resource's own URI created it only if it says so with `201` or a `Location` header.
 @pytest.mark.parametrize(
-    ("status_code", "with_location", "expected"),
+    ("status_code", "with_location", "read_status", "expected"),
     [
-        (200, False, []),
-        (200, True, ["Created resource not found"]),
-        (201, False, ["Created resource not found"]),
+        (200, False, 404, []),
+        (200, True, 404, ["Created resource not found"]),
+        (201, False, 404, ["Created resource not found"]),
+        (201, False, 410, ["Created resource not found"]),
     ],
-    ids=["no-creation-evidence", "location-header", "created-status"],
+    ids=["no-creation-evidence", "location-header", "created-status", "created-status-then-gone"],
 )
-def test_ensure_resource_availability_after_own_path_post(ctx, stop_event, status_code, with_location, expected):
+def test_ensure_resource_availability_after_own_path_post(
+    ctx, stop_event, status_code, with_location, read_status, expected
+):
     app = ctx.openapi.make_flask_app(
         {
             "/users/{userId}": {
@@ -1570,7 +1573,7 @@ def test_ensure_resource_availability_after_own_path_post(ctx, stop_event, statu
 
     @app.route("/users/<int:user_id>", methods=["GET"])
     def get_user(user_id):
-        return jsonify({"detail": "not found"}), 404
+        return jsonify({"detail": "not found"}), read_status
 
     result = _run_resource_availability_check(ctx, app, stop_event)
 

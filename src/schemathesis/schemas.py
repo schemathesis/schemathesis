@@ -684,7 +684,8 @@ class BaseSchema(Mapping):
 
     def is_served(self, case: Case, response: Response) -> bool:
         """Whether `response` comes from the operation of `case`, not from a server that has no such operation."""
-        return self.classify_status(response.status_code) not in (
+        # Routers refuse unknown paths with 404; 410 comes from an application that knows the resource.
+        return response.status_code == 410 or self.classify_status(response.status_code) not in (
             StatusClass.NOT_FOUND,
             StatusClass.METHOD_NOT_ALLOWED,
             StatusClass.NOT_IMPLEMENTED,

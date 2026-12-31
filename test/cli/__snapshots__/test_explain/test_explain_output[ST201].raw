@@ -9,15 +9,15 @@ Schema-violating request accepted.
 `Invalid component:` in the failure names the broken constraint. A `Hint:` line
 gives the config for a server that ignores unknown properties or converts types,
 such as `"1"` to `1`. For GraphQL, an invalid query must get an `errors` entry,
-whatever the status. A rejection with a status outside the list, such as `410`
-or `413`, can be allowed for the operation:
+whatever the status. A rejection with a status outside the list, such as `413`,
+can be allowed for the operation:
 
   # schemathesis.toml
   [[operations]]
   include-name = "POST /orders"
   checks.negative_data_rejection.expected-statuses = [
-    "400", "401", "403", "404", "405", "406", "409", "414", "415", "422", "428",
-    "429", "5xx", "410",
+    "400", "401", "403", "404", "405", "406", "409", "410", "414", "415", "422",
+    "428", "429", "5xx", "413",
   ]
 
 `--exclude-checks negative_data_rejection` turns it off.

@@ -291,7 +291,7 @@ Rules:
 
     - `missing_auth`: API returns only 401/403 responses, suggesting missing or invalid authentication
     - `base_url_mismatch`: every response is 404 and `--url` omits the path declared in the schema
-    - `missing_test_data`: API returns mostly 404 responses, suggesting test data doesn't match existing resources
+    - `missing_test_data`: API returns mostly 404 or 410 responses, suggesting test data doesn't match existing resources
     - `validation_mismatch`: API rejects most generated data with 4xx errors, suggesting schema/validation mismatch
     - `missing_deserializer`: Response has structured schema but no registered deserializer for validation
     - `unused_openapi_auth`: Configured OpenAPI auth scheme is not defined in the schema
@@ -1219,8 +1219,8 @@ The negative coverage phase also sends `Content-Type: multipart/form-data` witho
     **Default:** Depends on check:
 
       - `not_a_server_error`: `["2xx", "3xx", "4xx"]`
-      - `positive_data_acceptance`: `["2xx", "3xx", "401", "403", "404", "409", "429", "5xx"]`
-      - `negative_data_rejection`: `["400", "401", "403", "404", "405", "406", "409", "414", "415", "422", "428", "429", "5xx"]`
+      - `positive_data_acceptance`: `["2xx", "3xx", "401", "403", "404", "409", "410", "429", "5xx"]`
+      - `negative_data_rejection`: `["400", "401", "403", "404", "405", "406", "409", "410", "414", "415", "422", "428", "429", "5xx"]`
       - `missing_required_header`: `["400", "401", "403", "406", "415", "422"]`
 
     Defines the HTTP status codes expected from the API for specific checks. Different checks may interpret this setting differently:

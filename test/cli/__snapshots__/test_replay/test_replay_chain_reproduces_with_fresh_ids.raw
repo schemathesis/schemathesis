@@ -17,7 +17,7 @@ _____________________________ GET /items/{item_id} _____________________________
 
 - ST301 Deleted resource still available
 
-    The API did not return a `HTTP 404 Not Found` response (got `HTTP 200 OK`) for a resource that was previously deleted.
+    The API did not return a `HTTP 404 Not Found` or `HTTP 410 Gone` response (got `HTTP 200 OK`) for a resource that was previously deleted.
 
     The resource was deleted with `DELETE /items/100`
 

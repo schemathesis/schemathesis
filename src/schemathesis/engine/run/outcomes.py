@@ -52,10 +52,14 @@ class OperationResponses:
     # The first response with each of those status codes
     conflict_examples: dict[int, Response] = field(default_factory=dict)
     conflicts_with_body: bool = False
+    # Status codes that told valid requests the resource does not exist
+    not_found_codes: set[int] = field(default_factory=set)
     # Other responses to valid requests
     other: Counter[StatusClass] = field(default_factory=Counter)
 
     def record(self, status: int, status_class: StatusClass, call_outcome: CallOutcome, *, is_positive: bool) -> None:
+        if is_positive and status_class is StatusClass.NOT_FOUND:
+            self.not_found_codes.add(status)
         if call_outcome is CallOutcome.ACCEPTED:
             self.served = True
         elif not is_positive:

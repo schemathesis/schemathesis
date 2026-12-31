@@ -1546,6 +1546,7 @@ DOCUMENTED_NOT_FOUND = {"200": {"description": "OK"}, "404": {"description": "No
         (DOCUMENTED_NOT_FOUND, 404, "/api", "GET", "FIXED"),
         ({"200": {"description": "OK"}, "4XX": {"description": "Error"}}, 404, "/api", "GET", "FIXED"),
         ({"200": {"description": "OK"}}, 404, "/api", "GET", "ERROR"),
+        ({"200": {"description": "OK"}}, 410, "/api", "GET", "FIXED"),
         ({"200": {"description": "OK"}, "default": {"description": "Error"}}, 404, "/api", "GET", "ERROR"),
         (DOCUMENTED_NOT_FOUND, 404, "", "GET", "ERROR"),
         (DOCUMENTED_NOT_FOUND, 405, "/api", "GET", "ERROR"),
@@ -1555,6 +1556,7 @@ DOCUMENTED_NOT_FOUND = {"200": {"description": "OK"}, "404": {"description": "No
         "documented",
         "documented-as-range",
         "undocumented",
+        "undocumented-gone",
         "only-default-response",
         "url-without-base-path",
         "method-not-allowed",
@@ -1757,6 +1759,7 @@ def test_replay_of_a_crash_against_a_stopped_server(cli, app_runner, ctx, crash_
         ([lambda: ("Unauthorized", 401)], "ERROR"),
         ([lambda: redirect("/login")], "ERROR"),
         ([lambda: ("Not Found", 404)], "ERROR"),
+        ([lambda: ("Gone", 410)], "ERROR"),
     ],
     ids=[
         "dropped",
@@ -1768,6 +1771,7 @@ def test_replay_of_a_crash_against_a_stopped_server(cli, app_runner, ctx, crash_
         "unauthorized",
         "sign-in-page",
         "not-found",
+        "gone",
     ],
 )
 def test_replay_dropped_connection(cli, app_runner, ctx, tmp_path, snapshot_cli, responses, expected):

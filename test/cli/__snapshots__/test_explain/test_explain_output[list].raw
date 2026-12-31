@@ -83,7 +83,7 @@ Stateful behavior (ST3xx)
   ST301  Deleted resource still available
          Resource still served after a successful `DELETE` removed it.
   ST302  Created resource not found
-         404 for a resource that an earlier successful `POST` created.
+         404 or 410 for a resource that an earlier successful `POST` created.
 
 Security (ST4xx)
   ST401  Authentication not enforced

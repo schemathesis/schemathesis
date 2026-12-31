@@ -176,9 +176,9 @@ EXPLANATIONS: dict[str, Explanation] = {
             `Invalid component:` in the failure names the broken constraint. A `Hint:` line gives the config for a
             server that ignores unknown properties or converts types, such as `"1"` to `1`. For GraphQL, an invalid
             query must get an `errors` entry, whatever the status. A rejection with a status outside the list, such
-            as `410` or `413`, can be allowed for the operation:
+            as `413`, can be allowed for the operation:
         """,
-        tuning=("negative_data_rejection", "410"),
+        tuning=("negative_data_rejection", "413"),
     ),
     "ST202": Explanation(
         summary="Schema-valid request rejected.",
@@ -245,7 +245,7 @@ EXPLANATIONS: dict[str, Explanation] = {
         notes="A soft delete that keeps records readable should respond to the deleted path with `404` or `410`.",
     ),
     "ST302": Explanation(
-        summary="404 for a resource that an earlier successful `POST` created.",
+        summary="404 or 410 for a resource that an earlier successful `POST` created.",
         scenario="""
             POST  /users        201  {"id": "u_42"}
             GET   /users/u_42   404

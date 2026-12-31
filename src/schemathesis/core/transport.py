@@ -32,8 +32,8 @@ LOWERCASE_HTTP_METHODS: frozenset[LowercaseHttpMethod] = frozenset(get_args(Lowe
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 # Statuses for rejected credentials: gateways and frameworks whose first auth scheme has no challenge respond with 403.
 AUTH_REJECTION_STATUSES = frozenset({401, 403})
-# Statuses for a resource that does not exist.
-MISSING_RESOURCE_STATUSES = frozenset({404})
+# Statuses for a resource that does not exist: never known to the server, or deleted.
+MISSING_RESOURCE_STATUSES = frozenset({404, 410})
 
 
 def is_lowercase_http_method(value: str) -> TypeGuard[LowercaseHttpMethod]:

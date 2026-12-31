@@ -761,6 +761,24 @@ def test_silent_when_the_schema_declares_no_base_path(ctx, cli, app_runner, snap
     assert cli.run(schema_url, f"--url={base}", "--max-examples=2", "--phases=fuzzing") == snapshot_cli
 
 
+def test_gone_operations_do_not_suggest_another_base_url(ctx, cli, app_runner, snapshot_cli):
+    # A server that knows the operation was removed got the request at the right address.
+    app = ctx.openapi.make_flask_app_from_schema(ctx.openapi.build_schema(USERS, version="2.0"))
+    app.add_url_rule("/users", "users", lambda: ("", 410))
+    schema_url = app_runner.openapi_url(app)
+
+    assert (
+        cli.run(
+            schema_url,
+            f"--url={schema_url.rsplit('/', 1)[0]}",
+            "--max-examples=2",
+            "--phases=fuzzing",
+            "--checks=positive_data_acceptance",
+        )
+        == snapshot_cli
+    )
+
+
 ORDERS = {
     "/orders/{orderId}": {
         "get": {
@@ -852,8 +870,9 @@ def test_low_valid_rate_is_opt_in(ctx, cli):
     [
         (422, ("(1/10, 9 rejected)", "refused on their data")),
         (409, ("(1/10, 9 conflicts)", "collided with existing resources")),
+        (410, ("(1/10, 9 not found)", "addressed resources that do not exist")),
     ],
-    ids=["rejections-from-missing-resources", "conflicts-from-rejections"],
+    ids=["rejections-from-missing-resources", "conflicts-from-rejections", "deleted-resources-from-rejections"],
 )
 def test_low_valid_rate_distinguishes(ctx, cli, rejection_status, expected):
     app = _orders_app(ctx, accept_every=10, rejection_status=rejection_status)
@@ -1255,6 +1274,8 @@ def _never_accepted_app(ctx, rejections, body):
         ([429, 401, 403], {"detail": "Rejected"}),
         ([429, 429, 401], {"detail": "Rejected"}),
         ([404, 404, 300], {"detail": "Rejected"}),
+        ([410], {"detail": "Rejected"}),
+        ([410, 404], {"detail": "Rejected"}),
         ([400, 400, 300], {"detail": "Rejected"}),
         ([409], {"detail": "Rejected"}),
         ([409], ""),
@@ -1267,6 +1288,8 @@ def _never_accepted_app(ctx, rejections, body):
         "auth-split-across-codes",
         "rate-limited",
         "not-found",
+        "gone",
+        "gone-or-not-found",
         "rejected",
         "conflict",
         "conflict-without-body",
