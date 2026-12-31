@@ -11,6 +11,10 @@
 - `ctx.fail_run` for extensions to fail a run, with reasons in the JSON report's `exit_reasons`. [#6564](https://github.com/schemathesis/schemathesis/issues/6564)
 - Replaying requests that make the server drop the connection, with `st replay`.
 
+### :wrench: Changed
+
+- Order of coverage phase requests, so an operation may report a different failure first.
+
 ### :bug: Fixed
 
 #### Schema loading
@@ -45,6 +49,7 @@
 - `Cannot generate test data` errors after the API rejects an enum value inside a nested object.
 - Runtime error on `examples` entries whose `$ref` points to a number or `null`.
 - Fuzzing trying a known resource, like the authenticated user, in only one operation.
+- Missing coverage-phase test cases on operations where generation fails partway, like on unknown GraphQL scalars.
 - Startup hangs on schemas where many `oneOf`, `anyOf` or `allOf` branches refer to the same schemas.
 - Runtime error on Swagger 2.0 responses where `examples` is `null` or a list.
 - `Failed Health Check` or no test cases for fields with both `format` and `minLength` or `maxLength`.
@@ -329,6 +334,7 @@
 - Up to 2% faster test runs in environments without proxies, custom CA bundles or netrc files.
 - Up to 25% faster fuzzing of APIs whose operations reuse values from earlier responses.
 - Up to 2.5x faster coverage phase on operations with hundreds of parameters.
+- Lower memory use and no long wait before requests in the coverage phase on operations with thousands of test cases.
 - Up to 6x faster, lower-memory negative testing of request bodies with many nested objects.
 - Up to 30x faster negative testing of objects with many required properties.
 - Up to 2x faster startup on large schemas with many nested request body fields.

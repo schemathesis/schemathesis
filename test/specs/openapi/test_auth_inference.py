@@ -223,8 +223,10 @@ def test_rejected_response_is_checked_when_max_time_cuts_the_retry_with_credenti
 
 
 def test_engine_run_adds_inferred_key_to_query_string_set_by_hook(ctx):
+    examples = {"first": {"value": 1}, "second": {"value": 2}}
+    page = {**ctx.openapi.parameter("query", "page", {"type": "integer"}), "examples": examples}
     app = ctx.openapi.make_flask_app(
-        {"/items": {"get": {"parameters": [ctx.openapi.parameter("query", "page", {"type": "integer"})]}}},
+        {"/items": {"get": {"parameters": [page]}}},
         components={"securitySchemes": {"Key": {"type": "apiKey", "in": "query", "name": "key"}}},
     )
     sent = []
@@ -239,16 +241,15 @@ def test_engine_run_adds_inferred_key_to_query_string_set_by_hook(ctx):
 
     @schema.hook
     def map_case(context, case):
-        case.query = "page=1"
+        case.query = f"page={case.query['page']}"
         return case
 
-    stream = EventStream(schema, phases=[PhaseName.COVERAGE]).execute()
+    stream = EventStream(schema, phases=[PhaseName.EXAMPLES]).execute()
 
     stream.assert_no_errors()
 
     # Cases generated before the first response get the key too.
-    assert sent[0] == "page=1"
-    assert set(sent[1:]) == {"page=1&key=valid"}
+    assert sent == ["page=1", "page=1&key=valid", "page=2&key=valid"]
 
 
 def test_engine_run_keeps_hook_authorization_header_after_inference(ctx):

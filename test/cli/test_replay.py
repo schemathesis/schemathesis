@@ -3349,7 +3349,7 @@ def test_replay_sends_configured_header_over_invalid_one(cli, ctx, tmp_path, pha
         f"--output-sanitize={sanitize}",
     )
     assert _list_crash_files(crash_cache_dir(tmp_path))
-    assert any(sent)
+    assert any(value is not None for value in sent)
     sent.clear()
 
     result = cli.main("replay", "-H", "X-Token: good")

@@ -27,7 +27,7 @@ __________________________________ GET /items __________________________________
 
     Invalid data should have been rejected
     Expected: 400, 401, 403, 404, 405, 406, 409, 410, 414, 415, 422, 428, 429, 5xx
-    Invalid component: parameter `limit` in query - limit: Incorrect type
+    Invalid component: parameter `limit` in query - value greater than maximum
 
 [200] OK:
 

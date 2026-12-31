@@ -23,6 +23,24 @@ Schemathesis dev
 ______________________________ POST /departments _______________________________
 1. Test Case ID: <PLACEHOLDER>
 
+- ST201 Schema-violating request accepted
+
+    Invalid data should have been rejected
+    Expected: 400, 401, 403, 404, 405, 406, 409, 410, 414, 415, 422, 428, 429, 5xx
+    Invalid component: in body - shipping -> location_id: Incorrect type
+
+[201] Created:
+
+    <EMPTY>
+
+Reproduce with:
+
+    <PLACEHOLDER>
+
+    st replay <PLACEHOLDER>
+
+2. Test Case ID: <PLACEHOLDER>
+
 - ST103 Undocumented status code
 
     Received: 422
@@ -38,13 +56,7 @@ Reproduce with:
 
     st replay <PLACEHOLDER>
 
-2. Test Case ID: <PLACEHOLDER>
-
-- ST201 Schema-violating request accepted
-
-    Invalid data should have been rejected
-    Expected: 400, 401, 403, 404, 405, 406, 409, 410, 414, 415, 422, 428, 429, 5xx
-    Invalid component: Missing `X-Required-Header` at header
+3. Test Case ID: <PLACEHOLDER>
 
 - ST203 Missing required header accepted
 

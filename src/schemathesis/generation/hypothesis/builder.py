@@ -32,7 +32,6 @@ from schemathesis.generation.hypothesis.marks import (
     MissingPathParametersMark,
     UnserializablePayloadMark,
 )
-from schemathesis.generation.meta import order_for_lifo_execution
 from schemathesis.generation.modes import GenerationMode
 from schemathesis.generation.overrides import Override
 from schemathesis.hooks import HookDispatcher, HookDispatcherMark
@@ -315,7 +314,7 @@ def add_coverage(
     )
 
     def generate() -> list:
-        examples = _as_explicit_examples(order_for_lifo_execution(generator))
+        examples = _as_explicit_examples(generator)
         unserializable = generator.problems.unserializable_media_types
         if unserializable:
             UnserializablePayloadMark.set(test, sorted(unserializable))

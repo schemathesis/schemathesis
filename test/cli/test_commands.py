@@ -479,14 +479,17 @@ def test_distinct_failures_shrink_separately(ctx, cli):
 @pytest.mark.parametrize("phase", ["fuzzing", "coverage"])
 def test_reported_request_is_valid_if_invalid_ones_fail_the_same_way(ctx, cli, tmp_path, phase):
     schema = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
-    app = ctx.openapi.make_flask_app({"/items": {"post": {"requestBody": ctx.openapi.request_body(schema)}}})
+    page = ctx.openapi.parameter("query", "page", {"type": "integer"})
+    app = ctx.openapi.make_flask_app(
+        {"/items": {"post": {"parameters": [page], "requestBody": ctx.openapi.request_body(schema)}}}
+    )
     received = []
 
     @app.route("/items", methods=["POST"])
     def items():
         received.append(request.get_json(silent=True))
-        # The first request is always valid, so the first failing one is invalid.
-        return jsonify({}), 200 if len(received) == 1 else 500
+        # Every request fails from the first invalid one on.
+        return jsonify({}), 200 if all(jsonschema_rs.is_valid(schema, body) for body in received) else 500
 
     result = cli.run_openapi_app(
         app,
@@ -496,9 +499,8 @@ def test_reported_request_is_valid_if_invalid_ones_fail_the_same_way(ctx, cli, t
         "--seed=1",
         "--continue-on-failure",
     )
-    assert not jsonschema_rs.is_valid(schema, received[1])
     (reported,) = re.findall(r"Test Case ID: (\w+)", result.stdout)
-    (body,) = re.findall(r"-d '(.+)' http", result.stdout)
+    (body,) = re.findall(r"-d '(.+)' '?http", result.stdout)
     assert jsonschema_rs.is_valid(schema, json.loads(body)), result.stdout
     (path,) = crash_cache_dir(tmp_path).glob("*/*_not_a_server_error_*.json")
     assert json.loads(path.read_text())["case_id"] == reported

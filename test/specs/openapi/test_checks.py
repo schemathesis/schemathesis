@@ -4399,8 +4399,10 @@ def _failed_checks(ctx, parameters, phase, version="3.0.2"):
     def items():
         return jsonify({})
 
+    schema = schemathesis.openapi.from_wsgi("/openapi.json", app)
+    schema.config.continue_on_failure = True
     stream = EventStream(
-        schemathesis.openapi.from_wsgi("/openapi.json", app),
+        schema,
         checks=[negative_data_rejection, missing_required_header],
         phases=[phase],
         modes=[GenerationMode.NEGATIVE],

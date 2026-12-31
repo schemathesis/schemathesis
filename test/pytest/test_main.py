@@ -1595,7 +1595,7 @@ def test_csv_validation(case):
     result.assert_outcomes(failed=1)
     result.stdout.re_match_lines(
         [
-            r".*/api/success\?format=json.*",
+            r".*/api/success\?format=csv.*",
         ]
     )
     assert "generation/hypothesis/builder.py" not in result.stdout.str()

@@ -1613,8 +1613,8 @@ def test_coverage_keeps_credentials_changed_by_hooks(cli, ctx, tmp_path, phases)
     )
     result = cli.run_openapi_app(app, f"--auth-wfc={auth}", f"--phases={phases}", hooks=module)
 
-    # Values set by the hook stay, without the credentials of another user next to them.
-    assert [(authorization, key == "editor") for authorization, key in sent["0"]] == [("custom", False)]
+    # The hook changes a case that already carries the credentials of the user the operation moved to.
+    assert sent["0"] == [("custom", "editor")]
     assert [key for _, key in sent["0.5"]] == ["custom"]
     assert sent["true"] == [(None, "editor")]
     assert result.exit_code == 0, result.stdout

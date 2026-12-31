@@ -48,7 +48,7 @@ Reproduce with:
 
 [400] Bad Request:
 
-    `{"error":"Bad Request","message":"Required Double parameter 'raioMaximo' is not present","path":"/v1/hospitais/maisProximo","status":400,"timestamp":"2026-05-01T01:00:40.560+0000"}`
+    `{"error":"Bad Request","message":"Required Double parameter 'lon' is not present; Required Double parameter 'raioMaximo' is not present","path":"/v1/hospitais/maisProximo","status":400,"timestamp":"2026-05-01T01:00:40.560+0000"}`
 
 Reproduce with:
 

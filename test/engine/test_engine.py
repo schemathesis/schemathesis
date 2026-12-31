@@ -709,8 +709,8 @@ def test_explicit_examples_from_response(ctx):
     schema.config.update(base_url=f"{api.base_url}/api")
     stream = EventStream(schema, max_examples=1, phases=[PhaseName.EXAMPLES]).execute()
     assert [case.value.path_parameters for case in _scenario_cases(stream)] == [
-        {"itemId": "456789"},
         {"itemId": "123456"},
+        {"itemId": "456789"},
     ]
 
 
@@ -2087,7 +2087,7 @@ def test_max_time_coverage_rerun_reaches_what_feedback_unlocked(ctx):
 
 
 def test_max_time_runs_coverage_cases_generated_before_the_slice_ran_out(ctx):
-    # One slow case uses up the operation's share while the cases before it are already generated.
+    # Generating one slow case uses up the operation's share; the cases before it are already sent.
     api = ctx.openapi.apps.success()
     schema = schemathesis.openapi.from_url(api.schema_url)
     generated = []
@@ -2107,7 +2107,7 @@ def test_max_time_runs_coverage_cases_generated_before_the_slice_ran_out(ctx):
     finished = stream.find(events.ScenarioFinished, phase=PhaseName.COVERAGE)
 
     # On a slow machine the share runs out before the slow case, so compare against what was generated.
-    assert set(finished.recorder.cases) == set(generated)
+    assert list(finished.recorder.cases) == generated[:-1]
 
 
 def test_max_time_skips_coverage_rerun_for_feedback_that_cannot_change_generation(ctx):

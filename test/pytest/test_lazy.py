@@ -614,7 +614,7 @@ def test_(case):
     result = testdir.runpytest()
     result.assert_outcomes(passed=1, failed=1)
     stdout = result.stdout.str()
-    assert "[500] Internal Server Error" in stdout
+    assert "[504] Gateway Timeout" in stdout
     # No internal Schemathesis frames.
     assert "def run_subtest" not in stdout
 

@@ -11,7 +11,7 @@ from schemathesis.generation import GenerationMode
 from schemathesis.resources import PoolDraw, SemanticDraw
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterator
 
     from schemathesis.generation.case import Case
     from schemathesis.generation.dictionaries import DictionaryDraw
@@ -492,25 +492,3 @@ def report_label(*, operation_label: str, method: str, path: str, scenario: str 
     if scenario == CoverageScenario.UNSPECIFIED_HTTP_METHOD:
         return f"{method} {path}"
     return operation_label
-
-
-def order_for_lifo_execution(cases: Iterable[Case]) -> list[Case]:
-    """Order cases for LIFO execution: the unmodified valid coverage request first, Content-Type probes last.
-
-    A failure ends the operation, so the valid request is always sent, and ordinary requests keep reporting
-    failures that every request triggers.
-    """
-    ordered = list(cases)
-    # The coverage phase generates the unmodified valid request first, unless positive cases are disabled.
-    valid = ordered[:1] if ordered and _is_positive_coverage_case(ordered[0]) else []
-    rest = sorted(ordered[len(valid) :], key=lambda case: coverage_scenario(case) not in MEDIA_TYPE_PROBES)
-    return [*rest, *valid]
-
-
-def _is_positive_coverage_case(case: Case) -> bool:
-    meta = case._meta
-    return (
-        meta is not None
-        and isinstance(meta.phase.data, CoveragePhaseData)
-        and meta.generation.mode == GenerationMode.POSITIVE
-    )

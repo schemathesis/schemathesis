@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Generator, Iterable, Iterator
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from functools import cache, partial
@@ -4479,9 +4479,8 @@ def _stringified_type_violations(
     names: list[str],
     rules: dict[str, list[Callable[[Any], bool]]],
     breaks_the_schema: Callable[[Any], bool],
-) -> list[Any]:
+) -> Generator[Any, None, None]:
     """One value per wrong type whose rendering the schema rejects; only text travels, so one probe per type does."""
-    values = []
     for name in names:
         for candidate in STRINGIFIED_TYPE_PROBES[name]:
             if not all(rule(candidate) for rule in rules.get(name, ())):
@@ -4490,9 +4489,8 @@ def _stringified_type_violations(
                 candidate = deepclone(candidate)
             candidate = ctx.wire.rendered(candidate)
             if breaks_the_schema(candidate):
-                values.append(candidate)
+                yield candidate
                 break
-    return values
 
 
 def _negative_type(
@@ -4519,24 +4517,6 @@ def _negative_type(
     if "string" in types and ctx.wire.is_form_body():
         return
     is_whole_parameter = ctx.is_at_parameter_type()
-    # Parameter shapes recur across operations; the rest of the path only labels yielded values.
-    try:
-        cache_key = (
-            "negative_type",
-            is_whole_parameter,
-            tuple(sorted(types)),
-            ctx.schema_key(schema),
-            ctx.location,
-            ctx.media_type,
-            ctx.validator_cls,
-        )
-    except (TypeError, ValueError):
-        cache_key = None
-    if cache_key is not None:
-        cached = ctx.session.values.get(cache_key)
-        if cached is not MISSING:
-            yield from _incorrect_type_values(ctx, cached, seen)
-            return
     nullable = schema.get("nullable") is True
     strategies = {
         ty: strategy
@@ -4623,34 +4603,28 @@ def _negative_type(
         for ty, strategy in strategies.items():
             strategies[ty] = strategy.map(ctx.wire.rendered)
 
-    # Materialize before yielding so the cache fills even when the consumer stops mid-iteration.
-    generated_values: list[Any] = []
-    if apply_validation and ctx.wire.serializes_to_string():
-        if _accepts_every_stringified_value(schema, types):
-            # Nothing here could break the schema once it reaches the wire as text.
-            return
-        generated_values = _stringified_type_violations(
-            ctx, list(strategies), rules, _does_not_match_the_original_schema
-        )
-    else:
-        for strategy in strategies.values():
-            try:
-                generated_values.append(ctx.generate_from(strategy))
-            except Unsatisfiable:
-                break
-    # Spring reads a blank numeric parameter as null; a path segment stays non-empty with a single space.
-    if (
-        ctx.wire.is_in_url()
-        and is_whole_parameter
-        and {"integer", "number"} & set(types)
-        and {"string", "null"} <= strategies.keys()
-    ):
-        blank = ctx.wire.rendered(" " if ctx.location == ParameterLocation.PATH else "")
-        if not apply_validation or _does_not_match_the_original_schema(blank):
-            generated_values.append(blank)
-    if cache_key is not None:
-        ctx.session.values[cache_key] = generated_values
-    yield from _incorrect_type_values(ctx, generated_values, seen)
+    is_sent_as_text = apply_validation and ctx.wire.serializes_to_string()
+    if is_sent_as_text and _accepts_every_stringified_value(schema, types):
+        # Nothing here could break the schema once it reaches the wire as text.
+        return
+
+    def wrong_type_values() -> Generator[Any, None, None]:
+        if is_sent_as_text:
+            yield from _stringified_type_violations(ctx, list(strategies), rules, _does_not_match_the_original_schema)
+        else:
+            with suppress(Unsatisfiable):
+                for strategy in strategies.values():
+                    yield ctx.generate_from(strategy)
+        # Spring reads a blank numeric parameter as null; a path segment stays non-empty with a single space.
+        if (
+            ctx.wire.is_in_url()
+            and is_whole_parameter
+            and {"integer", "number"} & set(types)
+            and {"string", "null"} <= strategies.keys()
+        ):
+            yield ctx.wire.rendered(" " if ctx.location == ParameterLocation.PATH else "")
+
+    yield from _incorrect_type_values(ctx, wrong_type_values(), seen)
 
 
 def _incorrect_type_values(
