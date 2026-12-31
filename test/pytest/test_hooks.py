@@ -687,6 +687,7 @@ def test_values_suggested_by_a_hook_reach_later_requests(ctx, testdir, app_runne
         seen.append(request.args.get("code"))
         return jsonify({})
 
+    # Suggested values are drawn at random; enough requests make missing them practically impossible.
     testdir.make_test(
         f"""
 @schemathesis.hook
@@ -696,7 +697,7 @@ def after_call(context, case, response):
 schema = schemathesis.openapi.from_url("{app_runner.openapi_url(app)}")
 
 @schema.parametrize()
-@settings(max_examples=20)
+@settings(max_examples=100)
 def test_a(case):
     case.call()
 """
