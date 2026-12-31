@@ -1,3 +1,5 @@
+from itertools import count
+
 import pytest
 
 import schemathesis
@@ -34,3 +36,36 @@ def test_negative_strategy_large_spec(benchmark):
 @pytest.mark.benchmark(group="negative-strategy-openai-chat")
 def test_negative_strategy_openai_chat(benchmark):
     _run_negative_benchmark(benchmark, OPENAI_CHAT_OPERATION)
+
+
+_schema_numbers = count()
+
+
+def _load_operation_with_many_required_properties():
+    # Built strategies are cached by schema, so every round needs property names that were not used before.
+    number = next(_schema_numbers)
+    names = [f"field_{number}_{index}" for index in range(300)]
+    body = {"type": "object", "properties": {name: {"type": "string"} for name in names}, "required": names}
+    schema = schemathesis.openapi.from_dict(
+        {
+            "openapi": "3.0.2",
+            "info": {"title": "Test", "version": "1.0"},
+            "paths": {
+                "/items": {
+                    "post": {
+                        "requestBody": {"required": True, "content": {"application/json": {"schema": body}}},
+                        "responses": {"200": {"description": "OK"}},
+                    }
+                }
+            },
+        }
+    )
+    return (schema["/items"]["POST"],), {}
+
+
+@pytest.mark.benchmark(group="negative-strategy-many-required-properties")
+def test_negative_strategy_many_required_properties(benchmark):
+    def _generate(operation):
+        generate_many(operation.as_strategy(generation_mode=GenerationMode.NEGATIVE), 3)
+
+    benchmark.pedantic(_generate, setup=_load_operation_with_many_required_properties)
