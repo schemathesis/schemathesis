@@ -388,37 +388,34 @@ def property_schemas(schema: JsonSchema) -> dict[str, JsonSchema]:
     return {name: schema_with_bundle(subschema, schema) for name, subschema in properties.items()}
 
 
-def collect_object_properties(schema: JsonSchemaObject) -> tuple[dict[str, JsonSchema], list[str]]:
+def collect_object_properties(
+    schema: JsonSchemaObject, *, ref_siblings_apply: bool = True
+) -> tuple[dict[str, JsonSchema], list[str]]:
     """Properties and required names an object schema declares, following a root `$ref` and `allOf` branches.
 
-    The first declaration wins. Without branches, the result is the schema's own containers; do not modify it.
+    Keywords of the first declaration win over those of a repeated one. Without branches, the result is the schema's
+    own containers; do not modify it.
     """
-    schema = resolve_ref_keeping_bundle(schema)
+    bundled = schema.get(BUNDLE_STORAGE_KEY)
+    schema = resolve_ref_in_own_bundle(schema, ref_siblings_apply=ref_siblings_apply)
     if "allOf" not in schema:
         declared, names = schema.get("properties"), schema.get("required")
         return (declared if isinstance(declared, dict) else {}), (names if isinstance(names, list) else [])
-    bundled = schema.get(BUNDLE_STORAGE_KEY)
     properties: dict[str, JsonSchema] = {}
     required: list[str] = []
-    visited: list[JsonSchemaObject] = []
-    pending = [schema]
-    while pending:
-        branch = pending.pop()
-        # A branch reached again, e.g. through a reference cycle, adds nothing new.
-        if branch in visited:
-            continue
-        visited.append(branch)
-        declared = branch.get("properties")
+    resolve = resolve_ref_with_siblings if ref_siblings_apply else resolve_bundled_ref
+    for node in iter_composed(schema, bundled, ("allOf",), ref_siblings_apply=ref_siblings_apply):
+        declared = node.get("properties")
         if isinstance(declared, dict):
-            properties = declared | properties
-        names = branch.get("required")
+            repeated = {
+                name: merge_keywords(resolve(first, bundled), resolve(subschema, bundled))
+                for name, subschema in declared.items()
+                if isinstance(subschema, dict) and isinstance(first := properties.get(name), dict)
+            }
+            properties = declared | properties | repeated
+        names = node.get("required")
         if isinstance(names, list):
             required.extend(names)
-        branches = branch.get("allOf")
-        if isinstance(branches, list):
-            pending.extend(
-                [resolve_bundled_ref(item, bundled) for item in reversed(branches) if isinstance(item, dict)]
-            )
     return properties, required
 
 
@@ -428,21 +425,29 @@ def require_property(schema: JsonSchemaObject, name: str) -> None:
         required.append(name)
 
 
-def resolve_ref_in_own_bundle(schema: dict[str, Any]) -> dict[str, Any]:
+def resolve_ref_in_own_bundle(schema: dict[str, Any], *, ref_siblings_apply: bool = True) -> dict[str, Any]:
     """Follow `$ref` into a sibling `x-bundled` map; return `schema` as-is when not a bundled-ref node."""
-    return resolve_bundled_ref(schema, schema.get(BUNDLE_STORAGE_KEY))
+    bundled = schema.get(BUNDLE_STORAGE_KEY)
+    return resolve_ref_with_siblings(schema, bundled) if ref_siblings_apply else resolve_bundled_ref(schema, bundled)
 
 
-def resolve_ref_keeping_bundle(schema: dict[str, Any]) -> dict[str, Any]:
+def resolve_ref_keeping_bundle(schema: dict[str, Any], *, ref_siblings_apply: bool = True) -> dict[str, Any]:
     """Follow a root `$ref` into `x-bundled`, keeping the bundle so `$ref`s inside the target still resolve."""
     # `schema_with_bundle` preserves shape: dict in, dict out.
-    return cast("dict[str, Any]", schema_with_bundle(resolve_ref_in_own_bundle(schema), schema))
+    return cast(
+        "dict[str, Any]",
+        schema_with_bundle(resolve_ref_in_own_bundle(schema, ref_siblings_apply=ref_siblings_apply), schema),
+    )
 
 
-def resolve_ref_in_bundle_of(schema: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
+def resolve_ref_in_bundle_of(
+    schema: dict[str, Any], root_schema: dict[str, Any], *, ref_siblings_apply: bool = True
+) -> dict[str, Any]:
     """Follow a bundled `$ref` (e.g. `#/x-bundled/Foo`) by splicing `root_schema`'s bundle into `schema`."""
     # `schema_with_bundle` preserves shape: dict in, dict out.
-    return resolve_ref_in_own_bundle(cast("dict[str, Any]", schema_with_bundle(schema, root_schema)))
+    return resolve_ref_in_own_bundle(
+        cast("dict[str, Any]", schema_with_bundle(schema, root_schema)), ref_siblings_apply=ref_siblings_apply
+    )
 
 
 def bundled_name(reference: object) -> str | None:
@@ -488,22 +493,88 @@ def resolve_bundled_ref(schema: dict[str, Any], bundled: object) -> dict[str, An
     return target
 
 
+def is_bare_reference(schema: JsonSchemaObject) -> bool:
+    """Whether `schema` is a `$ref` without keywords next to it."""
+    return "$ref" in schema and schema.keys() <= {"$ref", BUNDLE_STORAGE_KEY}
+
+
+def resolve_ref_with_siblings(schema: JsonSchemaObject, bundled: object) -> JsonSchemaObject:
+    """The target of a bundled `$ref` with the keywords next to the reference on top.
+
+    A bare reference gives the target itself, and `schema` is returned as-is when it does not point into `bundled`.
+    """
+    target = resolve_bundled_ref(schema, bundled)
+    if target is schema:
+        return schema
+    references = [node for node in iter_composed(schema, bundled, ()) if "$ref" in node and not is_bare_reference(node)]
+    for reference in reversed(references):
+        target = merge_ref_siblings(reference, target)
+    return target
+
+
+def merge_ref_siblings(reference: Mapping[str, Any], target: JsonSchemaObject) -> JsonSchemaObject:
+    """`target` with the keywords next to the `$ref` in `reference` on top."""
+    return merge_keywords({key: value for key, value in reference.items() if key != "$ref"}, target)
+
+
+def merge_keywords(schema: JsonSchemaObject, other: JsonSchemaObject) -> JsonSchemaObject:
+    """`other` with the keywords of `schema` on top; `required`, `allOf` and `properties` add up."""
+    merged = dict(other)
+    for key, value in schema.items():
+        existing = merged.get(key)
+        if key == "properties" and isinstance(existing, dict) and isinstance(value, dict):
+            repeated = {
+                name: merge_keywords(subschema, existing[name])
+                for name, subschema in value.items()
+                if isinstance(subschema, dict) and isinstance(existing.get(name), dict)
+            }
+            merged[key] = existing | value | repeated
+        elif key == "required" and isinstance(existing, list) and isinstance(value, list):
+            # Validators reject repeated names.
+            merged[key] = [*value, *(name for name in existing if name not in value)]
+        elif key == "allOf" and isinstance(existing, list) and isinstance(value, list):
+            merged[key] = [*value, *existing]
+        else:
+            merged[key] = value
+    return merged
+
+
+def resolve_bare_ref_keeping_bundle(schema: JsonSchemaObject) -> JsonSchemaObject:
+    """Like `resolve_ref_keeping_bundle`, but a reference with keywords next to it stays, so no constraint is lost."""
+    return resolve_ref_keeping_bundle(schema) if is_bare_reference(schema) else schema
+
+
 COMBINATORS = ("allOf", "anyOf", "oneOf")
 
 
 def iter_composed(
-    schema: JsonSchemaObject, bundled: object, keywords: Iterable[str] = COMBINATORS
+    schema: JsonSchemaObject,
+    bundled: object,
+    keywords: Iterable[str] = COMBINATORS,
+    *,
+    ref_siblings_apply: bool = True,
 ) -> Iterator[JsonSchemaObject]:
-    """`schema` and every schema its branches under `keywords` reach, references followed, each once."""
+    """`schema` and every schema its references and branches under `keywords` reach, each once.
+
+    References are yielded too, unless the draft ignores the keywords next to `$ref`.
+    """
     seen: set[int] = set()
     pending = [schema]
     while pending:
-        node = resolve_bundled_ref(pending.pop(), bundled)
-        if id(node) not in seen:
-            seen.add(id(node))
+        node = pending.pop()
+        if id(node) in seen:
+            continue
+        seen.add(id(node))
+        reference = node.get("$ref")
+        target = (
+            bundled_target(reference, bundled) if isinstance(reference, str) and isinstance(bundled, dict) else None
+        )
+        if ref_siblings_apply or not isinstance(target, dict):
             yield node
             branches = [branch for branch in iter_branches(node, keywords) if isinstance(branch, dict)]
             pending.extend(reversed(branches))
+        if isinstance(target, dict):
+            pending.append(target)
 
 
 def is_unsatisfiable(schema: object) -> bool:
@@ -540,6 +611,7 @@ __all__ = [
     "STANDARD_FORMATS",
     "VALIDATED_FORMATS_BY_DRAFT",
     "FANCY_REGEX_OPTIONS",
+    "is_bare_reference",
     "is_unsatisfiable",
     "is_valid",
     "make_validator",
@@ -549,6 +621,9 @@ __all__ = [
     "collect_object_properties",
     "resolve_ref_in_own_bundle",
     "resolve_bundled_ref",
+    "merge_ref_siblings",
+    "resolve_ref_with_siblings",
+    "resolve_bare_ref_keeping_bundle",
     "resolve_ref_keeping_bundle",
     "resolve_ref_in_bundle_of",
     "bundle",

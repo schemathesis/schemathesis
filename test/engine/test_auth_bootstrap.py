@@ -135,6 +135,17 @@ _ACCOUNT_REFERENCE = {"$ref": "#/components/schemas/Account"}
             },
             {"Nickname": {"type": "string"}},
         ),
+        (
+            "3.1.0",
+            {
+                **_ACCOUNT,
+                "properties": {
+                    **_ACCOUNT["properties"],
+                    "role": {"$ref": "#/components/schemas/Role", "default": "USER"},
+                },
+            },
+            {"Role": {"type": "string", "enum": ["USER", "ADMIN"]}},
+        ),
         ("3.0.2", {**_ACCOUNT, "required": ["username", "password", "role", "role"]}, {}),
     ],
     ids=[
@@ -145,6 +156,7 @@ _ACCOUNT_REFERENCE = {"$ref": "#/components/schemas/Account"}
         "nullable-with-field-reference",
         "field-references",
         "keyword-beside-field-reference",
+        "default-beside-role-reference",
         "repeated-required-name",
     ],
 )

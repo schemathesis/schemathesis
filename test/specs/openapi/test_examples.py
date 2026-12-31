@@ -2320,12 +2320,18 @@ def test_schema_level_body_example_beside_root_ref_drawn(ctx, version, name):
         ctx,
         {"$ref": "#/components/schemas/User", "example": {"name": "marker"}},
         version=version,
-        components={"schemas": {"Name": {"type": "string"}, "User": {"type": "object", "properties": {"name": name}}}},
+        components={
+            "schemas": {
+                "Name": {"type": "string"},
+                "User": {"type": "object", "properties": {"name": name}, "example": {"name": "behind"}},
+            }
+        },
     )
 
     cases = examples.generate_many(operation.as_strategy(), 60)
 
-    assert {"name": "marker"} in [case.body for case in cases]
+    bodies = [case.body for case in cases]
+    assert {"name": "marker"} in bodies and {"name": "behind"} in bodies
 
 
 def _alias_body_operation(ctx, version):
@@ -3925,15 +3931,32 @@ def test_discriminated_branches_with_all_of_inheritance(ctx):
     ]
 
 
-def test_oas31_ref_sibling_example_in_body_properties(ctx):
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"$ref": "#/components/schemas/FooResponse"},
+        {
+            "$ref": "#/components/schemas/Foo",
+            "required": ["bar"],
+            "properties": {"bar": {"type": "string", "example": "ex"}},
+        },
+    ],
+    ids=["in-property", "in-properties-next-to-ref"],
+)
+def test_oas31_ref_sibling_example_in_body_properties(ctx, body):
     # Open API 3.1 applies `$ref` siblings, so a sibling `example` provides the value.
     extracted = _extract_json_body_examples(
         ctx,
-        {"$ref": "#/components/schemas/FooResponse"},
+        body,
         version="3.1.0",
         components={
             "schemas": {
                 "FooPropertySchema": {"type": "string"},
+                "Foo": {
+                    "type": "object",
+                    "required": ["foo"],
+                    "properties": {"foo": {"type": "string", "enum": ["world"]}},
+                },
                 "FooResponse": {
                     "type": "object",
                     "required": ["foo", "bar"],

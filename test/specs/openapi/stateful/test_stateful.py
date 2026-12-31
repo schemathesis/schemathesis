@@ -533,19 +533,30 @@ _WRITABLE_ID = {"type": "object", "properties": {"id": {"type": "string"}}, "req
 
 
 @pytest.mark.parametrize(
-    ("user", "is_inferred", "is_sent"),
+    ("user", "is_inferred", "is_sent", "version"),
     [
-        (_READ_ONLY_ID, True, False),
-        ({"$ref": "#/components/schemas/User"}, True, False),
-        ({"allOf": [_READ_ONLY_ID, {"type": "object"}]}, True, False),
-        ({"oneOf": [_READ_ONLY_ID, {"type": "integer"}]}, True, False),
-        ({"anyOf": [_READ_ONLY_ID, _WRITABLE_ID]}, True, True),
+        (_READ_ONLY_ID, True, False, "3.0.2"),
+        ({"$ref": "#/components/schemas/User"}, True, False, "3.0.2"),
+        ({"$ref": "#/components/schemas/Name", "properties": {"id": {"readOnly": True}}}, True, False, "3.1.0"),
+        ({"allOf": [_READ_ONLY_ID, {"type": "object"}]}, True, False, "3.0.2"),
+        ({"oneOf": [_READ_ONLY_ID, {"type": "integer"}]}, True, False, "3.0.2"),
+        ({"anyOf": [_READ_ONLY_ID, _WRITABLE_ID]}, True, True, "3.0.2"),
         # A written link sends what its author chose.
-        (_READ_ONLY_ID, False, True),
+        (_READ_ONLY_ID, False, True, "3.0.2"),
     ],
-    ids=["inline", "reference", "all-of", "one-of", "writable-in-another-branch", "written-link"],
+    ids=[
+        "inline",
+        "reference",
+        "next-to-reference",
+        "all-of",
+        "one-of",
+        "writable-in-another-branch",
+        "written-link",
+    ],
 )
-def test_inferred_link_leaves_out_read_only_fields_of_copied_objects(ctx, response_factory, user, is_inferred, is_sent):
+def test_inferred_link_leaves_out_read_only_fields_of_copied_objects(
+    ctx, response_factory, user, is_inferred, is_sent, version
+):
     users = {"type": "array", "items": user, "minItems": 1, "maxItems": 1}
     request_body = ctx.openapi.request_body({"type": "object", "properties": {"users": users}, "required": ["users"]})
     bodies = _bodies_from_link(
@@ -553,7 +564,10 @@ def test_inferred_link_leaves_out_read_only_fields_of_copied_objects(ctx, respon
         response_factory,
         request_body,
         {"requestBody": {"users": "$response.body#/users"}, "x-schemathesis": {"is_inferred": is_inferred}},
-        components={"schemas": {"User": _READ_ONLY_ID}},
+        components={
+            "schemas": {"User": _READ_ONLY_ID, "Name": {"type": "object", "properties": {"name": {"type": "string"}}}}
+        },
+        version=version,
     )
     assert {"id" in user for body in bodies for user in body["users"]} == {is_sent}
 

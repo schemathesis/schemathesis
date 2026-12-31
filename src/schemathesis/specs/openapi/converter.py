@@ -6,7 +6,7 @@ from typing import Any, TypeGuard, TypeVar, overload
 
 import jsonschema_rs
 
-from schemathesis.core.jsonschema import DRAFT_03_DIALECT, bundled_name, is_unsatisfiable
+from schemathesis.core.jsonschema import DRAFT_03_DIALECT, bundled_name, is_unsatisfiable, iter_composed
 from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
 from schemathesis.core.jsonschema.numeric import INT32_RANGE, INT64_RANGE, is_numeric_bound
 from schemathesis.core.jsonschema.patterns import (
@@ -209,7 +209,7 @@ def _to_json_schema(
             _rewrite_allof_of_contains_consts(schema)
 
     if not options.is_response_schema:
-        _pin_discriminator_property(schema, options.name_to_uri, bundle)
+        _pin_discriminator_property(schema, options.name_to_uri, bundle, ref_siblings_apply=options.merge_ref_siblings)
 
     for keyword, value in schema.items():
         if keyword in SCHEMA_KEYWORDS and isinstance(value, dict):
@@ -278,7 +278,9 @@ def _forbidden_in_allof_branches(schema: dict[str, Any], request_bundle: Mapping
 def _pin_discriminator_property(
     schema: dict[str, Any],
     name_to_uri: dict[str, str] | None,
-    bundle: dict[str, Any] | None = None,
+    bundle: dict[str, Any] | None,
+    *,
+    ref_siblings_apply: bool,
 ) -> None:
     """Wrap each oneOf/anyOf branch in `allOf` pinning the discriminator values that select it."""
     discriminator = schema.get("discriminator")
@@ -327,22 +329,23 @@ def _pin_discriminator_property(
             if schema_name == default_name:
                 default_index = idx
                 continue
+            allowed = branch_discriminator_values(ref, property_name, bundle, ref_siblings_apply=ref_siblings_apply)
             if default_name is not None:
                 routed.add(schema_name)
-                routed.update(branch_discriminator_values(ref, property_name, bundle) or ())
+                routed.update(allowed or ())
             discriminator_values = name_to_values.get(schema_name)
             if discriminator_values is not None:
                 if discriminator_values:
                     items[idx] = {"allOf": [item, {"properties": {property_name: {"enum": discriminator_values}}}]}
                 continue
             # Without an explicit mapping, the branch's own discriminator value (`"function"`) wins over its name (`FunctionTool`).
-            discriminator_value = _only_discriminator_value(ref, property_name, bundle)
-            if discriminator_value is None:
+            if allowed is not None and len(allowed) == 1:
+                discriminator_value = next(iter(allowed))
+            else:
                 # A polymorphic target keeps its discriminator values on inner branches, which would all reject its schema name.
                 if _branch_is_polymorphic(ref, bundle):
                     continue
                 discriminator_value = schema_name
-                allowed = branch_discriminator_values(ref, property_name, bundle)
                 # The branch lists the values it takes and this one is not among them.
                 if allowed is not None and discriminator_value not in allowed:
                     continue
@@ -362,47 +365,17 @@ def _pin_discriminator_property(
                 items[default_index] = {"allOf": [items[default_index], pin]}
 
 
-def _only_discriminator_value(ref: str, property_name: str, bundle: dict[str, JsonSchema] | None) -> str | None:
-    """The single value the branch itself pins for the discriminator property, if any."""
-    values = branch_discriminator_values(ref, property_name, bundle)
-    if values is not None and len(values) == 1:
-        return next(iter(values))
-    return None
-
-
 def branch_discriminator_values(
-    ref: str, property_name: str, bundle: dict[str, Any] | None, seen: set[str] | None = None
+    ref: str, property_name: str, bundle: dict[str, Any] | None, *, ref_siblings_apply: bool = True
 ) -> set[str] | None:
     """Literal values the branch itself allows for the discriminator property, or `None` when unconstrained."""
-    name = bundled_name(ref)
-    if bundle is None or name is None:
-        return None
-    seen = seen if seen is not None else set()
-    if name in seen:
-        return None
-    seen.add(name)
-    bundled = bundle.get(name)
-    if not isinstance(bundled, dict):
-        return None
-    return _discriminator_values_in_schema(bundled, property_name, bundle, seen)
-
-
-def _discriminator_values_in_schema(
-    schema: dict[str, Any], property_name: str, bundle: dict[str, Any], seen: set[str]
-) -> set[str] | None:
-    properties = schema.get("properties")
-    values = _const_or_enum_strings(properties.get(property_name)) if isinstance(properties, dict) else None
+    values: set[str] | None = None
     # The discriminator property is often declared in a shared base the branch pulls in through `allOf`.
-    for branch in schema.get("allOf") or []:
-        if not isinstance(branch, dict):
-            continue
-        ref = branch.get("$ref")
-        if isinstance(ref, str):
-            branch_values = branch_discriminator_values(ref, property_name, bundle, seen)
-        else:
-            branch_values = _discriminator_values_in_schema(branch, property_name, bundle, seen)
-        if branch_values is not None:
-            values = branch_values if values is None else values & branch_values
+    for node in iter_composed({"$ref": ref}, bundle, ("allOf",), ref_siblings_apply=ref_siblings_apply):
+        properties = node.get("properties")
+        declared = _const_or_enum_strings(properties.get(property_name)) if isinstance(properties, dict) else None
+        if declared is not None:
+            values = declared if values is None else values & declared
     return values
 
 

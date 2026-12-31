@@ -685,14 +685,19 @@ def _encode_positional_parts(
     root_schema: JsonSchemaObject,
 ) -> tuple[bytes, str]:
     """Encode array items as unnamed parts in their order, returning the payload and its boundary."""
+    ref_siblings_apply = ctx.case.operation.schema.adapter.ref_siblings_apply
     boundary = choose_boundary()
     payload = BytesIO()
     for index, item in enumerate(items):
         encoding = _positional_entry(encodings, "prefixEncoding", "itemEncoding", index)
-        item_schema = resolve_ref_in_bundle_of(_positional_entry(schema, "prefixItems", "items", index), root_schema)
+        item_schema = resolve_ref_in_bundle_of(
+            _positional_entry(schema, "prefixItems", "items", index), root_schema, ref_siblings_apply=ref_siblings_apply
+        )
         # Without a declared content type, the item schema picks the default; with several, the first is sent.
         content_type = next(iter(media_types.parse_list(encoding.get("contentType"))), None)
-        content_type = content_type or default_positional_content_type(item_schema, root_schema)
+        content_type = content_type or default_positional_content_type(
+            item_schema, root_schema, ref_siblings_apply=ref_siblings_apply
+        )
         content: Body
         if isinstance(item, list) and media_types.is_multipart(content_type):
             # A nested multipart document takes the encodings of its own parts from this item's encoding.

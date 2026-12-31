@@ -6195,6 +6195,27 @@ def test_nested_body_fk_links_through_nullable_array(ctx, version, lines, compon
     ]
 
 
+# Open API 3.0 ignores keywords next to `$ref`.
+@pytest.mark.parametrize(("version", "is_linked"), [("3.1.0", True), ("3.0.2", False)], ids=["applied", "ignored"])
+def test_body_fk_next_to_reference(ctx, version, is_linked):
+    paths = {
+        **operation("post", "/warehouses", "201", SCHEMA_WITH_ID, operation_id="createWarehouse"),
+        **operation_with_body("post", "/orders", "201", {**component_ref("Order"), **WAREHOUSE_LINE}),
+    }
+    order = nested_object("note", {"type": "string"})
+    _, graph = analyze_dependencies(ctx, paths, version=version, components={"schemas": {"Order": order}})
+    link = [
+        "#/paths/~1warehouses/post",
+        "201",
+        {
+            "operationRef": "#/paths/~1orders/post",
+            "requestBody": {"warehouse_id": "$response.body#/id"},
+            "x-schemathesis": {"is_inferred": True, "merge_body": True},
+        },
+    ]
+    assert inferred_links(graph) == ([link] if is_linked else [])
+
+
 @pytest.mark.parametrize("keyword", ["anyOf", "oneOf"])
 @pytest.mark.parametrize(
     ["alternative", "pointer"],
@@ -10754,6 +10775,19 @@ def test_update_echo_checks_update_enum_behind_reference(ctx, version, update_ve
         components={"schemas": {"UpdateState": {"type": "string", "enum": ["queued", "success", "failed"]}}},
     )
     assert inferred_links(graph) == expected
+
+
+def test_update_does_not_echo_read_values_outside_enum_next_to_reference(ctx):
+    state = {"type": "string", **component_ref("State")}
+    _, graph = analyze_dependencies(
+        ctx,
+        versioned_item_paths(
+            version={**state, "enum": ["queued"]}, read=versioned_item_reading({**state, "enum": ["queued", "running"]})
+        ),
+        version="3.1.0",
+        components={"schemas": {"State": {"description": "Current state"}}},
+    )
+    assert inferred_links(graph) == [READ_TO_UPDATE, CREATE_TO_UPDATE, CREATE_TO_READ]
 
 
 @pytest.mark.parametrize(

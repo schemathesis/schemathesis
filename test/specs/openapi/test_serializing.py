@@ -206,6 +206,48 @@ def test_query_serialization_default_style_explode_via_ref(ctx, schema, expected
     assert_generates(ctx, raw_schema, (expected,), "query")
 
 
+REFERENCED_POINT = {
+    "$ref": "#/components/schemas/Described",
+    "type": "object",
+    "properties": {"x": {"const": 1}},
+    "required": ["x"],
+    "additionalProperties": False,
+}
+
+
+# References stay in place when their target has references inside.
+@pytest.mark.hypothesis_nested
+@pytest.mark.parametrize(
+    ("schema", "style", "expected"),
+    [
+        ({"$ref": "#/components/schemas/Colors", "type": "array"}, "pipeDelimited", {"q": "blue"}),
+        ({"$ref": "#/components/schemas/PointBranch"}, "form", {"x": 1}),
+        ({"$ref": "#/components/schemas/PointProperty"}, "form", {"q[point][x]": 1}),
+    ],
+    ids=["array-type", "object-branch", "nested-object-property"],
+)
+def test_query_serialization_with_keywords_next_to_reference(ctx, schema, style, expected):
+    parameter = {"name": "q", "in": "query", "required": True, "schema": schema, "style": style}
+    if style == "pipeDelimited":
+        parameter["explode"] = False
+    raw_schema = make_openapi_schema(parameter, version="3.1.0")
+    raw_schema["components"] = {
+        "schemas": {
+            "Colors": {"contains": {"$ref": "#/components/schemas/Color"}, "minItems": 1, "maxItems": 1},
+            "Color": {"const": "blue"},
+            "Described": {"not": {"$ref": "#/components/schemas/Color"}},
+            "PointBranch": {"anyOf": [REFERENCED_POINT]},
+            "PointProperty": {
+                "type": "object",
+                "properties": {"point": REFERENCED_POINT},
+                "required": ["point"],
+                "additionalProperties": False,
+            },
+        }
+    }
+    assert_generates(ctx, raw_schema, (expected,), "query")
+
+
 @pytest.mark.hypothesis_nested
 @pytest.mark.parametrize(
     ("schema", "explode", "expected"),
@@ -1891,7 +1933,7 @@ def test_nested_object_corner_cases(input_value, expected):
     ],
 )
 def test_schema_has_nested_object_properties_detection(schema, expected):
-    assert _schema_has_nested_object_properties(schema) is expected
+    assert _schema_has_nested_object_properties(schema, ref_siblings_apply=False) is expected
 
 
 def querystring_operation(ctx, content, *, required):

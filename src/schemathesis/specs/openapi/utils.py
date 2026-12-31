@@ -17,6 +17,7 @@ from schemathesis.core.jsonschema import (
     make_validator,
     resolve_bundled_ref,
     resolve_ref_keeping_bundle,
+    resolve_ref_with_siblings,
     schema_with_bundle,
 )
 from schemathesis.core.jsonschema.types import (
@@ -77,7 +78,7 @@ def _allowed_types(schema: JsonSchema, bundled: object, references: frozenset[st
         reference = schema.get("$ref")
         # A reference seen before is a cycle, which allows whatever the keywords next to it allow.
         if isinstance(reference, str) and reference not in references:
-            target = resolve_bundled_ref(schema, bundled)
+            target = resolve_ref_with_siblings(schema, bundled)
             if target is not schema:
                 return _allowed_types(target, bundled, references | {reference})
         branches = [*schema.get("anyOf", []), *schema.get("oneOf", [])]

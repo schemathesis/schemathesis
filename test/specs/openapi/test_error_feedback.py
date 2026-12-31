@@ -376,6 +376,15 @@ def test_pipeline_prefers_sent_body_field_over_declared_path_parameter(
 
 _CLOSED_TOKEN_BODY = {"type": "object", "properties": {"token": {"type": "string"}}, "additionalProperties": False}
 _CLOSED_CODE_BODY = {"type": "object", "properties": {"code": {"type": "string"}}, "additionalProperties": False}
+_NAMED = {"$ref": "#/x-bundled/Name"}
+_NAME = {"Name": {"type": "object", "properties": {"name": {"type": "string"}}}}
+_COUNT = {"properties": {"count": {"type": "integer"}}}
+_LIST = {"$ref": "#/x-bundled/List"}
+_NAMES = {**_NAME, "List": {"type": "array"}}
+_REQUIRED_NAMES = {
+    **_NAMES,
+    "Name": {"type": "object", "properties": {"name": {"type": "string", "minLength": 1}}, "required": ["name"]},
+}
 
 
 def _build_observations(*paths: tuple[str | int, ...]) -> tuple[Observation, ...]:
@@ -803,6 +812,33 @@ def _build_observations(*paths: tuple[str | int, ...]) -> tuple[Observation, ...
             },
         ),
         (
+            {**_NAMED, **_COUNT, "unevaluatedProperties": False, BUNDLE_STORAGE_KEY: _NAMES},
+            [("count",), ("name",), ("undeclared",)],
+            {
+                **_NAMED,
+                **_COUNT,
+                "required": ["count"],
+                "unevaluatedProperties": False,
+                BUNDLE_STORAGE_KEY: _REQUIRED_NAMES,
+            },
+        ),
+        (
+            {
+                "type": "object",
+                "properties": {"item": {**_NAMED, **_COUNT}, "items": {**_LIST, "items": {**_NAMED, **_COUNT}}},
+                BUNDLE_STORAGE_KEY: _NAMES,
+            },
+            [("item", "count"), ("items", 0, "count"), ("items", 0, "name")],
+            {
+                "type": "object",
+                "properties": {
+                    "item": {**_NAMED, **_COUNT, "required": ["count"]},
+                    "items": {**_LIST, "items": {**_NAMED, **_COUNT, "required": ["count"]}},
+                },
+                BUNDLE_STORAGE_KEY: _REQUIRED_NAMES,
+            },
+        ),
+        (
             {
                 "$ref": "#/x-bundled/schema1",
                 BUNDLE_STORAGE_KEY: {
@@ -902,6 +938,8 @@ def _build_observations(*paths: tuple[str | int, ...]) -> tuple[Observation, ...
         "closed-nested-object-in-one-of-branch-skipped-open-branch-kept",
         "closed-object-pattern-property-required",
         "unevaluated-properties-pattern-property-in-all-of-branch-required",
+        "properties-next-to-reference-required",
+        "nested-properties-next-to-reference-required",
         "self-referencing-all-of-closed-by-unevaluated-properties",
         "closed-nested-object-in-all-of-of-one-of-branch-skipped-open-branch-kept",
         "boolean-any-of-branch-keeps-root-open",
@@ -2479,6 +2517,22 @@ def test_apply_adjustments_bounds_an_untyped_property(case_factory):
             id="nested-object",
         ),
         pytest.param(
+            {**_NAMED, "properties": {"item": {**_NAMED, **_COUNT}}, BUNDLE_STORAGE_KEY: _NAME},
+            ("item",),
+            {
+                **_NAMED,
+                "properties": {
+                    "item": {
+                        **_NAMED,
+                        "properties": {"count": {"type": "integer"}, "name": {}},
+                        "additionalProperties": False,
+                    }
+                },
+                BUNDLE_STORAGE_KEY: _NAME,
+            },
+            id="properties-next-to-reference",
+        ),
+        pytest.param(
             {"type": "integer"},
             (),
             {"type": "integer"},
@@ -2713,6 +2767,12 @@ def _build_unexpected_property_observations(*paths: tuple[str | int, ...]) -> tu
             [("a",), ("b",)],
             {"type": "object", "properties": {"ok": {}}},
             id="multiple-observations",
+        ),
+        pytest.param(
+            {**_NAMED, **_COUNT, "required": ["name"], BUNDLE_STORAGE_KEY: _NAME},
+            [("name",), ("count",)],
+            {**_NAMED, "properties": {}, BUNDLE_STORAGE_KEY: {"Name": {"type": "object", "properties": {}}}},
+            id="next-to-reference",
         ),
     ],
 )

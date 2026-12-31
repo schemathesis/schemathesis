@@ -23,6 +23,7 @@ from schemathesis.core.errors import (
 from schemathesis.core.jsonschema import (
     is_valid,
     make_validator_for,
+    merge_ref_siblings,
     passes_validator,
     schema_with_bundle,
 )
@@ -150,8 +151,10 @@ class ReferenceIndex:
         """The target of the schema's `$ref` with the keywords next to the `$ref` on top."""
         entry = self._with_siblings.get(id(schema))
         if entry is None:
-            siblings = {key: value for key, value in schema.items() if key != "$ref"}
-            entry = self._with_siblings[id(schema)] = (schema, {**target, **siblings} if siblings else target)
+            entry = self._with_siblings[id(schema)] = (
+                schema,
+                merge_ref_siblings(schema, target) if len(schema) > 1 else target,
+            )
         return entry[1]
 
 

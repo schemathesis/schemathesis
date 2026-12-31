@@ -1124,25 +1124,29 @@ def test_negative_data_rejection_type_conversion_hint(ctx, response_factory, dec
 
 
 @pytest.mark.parametrize(
-    ("declared_type", "value", "hint"),
+    ("price", "value", "hint"),
     [
-        ("integer", False, "accepted `false` where the schema declares `integer`"),
-        (["integer", "null"], False, "accepted `false` where the schema declares `integer | null`"),
-        ("integer", "AAA", None),
+        ({"type": "integer"}, False, "accepted `false` where the schema declares `integer`"),
+        ({"type": ["integer", "null"]}, False, "accepted `false` where the schema declares `integer | null`"),
+        (
+            {"$ref": "#/components/schemas/Positive", "type": "integer"},
+            False,
+            "accepted `false` where the schema declares `integer`",
+        ),
+        ({"type": "integer"}, "AAA", None),
     ],
-    ids=["bool-for-integer", "bool-for-nullable-integer", "word"],
+    ids=["bool-for-integer", "bool-for-nullable-integer", "bool-for-integer-next-to-reference", "word"],
 )
-def test_negative_data_rejection_type_conversion_hint_in_coverage_phase(
-    ctx, response_factory, declared_type, value, hint
-):
+def test_negative_data_rejection_type_conversion_hint_in_coverage_phase(ctx, response_factory, price, value, hint):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {
             "requestBody": ctx.openapi.request_body(
-                {"type": "object", "properties": {"price": {"type": declared_type}}, "required": ["price"]}
+                {"type": "object", "properties": {"price": price}, "required": ["price"]}
             )
         },
         version="3.1.0",
+        components={"schemas": {"Positive": {"minimum": 1}}},
     )
     case = next(
         case
@@ -1251,6 +1255,27 @@ def test_additional_properties_hint_resolves_bundled_ref(ctx, response_factory, 
         assert hint is None, f"False positive: {hint!r}"
     else:
         assert hint is not None and expected_hint in hint, f"Expected mention of {expected_hint} in {hint!r}"
+
+
+COUNTED_NAME = {"$ref": "#/components/schemas/Name", "properties": {"count": {"type": "integer"}}}
+NAME = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+
+
+# Open API 3.0 ignores keywords next to `$ref`.
+@pytest.mark.parametrize(("version", "names_count"), [("3.1.0", False), ("3.0.2", True)], ids=["applied", "ignored"])
+@pytest.mark.parametrize("as_branch", [False, True], ids=["root", "all-of"])
+def test_additional_properties_hint_with_properties_next_to_reference(
+    ctx, response_factory, version, names_count, as_branch
+):
+    operation = ctx.openapi.load_operation(
+        "POST /foo",
+        {"requestBody": ctx.openapi.request_body({"allOf": [COUNTED_NAME]} if as_branch else COUNTED_NAME)},
+        version=version,
+        components={"schemas": {"Name": NAME}},
+    )
+    case = operation.Case(body={"name": "a", "count": 5}, media_type="application/json")
+    hint = _additional_properties_hint(case, _opaque_rejection(response_factory)) or ""
+    assert ("`count`" in hint) is names_count
 
 
 @pytest.mark.parametrize("combinator", ["allOf", "anyOf"])
@@ -1553,35 +1578,52 @@ _FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
 
 
 @pytest.mark.parametrize(
-    ("parameter", "path", "value", "reported"),
+    ("parameter", "path", "value", "reported", "version"),
     [
         (
             {"in": "query", "style": "form", "explode": True, "schema": _QUERY_OBJECT},
             ("filter",),
             _FILTER_WITH_EXTRA,
             False,
+            "3.0.2",
         ),
-        ({"in": "query", "schema": _QUERY_OBJECT}, ("filter",), _FILTER_WITH_EXTRA, False),
+        ({"in": "query", "schema": _QUERY_OBJECT}, ("filter",), _FILTER_WITH_EXTRA, False, "3.0.2"),
         (
             {"in": "query", "style": "form", "explode": False, "schema": _QUERY_OBJECT},
             ("filter",),
             _FILTER_WITH_EXTRA,
             True,
+            "3.0.2",
         ),
         (
             {"in": "query", "style": "deepObject", "explode": True, "schema": _QUERY_OBJECT},
             ("filter",),
             _FILTER_WITH_EXTRA,
             True,
+            "3.0.2",
         ),
-        ({"in": "query", "schema": {"$ref": "#/components/schemas/Nested"}}, ("filter",), _FILTER_WITH_EXTRA, True),
+        (
+            {"in": "query", "schema": {"$ref": "#/components/schemas/Nested"}},
+            ("filter",),
+            _FILTER_WITH_EXTRA,
+            True,
+            "3.0.2",
+        ),
+        (
+            {"in": "query", "schema": {"$ref": "#/components/schemas/Typed"}},
+            ("filter",),
+            {"filter": {"page": {"n": "x"}}},
+            True,
+            "3.1.0",
+        ),
         (
             {"in": "query", "content": {"application/json": {"schema": _QUERY_OBJECT}}},
             ("filter",),
             _FILTER_WITH_EXTRA,
             True,
+            "3.0.2",
         ),
-        ({"in": "header", "schema": _QUERY_OBJECT}, ("filter",), _FILTER_WITH_EXTRA, True),
+        ({"in": "header", "schema": _QUERY_OBJECT}, ("filter",), _FILTER_WITH_EXTRA, True, "3.0.2"),
         (
             {
                 "in": "query",
@@ -1593,18 +1635,21 @@ _FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
             ("filter", "page"),
             {"filter": {"a": 0, "page": {"unknown": "x"}}},
             True,
+            "3.0.2",
         ),
         (
             {"in": "query", "schema": {"type": "object", "additionalProperties": {"type": "string"}}},
             ("filter",),
             {"filter": {"env": False, "tier": 5}},
             False,
+            "3.0.2",
         ),
         (
             {"in": "query", "style": "deepObject", "explode": True, "schema": ALL_OF_OBJECT_PARAMETER},
             ("filter",),
             {"filter": {"a": 5}},
             False,
+            "3.0.2",
         ),
     ],
     ids=[
@@ -1613,6 +1658,7 @@ _FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
         "form-not-exploded",
         "deep-object",
         "nested-reference",
+        "nested-type-next-to-reference",
         "json-content",
         "header",
         "nested-member",
@@ -1620,7 +1666,9 @@ _FILTER_WITH_EXTRA = {"filter": {"a": 0, "unknown": "x"}}
         "all-of-valid",
     ],
 )
-def test_negative_data_rejection_on_additional_properties_of_object_parameter(ctx, parameter, path, value, reported):
+def test_negative_data_rejection_on_additional_properties_of_object_parameter(
+    ctx, parameter, path, value, reported, version
+):
     app = ctx.openapi.make_flask_app(
         {"/items": {"get": {"parameters": [{"name": "filter", "required": True, **parameter}]}}},
         components={
@@ -1630,8 +1678,20 @@ def test_negative_data_rejection_on_additional_properties_of_object_parameter(ct
                     "properties": {"a": {"type": "integer"}, "page": {"$ref": "#/components/schemas/Page"}},
                 },
                 "Page": {"type": "object", "properties": {"n": {"type": "integer"}}},
+                "Typed": {
+                    "type": "object",
+                    "properties": {
+                        "page": {
+                            "$ref": "#/components/schemas/Limited",
+                            "type": "object",
+                            "properties": {"n": {"type": "integer"}},
+                        }
+                    },
+                },
+                "Limited": {"maxProperties": 1},
             }
         },
+        version=version,
     )
 
     # Accepts any request, like a server that ignores unknown parameters
@@ -3606,6 +3666,12 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
         ("text/plain", {"type": "string", "enum": [b"\x00"]}, "abcdef", False),
         ("application/json", {"type": "string", "maxLength": 3}, "abcdef", False),
         ("application/octet-stream", {"type": "string", "maxLength": 3}, "abcdef", False),
+        (
+            "text/plain",
+            {"$ref": "#/components/schemas/Short", "anyOf": [{"type": "string"}, {"type": "null"}]},
+            "abcdef",
+            True,
+        ),
     ],
     ids=[
         "too-long",
@@ -3617,12 +3683,21 @@ def test_negative_data_rejection_string_body_sent_as_text(ctx, response_factory,
         "yaml-binary-schema",
         "undeclared-media-type",
         "octet-stream",
+        "types-next-to-reference",
     ],
 )
 def test_negative_data_rejection_validates_body_sent_as_text(ctx, response_factory, declared, schema, body, reported):
     operation = ctx.openapi.load_operation(
         "POST /items",
         {"requestBody": ctx.openapi.request_body(schema, media_type=declared)},
+        version="3.1.0" if "$ref" in schema else "3.0.2",
+        # A target with references inside stays behind its own reference.
+        components={
+            "schemas": {
+                "Short": {"maxLength": 3, "not": {"$ref": "#/components/schemas/Empty"}},
+                "Empty": {"maxLength": 0},
+            }
+        },
     )
     case = operation.Case(
         body=body,
@@ -4024,6 +4099,41 @@ def test_negative_data_rejection_reads_forms_with_shared_branches(ctx, media_typ
     case = operation.Case(
         _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
         body={"count": "5"},
+        media_type=media_type,
+    )
+    _assert_rejection(case, case.call(), reported=False)
+
+
+@pytest.mark.parametrize(("count", "reported"), [("5", False), ("x", True)], ids=["valid", "invalid"])
+@pytest.mark.parametrize(
+    "schema",
+    [COUNTED_NAME, {"allOf": [COUNTED_NAME]}, {"$ref": "#/components/schemas/CountedName"}],
+    ids=["root", "all-of", "behind-reference"],
+)
+@pytest.mark.parametrize("media_type", [MULTIPART, URLENCODED])
+def test_negative_data_rejection_reads_form_fields_next_to_references(ctx, media_type, schema, count, reported):
+    components = {"schemas": {"Name": NAME, "CountedName": COUNTED_NAME}}
+    operation = _load_form_operation(ctx, media_type, schema=schema, components=components, version="3.1.0")
+    case = operation.Case(
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        body={"name": "a", "count": count},
+        media_type=media_type,
+    )
+    _assert_rejection(case, case.call(), reported=reported)
+
+
+@pytest.mark.parametrize("media_type", [MULTIPART, URLENCODED])
+def test_negative_data_rejection_reads_forms_with_fields_next_to_shared_references(ctx, media_type):
+    size = {"properties": {"size": {"type": "integer"}}}
+    schemas = {
+        name: {"allOf": [{**branch, **size} for branch in schema["allOf"]]} if "allOf" in schema else schema
+        for name, schema in shared_branches("allOf", {"properties": {"count": {"type": "integer"}}}).items()
+    }
+    schema = {"allOf": [{"$ref": "#/components/schemas/Left0"}]}
+    operation = _load_form_operation(ctx, media_type, schema=schema, components={"schemas": schemas}, version="3.1.0")
+    case = operation.Case(
+        _meta=build_metadata(body=GenerationMode.NEGATIVE, generation_modes=[GenerationMode.NEGATIVE]),
+        body={"count": "5", "size": "5"},
         media_type=media_type,
     )
     _assert_rejection(case, case.call(), reported=False)
@@ -9265,11 +9375,28 @@ def test_header_conformance_composed_schema(ctx, response_factory, schema, value
             False,
             id="not-exploded-odd-items",
         ),
+        pytest.param(
+            "3.1.0",
+            "X-Count",
+            {"schema": {"$ref": "#/components/schemas/Limited", "anyOf": [{"type": "integer"}, {"type": "null"}]}},
+            "5",
+            True,
+            id="types-next-to-reference",
+        ),
     ],
 )
 def test_header_conformance(ctx, response_factory, version, name, definition, value, expected):
     operation = ctx.openapi.load_operation(
-        "GET /data", {"responses": {"200": {"description": "OK", "headers": {name: definition}}}}, version=version
+        "GET /data",
+        {"responses": {"200": {"description": "OK", "headers": {name: definition}}}},
+        version=version,
+        # A target with references inside stays behind its own reference.
+        components={
+            "schemas": {
+                "Limited": {"maximum": 10, "not": {"$ref": "#/components/schemas/Zero"}},
+                "Zero": {"enum": [0]},
+            }
+        },
     )
     case = operation.Case()
     response = response_factory.core(headers={name: [value]})

@@ -28,6 +28,7 @@ def make_operation(
     method: str = "post",
     required: bool = True,
     responses: dict | None = None,
+    version: str = "3.0.0",
     **kwargs,
 ):
     request_body = {"content": {media_type: content}}
@@ -42,13 +43,13 @@ def make_operation(
                 }
             }
         },
-        version="3.0.0",
+        version=version,
         **kwargs,
     )
     return schema[path][method.upper()]
 
 
-@pytest.mark.parametrize("declared", ["inline", "ref", "all-of", "all-of-ref"])
+@pytest.mark.parametrize("declared", ["inline", "ref", "all-of", "all-of-ref", "next-to-ref"])
 def test_multipart_with_custom_encoding(ctx, declared):
     xml = b"<?xml version='1.0'?><root>test</root>"
     schemathesis.openapi.media_type("text/xml", st.just(xml))
@@ -70,10 +71,16 @@ def test_multipart_with_custom_encoding(ctx, declared):
         "ref": {"$ref": "#/components/schemas/Upload"},
         "all-of": {"allOf": [named, attached]},
         "all-of-ref": {"allOf": [{"$ref": "#/components/schemas/Named"}, {"$ref": "#/components/schemas/Attached"}]},
+        "next-to-ref": {
+            "$ref": "#/components/schemas/Named",
+            **attached,
+            "properties": {**attached["properties"], "name": {"minLength": 1}},
+        },
     }[declared]
     operation = make_operation(
         ctx,
         {"schema": schema, "encoding": {"file": {"contentType": "text/xml"}}},
+        version="3.1.0" if declared == "next-to-ref" else "3.0.0",
         components={
             "schemas": {"Upload": upload, "Named": named, "Attached": attached, "Name": {"type": "string"}},
         },
@@ -542,8 +549,14 @@ def test_object_keywords_with_encoding(ctx):
             "allOf": [{"$ref": "#/components/schemas/Left0"}],
             "maxProperties": 2,
         },
+        {
+            "$ref": "#/components/schemas/Filed",
+            "properties": {"age": {"type": "integer"}},
+            "required": ["age"],
+            "maxProperties": 2,
+        },
     ],
-    ids=["properties", "all-of", "shared-branches"],
+    ids=["properties", "all-of", "shared-branches", "next-to-reference"],
 )
 def test_negative_body_violations_with_encoding(ctx, schema):
     filed = {"type": "object", "properties": {"file": {"type": "string"}}, "required": ["file"]}
@@ -551,6 +564,7 @@ def test_negative_body_violations_with_encoding(ctx, schema):
     operation = make_operation(
         ctx,
         {"schema": schema, "encoding": {"file": {"contentType": "text/xml"}}},
+        version="3.1.0" if "$ref" in schema else "3.0.0",
         components={"schemas": {"Filed": filed, **shared_branches("allOf", filed)}},
     )
 
@@ -558,7 +572,8 @@ def test_negative_body_violations_with_encoding(ctx, schema):
 
     # Missing required properties, extra properties and non-object bodies are violations too.
     assert any(not isinstance(body, dict) or set(body) != {"file", "age"} for body in bodies)
-    assert all(body["file"] == b"<xml/>" for body in bodies if isinstance(body, dict) and "file" in body)
+    files = [body["file"] for body in bodies if isinstance(body, dict) and "file" in body]
+    assert files and all(file == b"<xml/>" for file in files)
     # The media type data replaces `file`, so a violation drawn there would leave a valid body.
     assert [
         body for body in bodies if isinstance(body, dict) and set(body) == {"file", "age"} and type(body["age"]) is int

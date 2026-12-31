@@ -67,7 +67,9 @@ def name_as_written(name: object) -> str:
     return name
 
 
-def _serialize_openapi3(definitions: DefinitionList) -> Generator[Callable | None, None, None]:
+def _serialize_openapi3(
+    definitions: DefinitionList, *, ref_siblings_apply: bool = False
+) -> Generator[Callable | None, None, None]:
     for definition in definitions:
         name = name_as_written(definition["name"])
         if "content" in definition:
@@ -84,11 +86,10 @@ def _serialize_openapi3(definitions: DefinitionList) -> Generator[Callable | Non
             style = definition.get("style")
             explode = definition.get("explode")
             schema = definition.get("schema", {})
-            # Only a bare top-level `$ref` makes the default flat extraction ambiguous; inline schemas keep it.
-            schema_was_top_ref = False
+            uses_recursive_brackets = False
             if isinstance(schema, dict):
-                schema_was_top_ref = isinstance(schema.get("$ref"), str)
-                schema = resolve_ref_keeping_bundle(schema)
+                uses_recursive_brackets = _uses_recursive_brackets(schema, ref_siblings_apply=ref_siblings_apply)
+                schema = resolve_ref_keeping_bundle(schema, ref_siblings_apply=ref_siblings_apply)
                 type_ = schema.get("type")
             else:
                 type_ = None
@@ -103,8 +104,8 @@ def _serialize_openapi3(definitions: DefinitionList) -> Generator[Callable | Non
                 location,
                 style=style,
                 explode=explode,
-                schema=schema,
-                schema_was_top_ref=schema_was_top_ref,
+                has_object_branch=_has_object_branch(schema, ref_siblings_apply=ref_siblings_apply),
+                uses_recursive_brackets=uses_recursive_brackets,
                 allow_reserved=definition.get("allowReserved") is True,
             )
             container_types = [] if isinstance(type_, str) else _container_types(schema)
@@ -159,14 +160,22 @@ def _serialize_location_openapi3(
     *,
     style: str | None,
     explode: bool | None,
-    schema: dict[str, Any] | None,
-    schema_was_top_ref: bool,
+    has_object_branch: bool,
+    uses_recursive_brackets: bool,
     allow_reserved: bool,
 ) -> Generator[Callable | None, None, None]:
     if location == "path":
         yield from _serialize_path_openapi3(name, type_, style, explode)
     elif location == "query":
-        yield from _serialize_query_openapi3(name, type_, style, explode, schema, schema_was_top_ref, allow_reserved)
+        yield from _serialize_query_openapi3(
+            name,
+            type_,
+            style,
+            explode,
+            has_object_branch=has_object_branch,
+            uses_recursive_brackets=uses_recursive_brackets,
+            allow_reserved=allow_reserved,
+        )
     elif location == "header":
         yield from _serialize_header_openapi3(name, type_, explode)
     elif location == "cookie":
@@ -190,7 +199,8 @@ def _serialize_querystring_openapi3(
 def _serialize_querystring_urlencoded(
     name: str, media_type_object: Any
 ) -> Callable[[ParameterValues], ParameterValues]:
-    serializer = _build_urlencoded_serializer(media_type_object)
+    # Only Open API 3.2 has `in: querystring`.
+    serializer = _build_urlencoded_serializer(media_type_object, ref_siblings_apply=True)
 
     def _map(item: ParameterValues) -> ParameterValues:
         payload = item.pop(name, None)
@@ -228,9 +238,13 @@ def _serialize_querystring_other_media_type(name: str, media_type: str) -> Calla
     return _map
 
 
-def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[ParameterValues], ParameterValues]:
+def _build_urlencoded_serializer(
+    media_type_object: Any, *, ref_siblings_apply: bool
+) -> Callable[[ParameterValues], ParameterValues]:
     schema = media_type_object.get("schema", {}) if isinstance(media_type_object, Mapping) else {}
-    properties = collect_object_properties(schema)[0] if isinstance(schema, dict) else {}
+    properties = (
+        collect_object_properties(schema, ref_siblings_apply=ref_siblings_apply)[0] if isinstance(schema, dict) else {}
+    )
     encoding = media_type_object.get("encoding", {}) if isinstance(media_type_object, Mapping) else {}
     definitions = []
     if isinstance(properties, Mapping):
@@ -242,7 +256,7 @@ def _build_urlencoded_serializer(media_type_object: Any) -> Callable[[ParameterV
             }
             definition.update(urlencoded_field_style(encoding, property_name))
             definitions.append(definition)
-    serializer = serialize_openapi3_parameters(definitions)
+    serializer = (serialize_openapi31_parameters if ref_siblings_apply else serialize_openapi3_parameters)(definitions)
     return serializer or (lambda x: x)
 
 
@@ -299,16 +313,17 @@ def _serialize_query_openapi3(
     type_: str | None,
     style: str | None,
     explode: bool | None,
-    schema: dict[str, Any] | None = None,
-    schema_was_top_ref: bool = False,
-    allow_reserved: bool = False,
+    *,
+    has_object_branch: bool,
+    uses_recursive_brackets: bool,
+    allow_reserved: bool,
 ) -> Generator[Callable | None, None, None]:
     safe = RESERVED_KEPT_IN_QUERY if allow_reserved else ""
     if type_ == "object":
-        yield from _query_object_conversions(name, style, explode, schema, schema_was_top_ref)
-    elif type_ is None and _has_object_branch(schema):
+        yield from _query_object_conversions(name, style, explode, uses_recursive_brackets)
+    elif type_ is None and has_object_branch:
         # A branch keeps the type unknown until the value exists, so the value decides.
-        for func in _query_object_conversions(name, style, explode, schema, schema_was_top_ref):
+        for func in _query_object_conversions(name, style, explode, uses_recursive_brackets):
             yield _only_for_objects(func, name)
     elif type_ == "array" and explode is False:
         if style == "pipeDelimited":
@@ -328,7 +343,7 @@ def _only_for_objects(map_function: Callable, name: str) -> Callable:
     return _map
 
 
-def _has_object_branch(schema: dict[str, Any] | None) -> bool:
+def _has_object_branch(schema: dict[str, Any] | None, *, ref_siblings_apply: bool) -> bool:
     """Return True when `anyOf`/`oneOf`/`allOf` offers an object shape."""
     if not isinstance(schema, dict):
         return False
@@ -336,7 +351,7 @@ def _has_object_branch(schema: dict[str, Any] | None) -> bool:
         for branch in schema.get(keyword) or []:
             if not isinstance(branch, dict):
                 continue
-            if _is_object_schema(resolve_ref_in_bundle_of(branch, schema)):
+            if _is_object_schema(resolve_ref_in_bundle_of(branch, schema, ref_siblings_apply=ref_siblings_apply)):
                 return True
     return False
 
@@ -349,10 +364,8 @@ def _query_object_conversions(
     name: str,
     style: str | None,
     explode: bool | None,
-    schema: dict[str, Any] | None,
-    schema_was_top_ref: bool,
+    uses_recursive_brackets: bool,
 ) -> Generator[Callable, None, None]:
-    uses_recursive_brackets = _uses_recursive_brackets(schema, schema_was_top_ref)
     if style == "deepObject":
         if uses_recursive_brackets:
             yield nested_object(name)
@@ -368,7 +381,7 @@ def _query_object_conversions(
                 yield extracted_object(name)
 
 
-def sends_members_as_query_parameters(definition: Mapping[str, Any]) -> bool:
+def sends_members_as_query_parameters(definition: Mapping[str, Any], *, ref_siblings_apply: bool) -> bool:
     """Whether a query object parameter is sent as one top-level parameter per member."""
     schema = definition.get("schema")
     return (
@@ -377,16 +390,18 @@ def sends_members_as_query_parameters(definition: Mapping[str, Any]) -> bool:
         and definition.get("explode", True) is True
         # `content` parameters have no `schema` and are sent as one encoded value
         and isinstance(schema, dict)
-        and not _uses_recursive_brackets(resolve_ref_keeping_bundle(schema), isinstance(schema.get("$ref"), str))
+        and not _uses_recursive_brackets(schema, ref_siblings_apply=ref_siblings_apply)
     )
 
 
-def _uses_recursive_brackets(schema: dict[str, Any] | None, schema_was_top_ref: bool) -> bool:
-    # OpenAPI defines no style for nested objects, so only a bare top-level `$ref` gets recursive brackets.
-    return schema_was_top_ref and _schema_has_nested_object_properties(schema)
+def _uses_recursive_brackets(schema: dict[str, Any], *, ref_siblings_apply: bool) -> bool:
+    # OpenAPI defines no style for nested objects, so only the target of a top-level `$ref` gets recursive brackets.
+    return isinstance(schema.get("$ref"), str) and _schema_has_nested_object_properties(
+        resolve_ref_keeping_bundle(schema, ref_siblings_apply=False), ref_siblings_apply=ref_siblings_apply
+    )
 
 
-def _schema_has_nested_object_properties(schema: dict[str, Any] | None) -> bool:
+def _schema_has_nested_object_properties(schema: dict[str, Any] | None, *, ref_siblings_apply: bool) -> bool:
     """Return True when at least one property in `schema` resolves to a nested object."""
     if not isinstance(schema, dict):
         return False
@@ -396,7 +411,7 @@ def _schema_has_nested_object_properties(schema: dict[str, Any] | None) -> bool:
     for property_schema in properties.values():
         if not isinstance(property_schema, dict):
             continue
-        if _is_object_schema(resolve_ref_in_bundle_of(property_schema, schema)):
+        if _is_object_schema(resolve_ref_in_bundle_of(property_schema, schema, ref_siblings_apply=ref_siblings_apply)):
             return True
     return False
 
@@ -462,6 +477,7 @@ def _serialize_swagger2(definitions: DefinitionList) -> Generator[Callable | Non
 
 
 serialize_openapi3_parameters = make_serializer(_serialize_openapi3)
+serialize_openapi31_parameters = make_serializer(partial(_serialize_openapi3, ref_siblings_apply=True))
 serialize_swagger2_parameters = make_serializer(_serialize_swagger2)
 
 

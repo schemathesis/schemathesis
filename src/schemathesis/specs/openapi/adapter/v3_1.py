@@ -56,7 +56,7 @@ get_default_media_types: GetDefaultMediaTypes = content_types.default_media_type
 get_base_path: GetBasePath = base_paths.base_path_v3
 get_base_url: GetBaseUrl = base_paths.base_url_v3
 validate_schema: ValidateSchema = validators.validate_v3_1
-get_parameter_serializer: GetParameterSerializer = serialization.serialize_openapi3_parameters
+get_parameter_serializer: GetParameterSerializer = serialization.serialize_openapi31_parameters
 extract_security_definitions: ExtractSecurityDefinitions = security.extract_security_definitions_v3
 
 jsonschema_validator_cls = Draft202012Validator

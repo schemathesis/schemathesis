@@ -1422,7 +1422,7 @@ class OpenApiComponent(ABC):
         raw_schema = self.raw_schema
         if not isinstance(raw_schema, dict):
             return
-        target = resolve_ref_in_own_bundle(raw_schema)
+        target = resolve_ref_in_own_bundle(raw_schema, ref_siblings_apply=False)
         # Examples may sit beside a root `$ref` as well as on its target.
         for node in (raw_schema,) if target is raw_schema else (raw_schema, target):
             schema_example = node.get(self.adapter.example_keyword, NOT_SET)
@@ -1596,13 +1596,19 @@ class RequestBodySchemaCache:
         return schema
 
 
-def _resolve_form_part(schema: dict[str, Any], root_schema: dict[str, Any]) -> dict[str, Any]:
+def _resolve_form_part(
+    schema: dict[str, Any], root_schema: dict[str, Any], *, ref_siblings_apply: bool
+) -> dict[str, Any]:
     """A form property schema and its `items` with `$ref` resolved, keeping the bundle for `$ref`s inside them."""
-    schema = resolve_ref_keeping_bundle(as_object_schema(schema_with_bundle(schema, root_schema)))
+    schema = resolve_ref_keeping_bundle(
+        as_object_schema(schema_with_bundle(schema, root_schema)), ref_siblings_apply=ref_siblings_apply
+    )
     items = schema.get("items")
     # Empty `items` stay empty, so an unconstrained array does not look like one with an item schema.
     if isinstance(items, dict) and items:
-        items = resolve_ref_keeping_bundle(as_object_schema(schema_with_bundle(items, root_schema)))
+        items = resolve_ref_keeping_bundle(
+            as_object_schema(schema_with_bundle(items, root_schema)), ref_siblings_apply=ref_siblings_apply
+        )
         schema = {**schema, "items": items}
     return schema
 
@@ -1761,7 +1767,9 @@ class OpenApiBody(OpenApiComponent):
     def resolved_schema(self) -> dict[str, Any] | None:
         """The declared schema with a root `$ref` into the bundle followed, or `None` for a boolean or missing one."""
         schema = self.definition.get("schema")
-        return resolve_ref_keeping_bundle(schema) if isinstance(schema, dict) else None
+        if not isinstance(schema, dict):
+            return None
+        return resolve_ref_keeping_bundle(schema, ref_siblings_apply=self.adapter.ref_siblings_apply)
 
     @property
     def form_properties(self) -> dict[str, Any]:
@@ -1770,9 +1778,11 @@ class OpenApiBody(OpenApiComponent):
         if schema is None:
             return {}
         resolved = {}
-        for name, property_schema in collect_object_properties(schema)[0].items():
+        ref_siblings_apply = self.adapter.ref_siblings_apply
+        properties, _ = collect_object_properties(schema, ref_siblings_apply=ref_siblings_apply)
+        for name, property_schema in properties.items():
             if isinstance(property_schema, dict):
-                property_schema = _resolve_form_part(property_schema, schema)
+                property_schema = _resolve_form_part(property_schema, schema, ref_siblings_apply=ref_siblings_apply)
                 # Optional uploads declare the file inside `anyOf` with `null`, so their branches are resolved too.
                 for keyword in ("anyOf", "oneOf", "allOf"):
                     branches = property_schema.get(keyword)
@@ -1780,7 +1790,9 @@ class OpenApiBody(OpenApiComponent):
                         property_schema = {
                             **property_schema,
                             keyword: [
-                                _resolve_form_part(branch, schema) if isinstance(branch, dict) else branch
+                                _resolve_form_part(branch, schema, ref_siblings_apply=ref_siblings_apply)
+                                if isinstance(branch, dict)
+                                else branch
                                 for branch in branches
                             ],
                         }
@@ -1848,7 +1860,9 @@ class OpenApiBody(OpenApiComponent):
     def required_form_properties(self) -> list[str]:
         """Names of the body properties the schema or its `allOf` branches require."""
         schema = self.resolved_schema
-        return collect_object_properties(schema)[1] if schema is not None else []
+        if schema is None:
+            return []
+        return collect_object_properties(schema, ref_siblings_apply=self.adapter.ref_siblings_apply)[1]
 
     def get_property_content_types(self, property_name: str) -> list[str]:
         """Media types a form property declares via `encoding.contentType`."""

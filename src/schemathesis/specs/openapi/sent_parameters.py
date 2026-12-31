@@ -95,7 +95,7 @@ def is_invalid_as_sent(
     if reads_as_valid is not None:
         return not reads_as_valid
     # Undeclared members are sent as separate parameters of any text.
-    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    sends_members_apart = _sends_members_apart(parameter)
     # Other types arrive as a string that reads as a one-element array, and an empty value is sent as no value.
     return any(
         changes_parameter(mutation, parameter)
@@ -217,7 +217,7 @@ def _query_object_reads_as_valid(
     sent = _sent_members(parameter, query)
     if sent is None:
         return False
-    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    sends_members_apart = _sends_members_apart(parameter)
     # Other names belong to other parameters, unless the object is a map of them.
     is_unknown = sends_members_apart and (bool(texts) or isinstance(schema.get("additionalProperties"), dict))
     pairs = [[name, text] for name, value in sent.items() for text in query_texts(value)]
@@ -359,7 +359,7 @@ def _query_object_misses_required_member(parameter: OpenApiParameter, query: Map
     if parameter_types(schema) != ["object"] or not isinstance(required, list):
         return False
     if definition.get("style", "form") == "form" and definition.get("explode", True):
-        if not sends_members_as_query_parameters(definition):
+        if not _sends_members_apart(parameter):
             return False
         # Members are sent as top-level parameters, so an absent object reads the same as one without members
         is_sent = False
@@ -388,7 +388,7 @@ def _query_object_misses_required_member(parameter: OpenApiParameter, query: Map
 
 def _has_invalid_nested_member(parameter: OpenApiParameter, query: Mapping[str, object]) -> bool:
     """Whether a member sent as one parameter per nested value, like `filter[a][x]`, is invalid."""
-    sends_members_apart = sends_members_as_query_parameters(parameter.definition)
+    sends_members_apart = _sends_members_apart(parameter)
     for name, schema in _member_schemas(parameter).items():
         key = name if sends_members_apart else f"{parameter.name}[{name}]"
         if (
@@ -451,6 +451,12 @@ def _sent_members(parameter: OpenApiParameter, container: Mapping[str, object]) 
         for name, value in sent.items()
         if value != []
     }
+
+
+def _sends_members_apart(parameter: OpenApiParameter) -> bool:
+    return sends_members_as_query_parameters(
+        parameter.definition, ref_siblings_apply=parameter.adapter.ref_siblings_apply
+    )
 
 
 def _sent_member_texts(parameter: OpenApiParameter, container: Mapping[str, object]) -> dict[str, object]:

@@ -7474,7 +7474,7 @@ def test_body_example_is_dropped_when_an_inferred_bound_contradicts_it(ctx, mini
     assert ({"name": "ab"} in bodies) is keeps_example
 
 
-@pytest.mark.parametrize("declared", ["inline", "all-of"])
+@pytest.mark.parametrize("declared", ["inline", "all-of", "next-to-ref"])
 def test_multipart_template_body_built_from_custom_property_encodings(ctx, declared):
     # A property with a registered `encoding.contentType` draws from that strategy; other required
     # properties get values valid against their own schemas.
@@ -7498,19 +7498,16 @@ def test_multipart_template_body_built_from_custom_property_encodings(ctx, decla
         "properties": {name: upload["properties"][name] for name in ("name", "avatar", "count", "kind", "attachments")},
         "required": ["name", "avatar", "count", "kind", "attachments"],
     }
+    attached = {
+        "type": "object",
+        "properties": {"file": upload["properties"]["file"], "note": upload["properties"]["note"]},
+        "required": ["file"],
+    }
     schema = {
         "inline": upload,
         "ref": {"$ref": "#/components/schemas/Upload"},
-        "all-of": {
-            "allOf": [
-                {
-                    "type": "object",
-                    "properties": {"file": upload["properties"]["file"], "note": upload["properties"]["note"]},
-                    "required": ["file"],
-                },
-                {"$ref": "#/components/schemas/Details"},
-            ]
-        },
+        "all-of": {"allOf": [attached, {"$ref": "#/components/schemas/Details"}]},
+        "next-to-ref": {"$ref": "#/components/schemas/Details", **attached},
     }[declared]
     operation = build_operation(
         ctx,
@@ -7524,6 +7521,7 @@ def test_multipart_template_body_built_from_custom_property_encodings(ctx, decla
                 }
             },
         },
+        version="3.1.0" if declared == "next-to-ref" else "3.0.2",
         components={
             "schemas": {
                 "Upload": upload,

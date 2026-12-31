@@ -978,8 +978,9 @@ def test_float_constant_is_substituted_into_number_property(data):
             {"anyOf": [{"allOf": [{"$ref": "#/x-bundled/Phone"}]}, {"type": "null"}]},
             {"Phone": {"type": "string", "format": "phone"}},
         ),
+        ({"anyOf": [{"$ref": "#/x-bundled/Text", "format": "phone"}, {"type": "null"}]}, {"Text": {"type": "string"}}),
     ],
-    ids=["plain", "optional", "optional-reference", "all-of-reference", "nested-reference"],
+    ids=["plain", "optional", "optional-reference", "all-of-reference", "nested-reference", "next-to-reference"],
 )
 @given(data=st.data())
 @settings(max_examples=5)

@@ -55,11 +55,16 @@ def default_field_content_type(schema: JsonSchemaObject) -> str | None:
     return None
 
 
-def default_positional_content_type(schema: JsonSchemaObject, root_schema: JsonSchemaObject) -> str:
+def default_positional_content_type(
+    schema: JsonSchemaObject, root_schema: JsonSchemaObject, *, ref_siblings_apply: bool
+) -> str:
     """Media type of an unnamed part without a declared one."""
     # An array item is one part, so an array of primitives is JSON too, unlike a named field sent as repeated parts.
     if any(
-        all(_declares_structure(resolve_ref_in_bundle_of(branch, root_schema)) for branch in group)
+        all(
+            _declares_structure(resolve_ref_in_bundle_of(branch, root_schema, ref_siblings_apply=ref_siblings_apply))
+            for branch in group
+        )
         for group in _alternative_groups(schema)
     ):
         return "application/json"
