@@ -1027,6 +1027,50 @@ def test_data_source_provides_captured_variants(ctx, user_schema_builder):
     assert {"user_id": "2"} in overlays
 
 
+def test_captured_value_reaches_every_operation(ctx):
+    item_id = ctx.openapi.parameter("path", "itemId", {"type": "string"})
+    responses = {"200": {"description": "OK"}, "404": {"description": "Not found"}}
+    schema = ctx.openapi.load_schema(
+        {
+            "/items": {"post": {"operationId": "createItem", "responses": {"201": RESPONSE_WITH_ID}}},
+            "/items/{itemId}": {"get": {"parameters": [item_id], "responses": responses}},
+            "/items/{itemId}/history": {"get": {"parameters": [item_id], "responses": responses}},
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": "item-123"})
+    feedback = FeedbackSources(extra_data_source=data_source)
+
+    for path in ("/items/{itemId}", "/items/{itemId}/history"):
+        cases = generate_many(schema[path]["GET"].as_strategy(feedback=feedback), 30)
+        assert "item-123" in [case.path_parameters["itemId"] for case in cases], path
+
+
+def test_pick_correlated_values_spreads_resources_across_operations(ctx):
+    # One operation may delete its resource while another still uses its own.
+    item_id = ctx.openapi.parameter("path", "itemId", {"type": "string"})
+    schema = ctx.openapi.load_schema(
+        {
+            "/items": {"post": {"operationId": "createItem", "responses": {"201": RESPONSE_WITH_ID}}},
+            "/items/{itemId}": {
+                "get": {"parameters": [item_id], "responses": {"200": {"description": "OK"}}},
+                "delete": {"parameters": [item_id], "responses": {"204": {"description": "Deleted"}}},
+            },
+        }
+    )
+    data_source = schema.create_extra_data_source()
+    for value in ("first", "second"):
+        data_source.repository.record_response(operation="POST /items", status_code=201, payload={"id": value})
+
+    picked = {
+        data_source.pick_correlated_values(operation=schema["/items/{itemId}"][method]).values[
+            (ParameterLocation.PATH, "itemId")
+        ]
+        for method in ("GET", "DELETE")
+    }
+    assert picked == {"first", "second"}
+
+
 def test_record_successful_delete_evicts_pool_entry_and_filters_subsequent_draws(ctx):
     schema = ctx.openapi.load_schema(
         {
@@ -1500,8 +1544,8 @@ def test_record_successful_delete_uses_only_resource_linked_params(ctx):
 
     data_source.record_successful_delete(operation=delete_operation, case=case)
 
-    assert len(data_source.usage_tracker._successful_deletes) == 1
-    for key in data_source.usage_tracker._successful_deletes:
+    assert len(data_source.operation_usage_tracker(delete_operation)._successful_deletes) == 1
+    for key in data_source.operation_usage_tracker(delete_operation)._successful_deletes:
         assert "itemId" in key
         assert "version" not in key
         assert "v1" not in key

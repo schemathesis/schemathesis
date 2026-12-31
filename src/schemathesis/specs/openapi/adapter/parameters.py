@@ -587,7 +587,7 @@ def _captured_variants(
     variants = extra_data_source.get_captured_variants(operation=operation, location=location, schema=schema)
     if variants is None:
         return None
-    return variants, extra_data_source.usage_tracker
+    return variants, extra_data_source.operation_usage_tracker(operation)
 
 
 def _with_semantic_values(
