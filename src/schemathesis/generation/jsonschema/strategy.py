@@ -1219,19 +1219,22 @@ def _object(view: jsonschema_rs.canonical.ObjectView, ctx: StrategyContext) -> S
     if view.min_properties is not None and _size_bound(view.min_properties) is None:
         # No object can have that many properties.
         return st.nothing()
-    entries = {key: from_schema(entry, ctx) for key, entry in view.properties.items()}
+    # Every access to these attributes copies the whole collection.
+    properties = view.properties
+    required_names = view.required
+    entries = {key: from_schema(entry, ctx) for key, entry in properties.items()}
     # Keys not listed in `properties` use `additionalProperties`, or take any value when it is absent.
     unnamed = _anything(ctx) if view.additional_properties is None else from_schema(view.additional_properties, ctx)
     value_for = _values_by_name(view, unnamed, ctx)
     # A key can be required without `properties` saying anything about its value.
-    required = {key: entries[key] if key in entries else value_for(key) for key in view.required}
+    required = {key: entries[key] if key in entries else value_for(key) for key in required_names}
     # A property no value satisfies can only be absent, so it is never picked.
     optional: dict[str, SearchStrategy[JsonValue]] = {
         key: entry
         for key, entry in entries.items()
-        if key not in view.required and view.properties[key].kind is not canonical.CanonicalKind.FALSE
+        if key not in required and properties[key].kind is not canonical.CanonicalKind.FALSE
     }
-    known = set(view.properties) | set(view.required)
+    known = set(properties) | set(required_names)
     names = None if view.property_names is None else _enumerated_names(view.property_names)
     if names is not None:
         # `propertyNames` lists every allowed name, so those names are the only optional keys. Sorted: set order differs
