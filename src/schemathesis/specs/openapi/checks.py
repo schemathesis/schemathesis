@@ -1027,7 +1027,7 @@ def unsupported_method(ctx: CheckContext, response: Response, case: Case) -> boo
     data = meta.phase.data
     if data.scenario == CoverageScenario.UNSPECIFIED_HTTP_METHOD:
         if response.status_code != 405:
-            # Drawn path ids rarely exist, and routing returns 404 before method dispatch can return 405.
+            # Drawn path ids rarely exist, and the server can say so before method dispatch returns 405.
             if response.status_code in MISSING_RESOURCE_STATUSES and _targets_generated_resource(ctx, case.operation):
                 return None
             from schemathesis.specs.openapi.adapter.security import declares_security
@@ -1163,7 +1163,7 @@ def _find_creating_parent(scenario: CheckInternals, case: Case) -> Case | None:
 def _is_deleted_resource_gone(scenario: CheckInternals, response: Response, case: Case) -> bool:
     """Whether the API does not find a resource that an earlier request in the scenario deleted."""
     return (
-        response.status_code in (404, 410)
+        response.status_code in MISSING_RESOURCE_STATUSES
         and scenario.recorder is not None
         and scenario.find_parent(case_id=case.id) is not None
         and resource_was_deleted(scenario.recorder, case)
@@ -1261,7 +1261,7 @@ def use_after_free(ctx: CheckContext, response: Response, case: Case) -> bool | 
                 raise UseAfterFree(
                     operation=related_case.operation.label,
                     message=(
-                        "The API did not return a `HTTP 404 Not Found` response "
+                        "The API did not return a `HTTP 404 Not Found` or `HTTP 410 Gone` response "
                         f"(got `HTTP {response.status_code} {reason}`) for a resource that was previously deleted.\n\nThe resource was deleted with `{free}`"
                         f"{_stale_cache_hint(response)}"
                     ),
@@ -1284,7 +1284,7 @@ def ensure_resource_availability(ctx: CheckContext, response: Response, case: Ca
     if ctx.internals.has_concurrent_scenarios:
         return None
 
-    # Only 404 signals a missing resource; 400/422 are validation, 401/403 auth and 409 conflict errors
+    # Other statuses do not signal a missing resource; 400/422 are validation, 401/403 auth and 409 conflict errors
     if response.status_code not in MISSING_RESOURCE_STATUSES:
         return None
 
@@ -1294,7 +1294,7 @@ def ensure_resource_availability(ctx: CheckContext, response: Response, case: Ca
 
     # Any successful DELETE of this resource counts, not only those under the current root
     if ctx.internals.recorder is not None and resource_was_deleted(ctx.internals.recorder, case, created_by=parent.id):
-        # The resource was deleted, so 404 is expected
+        # The resource was deleted, so the response is expected
         return None
 
     created_with = parent.operation.label

@@ -68,6 +68,8 @@ class StateConflict:
 class WarningData:
     missing_auth: dict[int, set[str]] = field(default_factory=dict)
     missing_test_data: set[str] = field(default_factory=set)
+    # Status codes that told requests to the `missing_test_data` operations that the resource does not exist.
+    missing_test_data_codes: set[int] = field(default_factory=set)
     base_url_mismatch: set[str] = field(default_factory=set)
     base_url_suggestion: str | None = None
     auth_flow_suggestion: str | None = None

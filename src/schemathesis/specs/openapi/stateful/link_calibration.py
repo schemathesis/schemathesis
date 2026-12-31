@@ -39,7 +39,7 @@ def record_link_outcome(
     step_input: StepInput,
     recorder: ScenarioRecorder,
 ) -> None:
-    """Score a link from parser-attributed blame; 404/409 reflect resource state and do not count.
+    """Score a link from parser-attributed blame; 404/409/410 reflect resource state and do not count.
 
     A 4xx no parser explains lowers the score only of a link that never succeeded.
     """

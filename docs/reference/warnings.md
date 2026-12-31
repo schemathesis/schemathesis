@@ -12,7 +12,7 @@ Warnings appear in your CLI output and don't stop test execution but indicate ar
 | --- | --- | --- |
 | `missing_auth` | Most interactions returned 401/403 | Provide valid credentials via `--auth`, custom headers, or config |
 | `base_url_mismatch` | Everything returned 404 and `--url` omits the path the schema declares | Add the path, e.g. `--url http://localhost:8080/api` |
-| `missing_test_data` | Generated parameters hit non-existent resources (404) | Seed known IDs / payloads in your config file |
+| `missing_test_data` | Generated parameters hit non-existent resources (404 or 410) | Seed known IDs / payloads in your config file |
 | `validation_mismatch` | Schema constraints differ from real validation (lots of 4xx) | Tighten schema or extend generators to match runtime rules |
 | `missing_deserializer` | Structured responses lack a registered deserializer | Register one via `@schemathesis.deserializer` or align `content` types with actual formats |
 | `unused_openapi_auth` | Configured OpenAPI auth scheme doesn't exist in schema | Check scheme name matches `securitySchemes` (check for typos) |
@@ -73,9 +73,9 @@ tests from reaching your API's core logic
 existing resources
 ```
 
-**Trigger**: At least 10% of requests returned HTTP 404
+**Trigger**: At least 10% of requests returned HTTP 404 or 410
 
-When API returns HTTP 404, it likely means that some resource was not found and it happens most often with purely generated data. To force Schemathesis to use known valid parameters, you can provide them via a config file:
+When API returns HTTP 404 or 410, it likely means that some resource was not found and it happens most often with purely generated data. To force Schemathesis to use known valid parameters, you can provide them via a config file:
 
 ```toml
 [[operations]]
@@ -99,7 +99,7 @@ to validation errors, indicating schema constraints don't match API validation
 than documented
 ```
 
-**Trigger**: At least 10% of requests returned HTTP 4XX, excluding 401, 403, 404, 409, and 429
+**Trigger**: At least 10% of requests returned HTTP 4XX, excluding 401, 403, 404, 409, 410, and 429
 
 The tested API rejects a lot of data - while technically it is a valid behavior, it means that Schemathesis' tests don't reach deep into the API's business logic and cover mostly the validation layer.
 

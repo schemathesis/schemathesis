@@ -91,7 +91,7 @@ class StatusCodeStatistic:
         return total > 0 and self._count(*classes) / total >= OTHER_CLIENT_ERRORS_THRESHOLD
 
     def should_warn_about_missing_test_data(self) -> bool:
-        """Whether 404 responses are significant enough to warn about missing test data."""
+        """Whether not-found responses are significant enough to warn about missing test data."""
         return self._is_significant(StatusClass.NOT_FOUND)
 
     def should_warn_about_validation_mismatch(self) -> bool:
@@ -296,6 +296,8 @@ class WarningCollector:
                 self._check_rejections(label, responses)
         self._check_state_conflicts()
         self._check_never_accepted()
+        for label in self.data.missing_test_data:
+            self.data.missing_test_data_codes |= self.operation_responses[label].not_found_codes
         # A phase can test an operation in several scenarios, so its rate is known only once the run is over.
         for label, phases in self.data.valid_rates.items():
             warnings = self.valid_rate_warning_configs[label]
@@ -441,7 +443,8 @@ class WarningCollector:
             warnings.should_display(SchemathesisWarning.BASE_URL_MISMATCH)
             and positive.should_warn_about_missing_test_data()
         ):
-            missing = missing_base_path(operation) if operation is not None else None
+            # A server that says 410 knows the operation, so the base URL is right.
+            missing = missing_base_path(operation) if operation is not None and 410 not in positive.counts else None
             if missing is not None:
                 assert operation is not None
                 self.data.base_url_suggestion = f"{(operation.schema.config.base_url or '').rstrip('/')}{missing}"

@@ -270,14 +270,15 @@ Reported by [`negative_data_rejection`](checks.md#negative_data_rejection).
 
 Schema-violating request accepted.
 
-`Invalid component:` in the failure names the broken constraint. A `Hint:` line gives the config for a server that ignores unknown properties or converts types, such as `"1"` to `1`. For GraphQL, an invalid query must get an `errors` entry, whatever the status. A rejection with a status outside the list, such as `410` or `413`, can be allowed for the operation:
+`Invalid component:` in the failure names the broken constraint. A `Hint:` line gives the config for a server that ignores unknown properties or converts types, such as `"1"` to `1`. For GraphQL, an invalid query must get an `errors` entry, whatever the status. A rejection with a status outside the list, such as `413`, can be allowed for the operation:
 
 ```toml
 # schemathesis.toml
 [[operations]]
 include-name = "POST /orders"
 checks.negative_data_rejection.expected-statuses = [
-  "400", "401", "403", "404", "405", "406", "409", "414", "415", "422", "428", "429", "5xx", "410",
+  "400", "401", "403", "404", "405", "406", "409", "410", "414", "415", "422", "428", "429", "5xx",
+  "413",
 ]
 ```
 
@@ -296,7 +297,7 @@ A `Hint:` line names undeclared properties the body contained. For SOAP, the ser
 [[operations]]
 include-name = "POST /orders"
 checks.positive_data_acceptance.expected-statuses = [
-  "2xx", "3xx", "401", "403", "404", "409", "429", "5xx", "422",
+  "2xx", "3xx", "401", "403", "404", "409", "410", "429", "5xx", "422",
 ]
 ```
 
@@ -392,7 +393,7 @@ A soft delete that keeps records readable should respond to the deleted path wit
 
 Reported by [`ensure_resource_availability`](checks.md#ensure_resource_availability).
 
-404 for a resource that an earlier successful `POST` created.
+404 or 410 for a resource that an earlier successful `POST` created.
 
 ```text
 POST  /users        201  {"id": "u_42"}

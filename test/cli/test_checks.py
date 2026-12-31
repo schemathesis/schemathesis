@@ -1058,6 +1058,59 @@ def test_positive_data_acceptance(ctx, cli, snapshot_cli, schema, expected_statu
     )
 
 
+# The API looks the item up before reading the body, so invalid requests to deleted items can get 410 too.
+def test_requests_to_deleted_resources_answered_with_gone(ctx, cli, snapshot_cli):
+    item = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+    body = ctx.openapi.request_body(
+        {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+    )
+    errors = {status: {"description": "Error"} for status in ("400", "404", "410")}
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "requestBody": body,
+                    "responses": {"201": ctx.openapi.response(item, description="Created"), **errors},
+                }
+            },
+            "/items/{item_id}": {
+                "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
+                "get": {"responses": {"200": ctx.openapi.response(item), **errors}},
+                "patch": {"requestBody": body, "responses": {"200": ctx.openapi.response(item), **errors}},
+                "delete": {"responses": {"204": {"description": "Deleted"}, **errors}},
+            },
+        }
+    )
+    items = {}
+
+    def is_valid():
+        data = request.get_json(silent=True)
+        return isinstance(data, dict) and isinstance(data.get("name"), str)
+
+    @app.route("/items", methods=["POST"])
+    def create_item():
+        if not is_valid():
+            return jsonify({"detail": "Invalid"}), 400
+        item_id = str(len(items) + 1)
+        items[item_id] = "active"
+        return jsonify({"id": int(item_id)}), 201
+
+    @app.route("/items/<item_id>", methods=["GET", "PATCH", "DELETE"])
+    def access_item(item_id):
+        if item_id not in items:
+            return jsonify({"detail": "Not found"}), 404
+        if items[item_id] == "deleted":
+            return jsonify({"detail": "Gone"}), 410
+        if request.method == "DELETE":
+            items[item_id] = "deleted"
+            return "", 204
+        if request.method == "PATCH" and not is_valid():
+            return jsonify({"detail": "Invalid"}), 400
+        return jsonify({"id": int(item_id)})
+
+    assert cli.run_openapi_app(app, "--max-examples=20", "--seed=2", "--continue-on-failure") == snapshot_cli
+
+
 def test_positive_data_acceptance_accepts_redirect_to_another_host(ctx, cli, snapshot_cli):
     app = ctx.openapi.make_flask_app(
         {"/authorize": {"get": {"responses": {"303": {"description": "Redirect to the provider"}}}}},

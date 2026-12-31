@@ -15,7 +15,7 @@ cross-field rule, can be allowed for the operation:
   [[operations]]
   include-name = "POST /orders"
   checks.positive_data_acceptance.expected-statuses = [
-    "2xx", "3xx", "401", "403", "404", "409", "429", "5xx", "422",
+    "2xx", "3xx", "401", "403", "404", "409", "410", "429", "5xx", "422",
   ]
 
 `--exclude-checks positive_data_acceptance` turns it off, along with ST206.

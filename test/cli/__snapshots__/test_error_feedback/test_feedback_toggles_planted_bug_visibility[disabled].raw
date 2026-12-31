@@ -31,7 +31,7 @@ _________________________________ POST /users __________________________________
 - ST202 Schema-valid request rejected
 
     Valid data should have been accepted
-    Expected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx
+    Expected: 2xx, 3xx, 401, 403, 404, 409, 410, 429, 5xx
 
 [400] Bad Request:
 
