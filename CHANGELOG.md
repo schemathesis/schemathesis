@@ -315,6 +315,7 @@
 - Random credentials in requests meant to have none after a WFC user is refused.
 - Coverage phase staying on a refused user when the WFC auth document lists several.
 - Traceback or misleading output for baseline, WFC auth and `st replay` paths in inaccessible directories.
+- Errors on unquoted dates, times, `yes` or `no` in WFC auth files, like `password: 2024-01-15`.
 - `low_valid_rate` warning advising examples or a dictionary, which have no effect on gRPC requests.
 - `Missing test data` warning blaming operations that create data when linked requests get no `404`.
 - `st replay` deleting crash files after a `404` from a wrong base URL or another service.

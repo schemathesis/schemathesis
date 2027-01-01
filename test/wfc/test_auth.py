@@ -246,13 +246,14 @@ def test_wfc_selects_named_user(cli, ctx, tmp_path, cli_args, wfc_config):
     assert all(_header(c, "X-Api-Key") == "bob-key" for c in _protected_calls(api))
 
 
-def test_wfc_yaml_document(cli, ctx, tmp_path):
+@pytest.mark.parametrize("value", ["static", "2024-01-15", "12:30", "yes"], ids=["text", "date", "time", "yes"])
+def test_wfc_yaml_document(cli, ctx, tmp_path, value):
     api = ctx.openapi.apps.wfc_login()
-    doc = "auth:\n  - name: u\n    fixedHeaders:\n      - name: X-Api-Key\n        value: static\n"
+    doc = f"auth:\n  - name: u\n    fixedHeaders:\n      - name: X-Api-Key\n        value: {value}\n"
     auth = _write(tmp_path, doc, name="auth.yaml")
 
     assert _run_wfc(cli, api, auth).exit_code == 0
-    assert all(_header(c, "X-Api-Key") == "static" for c in _protected_calls(api))
+    assert all(_header(c, "X-Api-Key") == value for c in _protected_calls(api))
 
 
 @pytest.mark.parametrize(
