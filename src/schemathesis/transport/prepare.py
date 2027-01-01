@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import re
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import parse_qs, quote, unquote_plus, urlencode, urlsplit, urlunsplit
+from urllib.parse import quote, unquote_plus, urlencode, urlsplit, urlunsplit
 
 from schemathesis.config import SanitizationConfig
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER, media_types
@@ -25,7 +25,10 @@ from schemathesis.core.parameters import (
     RAW_QUERY_STRING_KEY,
     DelimitedValue,
     ParameterLocation,
+    QueryParameters,
     RawQueryString,
+    normalize_params,
+    params_by_name,
     split_delimited_query,
 )
 from schemathesis.core.transforms import TEMPLATE_PLACEHOLDER, query_value_as_sent, to_wire_string, to_wire_text
@@ -44,29 +47,6 @@ if TYPE_CHECKING:
 
 #: Transport keyword arguments that replace the generated request body.
 BODY_KWARGS = ("json", "data", "content", "files")
-
-
-QueryParameters = Mapping[str, Any] | Iterable[tuple[str, Any]] | str | bytes
-
-
-def normalize_params(params: QueryParameters | None) -> Mapping[str, Any] | str | None:
-    """Query parameters in any form `requests` accepts, as a mapping or a query string."""
-    if isinstance(params, bytes):
-        return params.decode()
-    if params is None or isinstance(params, (str, Mapping)):
-        return params
-    normalized: dict[str, list[Any]] = {}
-    for name, value in params:
-        normalized.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
-    return normalized
-
-
-def params_by_name(params: QueryParameters | None) -> Mapping[str, Any]:
-    """Query parameters by their decoded names."""
-    params = normalize_params(params)
-    if isinstance(params, str):
-        return parse_qs(params.lstrip("?"), keep_blank_values=True)
-    return params or {}
 
 
 def replaces_body(kwargs: Mapping[str, Any]) -> bool:

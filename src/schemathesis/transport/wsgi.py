@@ -11,6 +11,7 @@ from typing_extensions import override
 
 from schemathesis.core import NOT_SET, Body, NotSet, media_types
 from schemathesis.core.app_output import inside_application
+from schemathesis.core.parameters import normalize_params
 from schemathesis.core.rate_limit import ratelimit
 from schemathesis.core.timing import Instant
 from schemathesis.core.transforms import to_wire_text
@@ -25,7 +26,6 @@ from schemathesis.transport.prepare import (
     is_form_data,
     is_sent_as,
     normalize_base_url,
-    normalize_params,
     prepare_cookies,
     prepare_path,
     prepare_url,

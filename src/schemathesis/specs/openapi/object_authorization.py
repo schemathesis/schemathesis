@@ -7,7 +7,7 @@ from urllib.parse import unquote
 
 from schemathesis.auths import AuthContext
 from schemathesis.core.jsonschema import resolve_ref_in_bundle_of
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import ParameterLocation, params_by_name
 from schemathesis.core.transport import SAFE_METHODS, is_success_status, response_content_type
 from schemathesis.openapi.checks import ObjectLevelAuthorizationViolation
 from schemathesis.specs.openapi._auth_retry import remove_auth_from_cookie_header, send_probe
@@ -16,7 +16,7 @@ from schemathesis.specs.openapi.extra_data_source import declared_response_schem
 from schemathesis.specs.openapi.semantic_pool import resolve_combinator
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import Cardinality
-from schemathesis.transport.prepare import params_by_name, query_by_name
+from schemathesis.transport.prepare import query_by_name
 from schemathesis.wfc.escalation import EscalatingAuthProvider, escalating_provider
 
 if TYPE_CHECKING:
