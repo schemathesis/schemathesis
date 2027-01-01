@@ -22,7 +22,7 @@ from schemathesis.engine.run.unit._errors import (
     translate_iteration_exception,
 )
 from schemathesis.engine.run.unit._scenario import finish_scenario, iter_closing_events, start_scenario
-from schemathesis.generation.drivers import GenerationProblems
+from schemathesis.generation.drivers import CoverageGenerator, GenerationProblems
 from schemathesis.generation.hypothesis.reporting import ignore_hypothesis_output
 from schemathesis.generation.meta import CoverageScenario, coverage_scenario
 
@@ -96,6 +96,11 @@ def run_driver(
                     # Already in `scenario.errors`; later cases still run and their errors surface together.
                     any_case_errored = True
                     continue
+                except (FailureGroup, Failure):
+                    # Cases that follow what the API asked for may reach what the rejected one could not.
+                    if not (isinstance(generator, CoverageGenerator) and generator.will_rebuild):
+                        raise
+                    status = Status.FAILURE
             # A scenario cut short drops them, like any other case it never reached.
             if held_back:
                 ctx.held_back_cases[operation.label] = held_back

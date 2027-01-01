@@ -195,6 +195,13 @@ class CoverageGenerator:
                 continue
             yield processed
 
+    @property
+    def will_rebuild(self) -> bool:
+        """Whether what the API just said changes the cases that come next."""
+        store = self._feedback.error_feedback
+        operation = self._operation
+        return store is not None and store.should_rebuild(operation.label, operation.schema.coverage_feedback_kinds)
+
     def _iter_built_cases(self) -> Iterator[Case]:
         """Cases as the schema builds them; new feedback replaces the ones not taken yet."""
         operation = self._operation
@@ -228,7 +235,7 @@ class CoverageGenerator:
                     continue
                 taken.add(key)
                 yield case
-                if store.should_rebuild(label, kinds):
+                if self.will_rebuild:
                     store.count_rebuild(label)
                     is_outdated = True
                     break
