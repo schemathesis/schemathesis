@@ -19,7 +19,7 @@ from schemathesis.core.errors import (
     UnresolvableReference,
     is_regex_validation_error,
 )
-from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation
 from schemathesis.core.transforms import deepclone
 from schemathesis.generation import GenerationMode
 from schemathesis.generation._hooks import case_hook_dispatchers
@@ -167,8 +167,6 @@ class CoverageGenerator:
     def __iter__(self) -> Iterator[Case]:
         operation = self._operation
         auth_context = auths.AuthContext(operation=operation, app=operation.app)
-        extra_data_source = self._feedback.extra_data_source
-        error_feedback = self._feedback.error_feedback
         hook_context = HookContext(operation=operation)
         # Per-test hooks are a pytest-plugin feature; the engine has none.
         dispatchers = case_hook_dispatchers(operation, self._hooks)
@@ -180,14 +178,7 @@ class CoverageGenerator:
         unserializable = self._problems.unserializable_media_types
         # Matching a media type against every registered serializer is costly and the result never changes here.
         serializable: set[str] = set()
-        for case in operation.schema.iter_coverage_cases(
-            operation,
-            generation_modes=self._generation_modes,
-            generation_config=self._generation_config,
-            extra_data_source=extra_data_source,
-            error_feedback=error_feedback,
-            session=self._session,
-        ):
+        for case in self._iter_built_cases():
             if case.media_type not in serializable:
                 if without_unserializable_payload(case, operation.schema.transport, unserializable) is None:
                     continue
@@ -203,6 +194,62 @@ class CoverageGenerator:
             if processed is None:
                 continue
             yield processed
+
+    def _iter_built_cases(self) -> Iterator[Case]:
+        """Cases as the schema builds them; new feedback replaces the ones not taken yet."""
+        operation = self._operation
+        label, schema = operation.label, operation.schema
+        extra_data_source, error_feedback = self._feedback.extra_data_source, self._feedback.error_feedback
+        # Values picked again would change every request.
+        pool_pick = None if extra_data_source is None else extra_data_source.pick_correlated_values(operation=operation)
+        kinds = schema.coverage_feedback_kinds
+        store = error_feedback if kinds else None
+        taken: set[int] = set()
+        is_outdated = True
+        while is_outdated:
+            is_outdated = False
+            if store is not None:
+                store.mark_used(label, kinds)
+            # One build may repeat a request under another label, so only the ones before it are skipped.
+            taken_before = frozenset(taken)
+            for case in schema.iter_coverage_cases(
+                operation,
+                generation_modes=self._generation_modes,
+                generation_config=self._generation_config,
+                pool_pick=pool_pick,
+                error_feedback=error_feedback,
+                session=self._session,
+            ):
+                if store is None:
+                    yield case
+                    continue
+                key = _request_key(case)
+                if key in taken_before:
+                    continue
+                taken.add(key)
+                yield case
+                if store.should_rebuild(label, kinds):
+                    store.count_rebuild(label)
+                    is_outdated = True
+                    break
+
+
+def _request_key(case: Case) -> int:
+    """Equal for unmodified cases that send the same request."""
+    assert case._meta is not None
+    known = case._meta._initial_hashes
+    content_types = case.multipart_content_types
+    return hash(
+        (
+            case.method,
+            case.media_type,
+            None if content_types is None else tuple(sorted(content_types.items())),
+            *(
+                known[location] if location in known else case._hash_container(case.get_container(location))
+                for location in CONTAINER_TO_LOCATION.values()
+            ),
+        )
+    )
 
 
 def build_coverage_generator(

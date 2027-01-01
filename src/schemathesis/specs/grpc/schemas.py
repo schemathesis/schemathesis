@@ -105,7 +105,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.stateful.links import BodyLink
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
     from schemathesis.hooks import HookDispatcher
-    from schemathesis.resources import ResourcePool
+    from schemathesis.resources import PoolPick
     from schemathesis.transport.grpc import GrpcTransport
 
 
@@ -587,7 +587,7 @@ class GrpcSchema(BaseSchema):
         *,
         generation_modes: list[GenerationMode],
         generation_config: GenerationConfig,
-        extra_data_source: ResourcePool | None = None,
+        pool_pick: PoolPick | None = None,
         error_feedback: ErrorFeedbackStore | None = None,
         session: GenerationSession | None = None,
     ) -> Iterator[Case]:

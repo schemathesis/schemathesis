@@ -86,29 +86,6 @@ def planted_bug() -> OpenAPIApp:
     return flask_app(_json_body_paths(_planted_bug_properties()), _users_handler(_blank_fields))
 
 
-def planted_bug_with_quiet_operation() -> OpenAPIApp:
-    # `POST /users` teaches the parsers; `GET /health` never errors, so it learns nothing.
-    spec = build_schema(
-        {
-            **_json_body_paths(_planted_bug_properties()),
-            "/health": {
-                "get": {
-                    "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            },
-        }
-    )
-    app = make_flask_app_from_schema(spec)
-    _users_handler(_blank_fields)(app)
-
-    @app.route("/health", methods=["GET"])
-    def health() -> Any:
-        return jsonify({"ok": True})
-
-    return OpenAPIApp(spec=spec, server=app, kind="flask")
-
-
 def planted_bug_taught_by_examples() -> OpenAPIApp:
     # The declared example trips the 400 gate, so the parsers learn before the coverage pass generates.
     return flask_app(
@@ -1052,7 +1029,7 @@ def token_with_examples() -> OpenAPIApp:
 
 
 def endlessly_novel_feedback() -> OpenAPIApp:
-    # Every rejection refers to a field the parsers have never seen, so no pass is ever the last one.
+    # Every rejection of `POST /users` names a new field, so no pass is ever the last one; `GET /health` never errors.
     spec = build_schema(
         {
             "/users": {
@@ -1067,7 +1044,13 @@ def endlessly_novel_feedback() -> OpenAPIApp:
                     },
                     "responses": {"400": {"description": "Bad"}},
                 }
-            }
+            },
+            "/health": {
+                "get": {
+                    "parameters": [{"name": "q", "in": "query", "schema": {"type": "string"}}],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            },
         }
     )
     app = make_flask_app_from_schema(spec)
@@ -1076,6 +1059,10 @@ def endlessly_novel_feedback() -> OpenAPIApp:
     @app.route("/users", methods=["POST"])
     def create_user() -> Any:
         return jsonify({"messages": [f"field{next(counter)} - must not be blank"]}), 400
+
+    @app.route("/health", methods=["GET"])
+    def health() -> Any:
+        return jsonify({"ok": True})
 
     return OpenAPIApp(spec=spec, server=app, kind="flask")
 

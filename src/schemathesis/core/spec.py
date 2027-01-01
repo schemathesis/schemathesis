@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, NoReturn, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Callable, Generator, Iterator, Set
 
     from hypothesis.strategies import SearchStrategy
     from requests.structures import CaseInsensitiveDict
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from schemathesis.core import Body, Specification
     from schemathesis.core.behaviors import BehaviorSources
     from schemathesis.core.error_feedback import ErrorFeedbackStore
-    from schemathesis.core.error_feedback.store import Observation
+    from schemathesis.core.error_feedback.store import Observation, ObservationKind
     from schemathesis.core.errors import InvalidSchema
     from schemathesis.core.failures import ServerError
     from schemathesis.core.jsonschema.types import JsonSchemaObject, JsonValue
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepInput
     from schemathesis.generation.suggestions import Suggestions
     from schemathesis.hooks import HookDispatcher
-    from schemathesis.resources import ExtraDataSource, ResourcePool
+    from schemathesis.resources import ExtraDataSource, PoolPick
     from schemathesis.schemas import APIOperation
 
 
@@ -167,13 +167,16 @@ class ApiSchema(SchemaMetadata, Protocol):
     def revalidate_case_metadata(self, case: Case) -> None: ...  # pragma: no cover
 
     # Coverage-phase generation.
+    @property
+    def coverage_feedback_kinds(self) -> Set[ObservationKind]: ...  # pragma: no cover
+
     def iter_coverage_cases(
         self,
         operation: APIOperation,
         *,
         generation_modes: list[GenerationMode],
         generation_config: GenerationConfig,
-        extra_data_source: ResourcePool | None = ...,
+        pool_pick: PoolPick | None = ...,
         error_feedback: ErrorFeedbackStore | None = ...,
     ) -> Iterator[Case]: ...  # pragma: no cover
 

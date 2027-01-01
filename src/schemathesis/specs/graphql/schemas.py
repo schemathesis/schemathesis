@@ -82,7 +82,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.dictionaries import DictionaryDraw
     from schemathesis.generation.stateful.state_machine import APIStateMachine, StepOutput
     from schemathesis.python._constants.pool import ConstantDraw
-    from schemathesis.resources import ResourcePool
+    from schemathesis.resources import PoolPick
 
 
 # Query fields every federation subgraph exposes for the gateway; tested only when requested.
@@ -242,7 +242,7 @@ class GraphQLSchema(BaseSchema):
         *,
         generation_modes: list[GenerationMode],
         generation_config: GenerationConfig,
-        extra_data_source: ResourcePool | None = None,
+        pool_pick: PoolPick | None = None,
         error_feedback: ErrorFeedbackStore | None = None,
         session: GenerationSession | None = None,
     ) -> Iterator[Case]:

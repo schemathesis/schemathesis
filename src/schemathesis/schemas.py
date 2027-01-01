@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable, Generator, Iterator, Mapping, MutableMapping
+from collections.abc import Callable, Generator, Iterator, Mapping, MutableMapping, Set
 from dataclasses import dataclass, field
 from functools import cached_property, lru_cache, wraps
 from inspect import iscoroutinefunction
@@ -83,7 +83,7 @@ if TYPE_CHECKING:
     from schemathesis.core import Specification
     from schemathesis.core.cache import CacheWriter
     from schemathesis.core.error_feedback import ErrorFeedbackStore
-    from schemathesis.core.error_feedback.store import Observation
+    from schemathesis.core.error_feedback.store import Observation, ObservationKind
     from schemathesis.core.schema_analysis import SchemaWarning
     from schemathesis.core.spec import AuthFlow
     from schemathesis.engine.link_calibration import LinkCalibrationState
@@ -93,7 +93,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.stateful.links import LinkedField
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepInput, StepOutput
     from schemathesis.python._constants.pool import ConstantsPool
-    from schemathesis.resources import ExtraDataSource, ResourcePool
+    from schemathesis.resources import ExtraDataSource, PoolPick
 
 _NO_SANITIZATION = SanitizationConfig(enabled=False)
 
@@ -707,6 +707,11 @@ class BaseSchema(Mapping):
     ) -> None:
         """Spec-specific runtime observations from a response (e.g. auth inference). Default: no-op."""
 
+    @property
+    def coverage_feedback_kinds(self) -> Set[ObservationKind]:
+        """Kinds of error feedback that change what `iter_coverage_cases` generates."""
+        return frozenset()
+
     @abstractmethod
     def iter_coverage_cases(
         self,
@@ -714,7 +719,7 @@ class BaseSchema(Mapping):
         *,
         generation_modes: list[GenerationMode],
         generation_config: GenerationConfig,
-        extra_data_source: ResourcePool | None = None,
+        pool_pick: PoolPick | None = None,
         error_feedback: ErrorFeedbackStore | None = None,
         session: GenerationSession | None = None,
     ) -> Iterator[Case]:

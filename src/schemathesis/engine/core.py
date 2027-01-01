@@ -153,8 +153,6 @@ class ExecutionPlan:
     repeated_phases: list[Phase] = field(default_factory=list)
     # Title and message of errors already reported on an operation.
     operation_errors: set[tuple[str, str]] = field(default_factory=set)
-    # Error-feedback observation counts per operation that coverage has already generated with.
-    used_feedback_counts: dict[str, int] = field(default_factory=dict)
     requests: OperationRequests = field(default_factory=OperationRequests)
     # Phase whose start went out without its finish.
     unfinished: Phase | None = None
@@ -217,7 +215,7 @@ class ExecutionPlan:
             yield from self._run_phase(engine, phase)
             return
         # Feedback recorded before the pass is already included in what it generates.
-        self.used_feedback_counts.update(self._feedback_counts(engine))
+        self._take_unused_feedback(engine)
         yield from self._run_phase(engine, phase)
         if not engine.is_interrupted:
             yield from self._coverage_catchup(engine)
@@ -299,13 +297,11 @@ class ExecutionPlan:
             return
         # Satisfying one constraint can reveal the next, so keep going while the pass keeps teaching.
         while self.catchup_passes < MAX_COVERAGE_CATCHUP_PASSES and not engine.has_to_stop:
-            counts = self._feedback_counts(engine)
-            learned = {label for label, count in counts.items() if count > self.used_feedback_counts.get(label, 0)}
+            learned = self._take_unused_feedback(engine)
             if not learned:
                 return
-            self.used_feedback_counts.update(counts)
             self.catchup_passes += 1
-            yield from self._run_phase(engine, coverage, only=frozenset(learned))
+            yield from self._run_phase(engine, coverage, only=learned)
 
     def _send_held_back(self, engine: EngineContext) -> EventGenerator:
         """Send the coverage cases a server may not survive, once every other coverage case went out."""
@@ -316,9 +312,10 @@ class ExecutionPlan:
         coverage = next(item for item in self.phases if item.name == PhaseName.COVERAGE)
         yield from self._run_phase(engine, coverage, only=frozenset(held_back), held_back=held_back)
 
-    def _feedback_counts(self, engine: EngineContext) -> dict[str, int]:
+    def _take_unused_feedback(self, engine: EngineContext) -> frozenset[str]:
+        """Operations that got feedback which their coverage cases do not use yet."""
         store = engine.error_feedback
-        return store.observation_counts() if store is not None else {}
+        return store.take_unused(engine.schema.coverage_feedback_kinds) if store is not None else frozenset()
 
     def _run_phase(
         self,

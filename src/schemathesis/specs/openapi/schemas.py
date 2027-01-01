@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Set
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, NoReturn, cast
@@ -59,7 +59,7 @@ from schemathesis.generation.meta import (
     TestPhase,
     coverage_scenario,
 )
-from schemathesis.resources import ExtraDataSource, ResourcePool
+from schemathesis.resources import ExtraDataSource, PoolPick
 from schemathesis.specs.openapi import adapter
 from schemathesis.specs.openapi._auth_retry import (
     build_retry_transport_kwargs,
@@ -72,6 +72,7 @@ from schemathesis.specs.openapi.adapter.protocol import SpecificationAdapter
 from schemathesis.specs.openapi.adapter.responses import ResponseSchemaCache
 from schemathesis.specs.openapi.adapter.security import OpenApiSecurity
 from schemathesis.specs.openapi.analysis import OpenAPIAnalysis
+from schemathesis.specs.openapi.error_feedback import adjusted_kinds
 
 from ...generation import GenerationMode
 from ...hooks import (
@@ -113,7 +114,7 @@ if TYPE_CHECKING:
     from schemathesis.config import GenerationConfig
     from schemathesis.core.cache import CacheWriter
     from schemathesis.core.error_feedback import ErrorFeedbackStore
-    from schemathesis.core.error_feedback.store import Observation
+    from schemathesis.core.error_feedback.store import Observation, ObservationKind
     from schemathesis.core.jsonschema.types import JsonValue
     from schemathesis.core.schema_analysis import SchemaWarning
     from schemathesis.core.spec import ApiSchema
@@ -339,6 +340,11 @@ class OpenApiSchema(BaseSchema):
             cache_writer=cache_writer,
         )
 
+    @property
+    @override
+    def coverage_feedback_kinds(self) -> Set[ObservationKind]:
+        return adjusted_kinds()
+
     @override
     def iter_coverage_cases(
         self,
@@ -346,7 +352,7 @@ class OpenApiSchema(BaseSchema):
         *,
         generation_modes: list[GenerationMode],
         generation_config: GenerationConfig,
-        extra_data_source: ResourcePool | None = None,
+        pool_pick: PoolPick | None = None,
         error_feedback: ErrorFeedbackStore | None = None,
         session: GenerationSession | None = None,
     ) -> Iterator[Case]:
@@ -359,7 +365,7 @@ class OpenApiSchema(BaseSchema):
             generate_duplicate_query_parameters=phases_config.coverage.generate_duplicate_query_parameters,
             unexpected_methods=phases_config.coverage.unexpected_methods,
             generation_config=generation_config,
-            extra_data_source=extra_data_source,
+            pool_pick=pool_pick,
             unexpected_methods_seen=session.unexpected_methods_seen
             if session is not None
             else self.coverage_unexpected_methods_seen,

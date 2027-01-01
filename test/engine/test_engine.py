@@ -14,6 +14,7 @@ import time
 from dataclasses import asdict
 from typing import Annotated
 from unittest.mock import ANY
+from urllib.parse import urlsplit
 
 import flask
 import pytest
@@ -2023,24 +2024,26 @@ def test_stateful_phase_missing_deserializer_warnings(ctx):
     assert ("GET /users/{userId}", "200", "application/msgpack") in warning_messages
 
 
-def _coverage_passes(stream):
+def _coverage_passes(stream) -> list[set[str]]:
+    """Operations tested in each coverage pass."""
     # Passes that generate nothing do not count: sending the held back oversized strings, or one the deadline cut short.
-    scenarios: list[set[CoverageScenario | None]] = []
+    passes: list[set[str]] = []
     for event in stream.events:
         if isinstance(event, events.PhaseStarted) and event.phase.name == PhaseName.COVERAGE:
-            scenarios.append(set())
+            passes.append(set())
         elif isinstance(event, events.ScenarioFinished) and event.phase == PhaseName.COVERAGE:
-            scenarios[-1].update(coverage_scenario(node.value) for node in event.recorder.cases.values())
-    return sum(1 for seen in scenarios if seen - {CoverageScenario.OVERSIZED_STRING})
+            scenarios = {coverage_scenario(node.value) for node in event.recorder.cases.values()}
+            if scenarios - {CoverageScenario.OVERSIZED_STRING}:
+                passes[-1].add(event.label)
+    return [labels for labels in passes if labels]
 
 
-def test_max_time_repeats_coverage_once_feedback_is_learned(ctx):
-    # The pass itself teaches the parsers, so the operations it taught are worth generating again.
+def test_max_time_keeps_coverage_single_pass_when_the_pass_used_its_own_feedback(ctx):
     api = ctx.openapi.apps.planted_bug()
     schema = schemathesis.openapi.from_url(api.schema_url)
     stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
-    assert _coverage_passes(stream) == 2
+    assert len(_coverage_passes(stream)) == 1
 
 
 def test_max_time_keeps_coverage_single_pass_without_feedback(ctx):
@@ -2049,41 +2052,67 @@ def test_max_time_keeps_coverage_single_pass_without_feedback(ctx):
     schema = schemathesis.openapi.from_url(api.schema_url)
     stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
-    assert _coverage_passes(stream) == 1
+    assert len(_coverage_passes(stream)) == 1
 
 
-def test_max_time_coverage_rerun_is_scoped_to_taught_operations(ctx):
-    # An operation that taught nothing would regenerate identical cases, so the repeat skips it.
-    schema = ctx.openapi.load_app_schema(error_feedback.planted_bug_with_quiet_operation())
-    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
-    passes: list[list[str]] = []
-    for event in stream.events:
-        if isinstance(event, events.PhaseStarted):
-            if event.phase.name == PhaseName.COVERAGE:
-                passes.append([])
-            elif event.phase.name == PhaseName.FUZZING and passes:
-                break
-        elif isinstance(event, events.ScenarioFinished) and event.phase == PhaseName.COVERAGE:
-            passes[-1].append(event.recorder.label)
+def test_max_time_coverage_rerun_is_bounded_and_scoped_to_taught_operations(ctx):
+    # `POST /users` never stops teaching; an operation that taught nothing would regenerate identical cases.
+    schema = ctx.openapi.load_app_schema(error_feedback.endlessly_novel_feedback())
+    stream = EventStream(schema, max_time=60, max_examples=1, phases=[PhaseName.COVERAGE]).execute()
 
-    assert set(passes[0]) == {"POST /users", "GET /health"}
-    assert set(passes[1]) == {"POST /users"}
+    assert _coverage_passes(stream) == [{"POST /users", "GET /health"}, *[{"POST /users"}] * 3]
 
 
-def test_max_time_coverage_rerun_reaches_what_feedback_unlocked(ctx):
-    # The planted 500 sits behind a required-fields gate that only the parsed 400 bodies open.
-    api = ctx.openapi.apps.planted_bug()
-    schema = schemathesis.openapi.from_url(api.schema_url)
-    stream = EventStream(
-        schema,
-        max_time=5,
-        # More examples than fit in the time limit, so the clock ends the run.
-        max_examples=100_000,
-        checks=(not_a_server_error,),
-        phases=[PhaseName.COVERAGE],
-    ).execute()
+@pytest.mark.parametrize("factory", [error_feedback.planted_bug, error_feedback.two_stage_planted_bug])
+def test_coverage_reaches_what_its_own_responses_unlocked(ctx, factory):
+    # The planted 500 sits behind constraints that only the parsed 400 bodies reveal.
+    schema = ctx.openapi.load_app_schema(factory())
+    stream = EventStream(schema, checks=(not_a_server_error,), phases=[PhaseName.COVERAGE]).execute()
 
     assert stream.find(events.ScenarioFinished, status=Status.FAILURE) is not None
+
+
+def test_coverage_neither_repeats_nor_loses_requests_when_feedback_changes_nothing(ctx):
+    def sent_requests(messages):
+        item = {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]}
+        app = ctx.openapi.make_flask_app(
+            {
+                "/items": {
+                    "post": {
+                        "requestBody": ctx.openapi.request_body({"type": "boolean"}),
+                        "responses": {"201": ctx.openapi.response(item)},
+                    }
+                },
+                "/items/{item_id}": {
+                    "put": {
+                        "parameters": [ctx.openapi.parameter("path", "item_id", {"type": "integer"})],
+                        "requestBody": ctx.openapi.request_body({"type": "integer", "minimum": -1, "maximum": 3}),
+                        "responses": {"200": {"description": "OK"}},
+                    }
+                },
+            }
+        )
+        ids = itertools.count(100)
+
+        @app.route("/items", methods=["POST"])
+        def create():
+            return flask.jsonify({"id": next(ids)}), 201
+
+        @app.route("/items/<item_id>", methods=["PUT"])
+        def update(item_id):
+            return flask.jsonify({"messages": messages}), 400
+
+        stream = EventStream(ctx.openapi.load_app_schema(app), phases=[PhaseName.COVERAGE]).execute()
+        scenario = stream.find(events.ScenarioFinished, label="PUT /items/{item_id}")
+        return [
+            (request.method, urlsplit(request.uri).path, request.body, request.headers.get("Content-Type"))
+            for request in (interaction.request for interaction in scenario.recorder.interactions.values())
+        ]
+
+    sent = sent_requests(["absent - must not be blank"])
+    assert sent == sent_requests([])
+    # `-1` and `-2` have the same hash.
+    assert {b"-1", b"-2"} <= {body for _, _, body, _ in sent}
 
 
 def test_max_time_runs_coverage_cases_generated_before_the_slice_ran_out(ctx):
@@ -2116,7 +2145,7 @@ def test_max_time_skips_coverage_rerun_for_feedback_that_cannot_change_generatio
     schema = schemathesis.openapi.from_url(api.schema_url)
     stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
 
-    assert _coverage_passes(stream) == 1
+    assert len(_coverage_passes(stream)) == 1
 
 
 def test_max_time_skips_coverage_rerun_when_feedback_predates_the_pass(ctx):
@@ -2129,15 +2158,17 @@ def test_max_time_skips_coverage_rerun_when_feedback_predates_the_pass(ctx):
         phases=[PhaseName.EXAMPLES, PhaseName.COVERAGE],
     ).execute()
 
-    assert _coverage_passes(stream) == 1
+    assert len(_coverage_passes(stream)) == 1
 
 
-def test_max_time_repeats_coverage_until_feedback_stops_arriving(ctx):
-    # Satisfying the first constraint reveals a second one, which only another pass can act on.
-    schema = ctx.openapi.load_app_schema(error_feedback.two_stage_planted_bug())
-    stream = EventStream(schema, max_time=5, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
+def test_max_time_skips_coverage_rerun_for_operations_that_coverage_leaves_out(ctx):
+    config = SchemathesisConfig.from_dict(
+        {"operations": [{"include-name": "POST /users", "phases": {"coverage": {"enabled": False}}}]}
+    )
+    schema = ctx.openapi.load_app_schema(error_feedback.planted_bug_taught_by_examples(), config=config)
+    stream = EventStream(schema, max_time=60, max_examples=1, phases=[PhaseName.EXAMPLES, PhaseName.COVERAGE]).execute()
 
-    assert _coverage_passes(stream) >= 3
+    assert len(stream.find_all(events.SuiteStarted, phase=PhaseName.COVERAGE)) == 1
 
 
 def _fuzzing_cycle_cases(stream) -> list[set[str]]:
@@ -2358,14 +2389,6 @@ def test_max_time_stops_generating_once_the_budget_is_gone(ctx):
     EventStream(schema, max_time=1, max_examples=1, phases=[PhaseName.COVERAGE]).execute()
 
     assert time.monotonic() - started < 5.0
-
-
-def test_max_time_bounds_coverage_repeats_when_feedback_never_stops(ctx):
-    # An API that never stops teaching would otherwise spend the whole budget on coverage.
-    schema = ctx.openapi.load_app_schema(error_feedback.endlessly_novel_feedback())
-    stream = EventStream(schema, max_time=1, max_examples=100_000, phases=[PhaseName.COVERAGE]).execute()
-
-    assert _coverage_passes(stream) <= 4
 
 
 def test_max_failures_counts_a_repeated_failure_once(ctx):

@@ -84,7 +84,7 @@ if TYPE_CHECKING:
     from schemathesis.core.error_feedback import ErrorFeedbackStore
     from schemathesis.core.parameters import ContainerName
     from schemathesis.core.transport import HttpMethod, LowercaseHttpMethod
-    from schemathesis.resources import PoolDraw, ResourcePool
+    from schemathesis.resources import PoolDraw
     from schemathesis.schemas import APIOperation
     from schemathesis.specs.openapi.adapter.parameters import OpenApiBody, OpenApiParameter
     from schemathesis.specs.openapi.schemas import OpenApiOperation
@@ -1702,7 +1702,7 @@ def iter_coverage_cases(
     generate_duplicate_query_parameters: bool,
     unexpected_methods: set[str],
     generation_config: GenerationConfig,
-    extra_data_source: ResourcePool | None = None,
+    pool_pick: PoolPick | None = None,
     unexpected_methods_seen: set[tuple[str, str]] | None = None,
     error_feedback: ErrorFeedbackStore | None = None,
     session: GenerationSession | None = None,
@@ -1733,9 +1733,8 @@ def iter_coverage_cases(
     validator_cls = operation.schema.adapter.jsonschema_validator_cls
     update_pattern = update_quantifier
 
-    pool_pick = (
-        PoolPick() if extra_data_source is None else extra_data_source.pick_correlated_values(operation=operation)
-    )
+    if pool_pick is None:
+        pool_pick = PoolPick()
 
     dictionary_values = {}
     if operation.schema.config.dictionaries:
