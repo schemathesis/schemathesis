@@ -91,7 +91,7 @@ jobs:
 
       # The only jobs running the code paths for older pytest versions.
       - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.xml
           disable_search: true
@@ -102,7 +102,7 @@ jobs:
       # Runs on failure too: a red job is exactly the sample flake detection needs.
       - name: Upload test results to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: junit.xml
           disable_search: true
@@ -140,7 +140,7 @@ jobs:
       # 3.11, 3.12 and 3.13 run without coverage (see tox.ini).
       - name: Upload coverage to Codecov
         if: ${{ matrix.python != '3.11' && matrix.python != '3.12' && matrix.python != '3.13' }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: coverage.xml
           disable_search: true
@@ -151,7 +151,7 @@ jobs:
       # Runs on failure too: a red job is exactly the sample flake detection needs.
       - name: Upload test results to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           files: junit.xml
           disable_search: true
