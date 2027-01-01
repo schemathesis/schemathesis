@@ -8,6 +8,7 @@ from urllib.parse import urljoin, urlsplit
 import requests
 
 from schemathesis.auths import TOKEN_FETCH_BREAKER_COOLDOWN, InProcessAuthRequestError, send_auth_request
+from schemathesis.core.transport import has_header
 
 from .errors import WFCLoginError, WFCLoginUnavailable
 from .payloads import format_login_payload
@@ -136,16 +137,14 @@ class LoginEndpointAuthProvider:
             return None
         return location if target == path else None
 
-    def _body_and_headers(self) -> tuple[str | bytes | None, dict[str, str]]:
+    def _body_and_headers(self) -> tuple[str | None, dict[str, str]]:
         try:
-            body, extra = format_login_payload(self.config)
+            body, content_type = format_login_payload(self.config)
         except ValueError as exc:
             raise WFCLoginError(f"Failed to format login payload: {exc}") from exc
-        headers = dict(extra)
-        if self.config.content_type is not None:
-            headers["Content-Type"] = self.config.content_type
-        for header in self.config.headers:
-            headers[header.name] = header.value
+        headers = {header.name: header.value for header in self.config.headers}
+        if content_type is not None and not has_header(headers, "Content-Type"):
+            headers["Content-Type"] = content_type
         return body, headers
 
     def _auth_data(self, response: AuthEndpointResponse) -> dict[str, str] | str:
