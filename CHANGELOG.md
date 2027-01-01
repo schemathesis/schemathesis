@@ -61,6 +61,7 @@
 - Runs hanging while collecting examples from nested or recursive `oneOf`, `anyOf` and `allOf` schemas.
 - Generators registered with `schemathesis.openapi.format` ignored for `regex`, `json-pointer` and `relative-json-pointer`.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
+- `Cannot generate test data` errors on gRPC strings combining `max_bytes` with `uuid`, `pattern` or `prefix`.
 - Coverage phase hanging or missing boundary-length strings for patterns with groups of different lengths, like `^([a-z]|%[0-9]{2})*$`.
 - Invalid bodies in positive coverage-phase cases when the body schema accepts nothing.
 - `Failed Health Check` errors or skipped operations on schemas with many required properties or array items.
