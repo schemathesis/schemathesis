@@ -39,7 +39,15 @@ from schemathesis.core.failures import (
 )
 from schemathesis.core.jsonschema import make_validator
 from schemathesis.core.output.sanitization import sanitize_cookies, sanitize_headers, sanitize_query, sanitized_copy
-from schemathesis.core.parameters import CONTAINER_TO_LOCATION, ParameterLocation, ValueSource, plain_str_values
+from schemathesis.core.parameters import (
+    CONTAINER_TO_LOCATION,
+    ParameterLocation,
+    QueryParameters,
+    ValueSource,
+    normalize_params,
+    params_by_name,
+    plain_str_values,
+)
 from schemathesis.core.transforms import deepclone
 from schemathesis.core.transport import HttpMethod, Response, prepare_urlencoded
 from schemathesis.core.validation import has_invalid_characters, is_latin_1_encodable
@@ -55,12 +63,9 @@ from schemathesis.hooks import (
     dispatch_before_call,
 )
 from schemathesis.transport.prepare import (
-    QueryParameters,
     base_url_from_request_url,
     drops_auth,
     merge_params,
-    normalize_params,
-    params_by_name,
     prepare_path,
     prepend_query,
 )

@@ -6,9 +6,8 @@ from typing import TYPE_CHECKING, Any
 
 from schemathesis.config import ProjectConfig
 from schemathesis.config._dictionaries import ParameterDictionaryBinding, lookup_parameter
-from schemathesis.core.parameters import PARAMETER_LOCATIONS, ParameterLocation
+from schemathesis.core.parameters import PARAMETER_LOCATIONS, ParameterLocation, params_by_name
 from schemathesis.core.transforms import diff
-from schemathesis.transport.prepare import params_by_name
 
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case

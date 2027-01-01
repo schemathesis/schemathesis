@@ -1,8 +1,8 @@
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from enum import Enum, StrEnum
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeVar
-from urllib.parse import quote, quote_plus
+from urllib.parse import parse_qs, quote, quote_plus
 
 T = TypeVar("T")
 
@@ -105,6 +105,29 @@ def split_delimited_query(params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
         return "", params
     rest = {key: value for key, value in params.items() if not _is_pre_encoded(value)}
     return "&".join(raw_parts), rest
+
+
+QueryParameters = Mapping[str, Any] | Iterable[tuple[str, Any]] | str | bytes
+
+
+def normalize_params(params: QueryParameters | None) -> Mapping[str, Any] | str | None:
+    """Query parameters in any form `requests` accepts, as a mapping or a query string."""
+    if isinstance(params, bytes):
+        return params.decode()
+    if params is None or isinstance(params, (str, Mapping)):
+        return params
+    normalized: dict[str, list[Any]] = {}
+    for name, value in params:
+        normalized.setdefault(name, []).extend(value if isinstance(value, (list, tuple)) else [value])
+    return normalized
+
+
+def params_by_name(params: QueryParameters | None) -> Mapping[str, Any]:
+    """Query parameters by their decoded names."""
+    params = normalize_params(params)
+    if isinstance(params, str):
+        return parse_qs(params.lstrip("?"), keep_blank_values=True)
+    return params or {}
 
 
 class ValueSource(StrEnum):

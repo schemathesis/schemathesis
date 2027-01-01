@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.cache.models import Kind, Request
+from schemathesis.core.parameters import params_by_name
 
 if TYPE_CHECKING:
     from schemathesis.generation.case import Case
@@ -68,8 +69,6 @@ class CacheWriter:
 
 
 def request_from_case(case: Case) -> Request:
-    from schemathesis.transport.prepare import params_by_name
-
     body = case.body if case.body is not NOT_SET else None
     return Request(
         method=case.method,

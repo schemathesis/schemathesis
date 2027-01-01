@@ -20,7 +20,7 @@ from typing import (
 
 from schemathesis.core.errors import AuthenticationError, IncorrectUsage, SchemathesisError
 from schemathesis.core.marks import Mark
-from schemathesis.core.parameters import ParameterLocation, parameter_key
+from schemathesis.core.parameters import ParameterLocation, parameter_key, params_by_name
 from schemathesis.core.transport import (
     RequestSettings,
     StatusClass,
@@ -994,7 +994,7 @@ def apply_configured_auth(case: Case) -> None:
 
 def without_credentials(case: Case) -> Case:
     """Copy `case` without the credentials it carries, including configured ones the schema does not declare."""
-    from schemathesis.transport.prepare import params_by_name, query_by_name
+    from schemathesis.transport.prepare import query_by_name
 
     stripped = case.operation.schema.without_credentials(case)
     if not case._has_explicit_auth:
@@ -1017,7 +1017,7 @@ def without_credentials(case: Case) -> Case:
 
 def without_configured_values(case: Case) -> Case:
     """Copy `case` without the header and query values that configured headers and auth set on it."""
-    from schemathesis.transport.prepare import params_by_name, query_by_name
+    from schemathesis.transport.prepare import query_by_name
 
     stripped = case.derive()
     for name in case.operation.schema.config.headers_for(operation=case.operation):
