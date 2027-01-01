@@ -13,6 +13,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     named_format,
     numeric_bound_handler,
     observe_at,
+    pattern_from_match,
     size_bound_handler,
     type_mismatch,
     unknown_property,
@@ -22,7 +23,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import as_index_or_key, iter_decoded_pointer_segments
@@ -60,10 +60,6 @@ def _enum(match: re.Match[str]) -> ClassificationResult | None:
     return classified[0] if classified else None
 
 
-def _pattern(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.PATTERN, PatternPayload(regex=match.group("regex"))
-
-
 def _format(match: re.Match[str]) -> ClassificationResult:
     return named_format(match.group("format"))
 
@@ -96,7 +92,7 @@ _REASONS: tuple[tuple[re.Pattern[str], ReasonHandler], ...] = (
         size_bound_handler(direction=BoundDirection.MIN),
     ),
     (re.compile(r"^value is not one of the allowed values (?P<values>\[\".*\])$"), _enum),
-    (re.compile(r"^string doesn't match the regular expression \"(?P<regex>.*)\"$", re.DOTALL), _pattern),
+    (re.compile(r"^string doesn't match the regular expression \"(.*)\"$", re.DOTALL), pattern_from_match),
     (re.compile(r"^string doesn't match the format \"(?P<format>[^\"]+)\""), _format),
 )
 

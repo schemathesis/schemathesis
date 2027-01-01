@@ -8,6 +8,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    allowed_values,
     exact_size_handler,
     location_for_parameter,
     match_message,
@@ -23,7 +24,6 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -128,7 +128,7 @@ def _classify(message: str) -> tuple[ClassificationResult, ...]:
     oneof_match = _ONEOF.match(message)
     if oneof_match is not None:
         values = tuple(part.strip() for part in oneof_match.group("choices").split(","))
-        return ((ObservationKind.ENUM, EnumPayload(values=values)),)
+        return (allowed_values(values),)
     return ()
 
 

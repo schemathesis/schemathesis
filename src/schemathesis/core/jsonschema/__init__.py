@@ -17,6 +17,7 @@ from schemathesis.core.jsonschema.bundler import (
     bundle,
     unbundle,
     unbundle_path,
+    without_bundle,
 )
 from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, JsonValue, get_types
@@ -261,8 +262,7 @@ def _detach_bundle(
     if not isinstance(bundled, dict) or validator_cls not in CANONICALIZE_DRAFT_BY_VALIDATOR:
         return schema, None, None
     uri, registry = _bundle_registry(bundled, validator_cls)
-    without_bundle = {key: value for key, value in schema.items() if key != BUNDLE_STORAGE_KEY}
-    return without_bundle, uri, registry
+    return without_bundle(schema), uri, registry
 
 
 def _build_validator(

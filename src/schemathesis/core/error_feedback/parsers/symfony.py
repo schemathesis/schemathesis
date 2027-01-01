@@ -7,12 +7,14 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     DictHandler,
+    allowed_values,
     format_handler,
     inclusive_range,
     int_or_none,
     number_limit,
     number_or_none,
     observe,
+    regex_pattern,
     required_handler,
     size_limit,
     split_field_path,
@@ -20,10 +22,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
-    ObservationKind,
-    PatternPayload,
 )
 
 if TYPE_CHECKING:
@@ -108,7 +107,7 @@ def _regex_handler(violation: dict) -> tuple[ClassificationResult, ...]:
     # Symfony emits Perl-style `/regex/flags`; strip the delimiters.
     match = _PERL_REGEX.match(pattern)
     cleaned = match.group(1) if match is not None else pattern
-    return ((ObservationKind.PATTERN, PatternPayload(regex=cleaned)),)
+    return (regex_pattern(cleaned),)
 
 
 def _choice_handler(violation: dict) -> tuple[ClassificationResult, ...]:
@@ -117,7 +116,7 @@ def _choice_handler(violation: dict) -> tuple[ClassificationResult, ...]:
         return ()
     # `"\"admin\", \"user\", \"guest\""` -> ("admin", "user", "guest").
     values = tuple(_strip_quotes(token.strip()) for token in raw.split(","))
-    return ((ObservationKind.ENUM, EnumPayload(values=values)),)
+    return (allowed_values(values),)
 
 
 def _strip_quotes(token: str) -> str:

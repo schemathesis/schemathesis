@@ -26,6 +26,7 @@ from schemathesis.cli.output import (
     make_console,
     print_lines,
     reauth_summary_lines,
+    start_live_display,
     unmatched_filter_block,
 )
 from schemathesis.core.output import pluralize
@@ -143,13 +144,12 @@ class FuzzProgressManager:
         return f"{_INDENT}{text}"
 
     def start(self) -> None:
-        from rich.console import Group
-        from rich.live import Live
         from rich.text import Text
 
         # Fuzzing time excludes setup, which runs before this display starts.
         self.started_at = Instant()
-        group = Group(
+        self.live = start_live_display(
+            self.console,
             self.title_progress,
             Text(),
             _LiveText(self._throughput_line),
@@ -157,8 +157,6 @@ class FuzzProgressManager:
             _LiveText(self._counters_line),
             _LiveText(self._last_failure_line),
         )
-        self.live = Live(group, refresh_per_second=10, console=self.console, transient=True)
-        self.live.start()
 
     def stop(self) -> None:
         if self.live is not None:

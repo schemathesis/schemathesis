@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import copy
 import enum
 import json
@@ -15,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeAlias, TypeGuard, TypeVar, g
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.errors import IncorrectUsage, TooDeeplyNested
+from schemathesis.core.text import base64_text
 from schemathesis.core.version import SCHEMATHESIS_VERSION
 
 T = TypeVar("T")
@@ -636,7 +636,7 @@ class Response:
     def encoded_body(self) -> str | None:
         """Base64-encoded response body for binary-safe serialization."""
         if self._encoded_body is None and self.content:
-            self._encoded_body = base64.b64encode(self.content).decode()
+            self._encoded_body = base64_text(self.content)
         return self._encoded_body
 
 

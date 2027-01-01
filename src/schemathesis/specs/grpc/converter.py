@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import math
 import re
 import struct
@@ -15,6 +14,7 @@ from google.protobuf.message import DecodeError
 
 from schemathesis.core import NotSet
 from schemathesis.core.jsonschema.numeric import FLOAT32_MAX, INT32_RANGE, INT64_RANGE, next_float32
+from schemathesis.core.text import base64_text
 from schemathesis.core.transforms import deepclone
 from schemathesis.specs.grpc.constraints import ConstraintReader, FieldConstraints
 
@@ -549,9 +549,9 @@ def _base64_values(rules: dict[str, RuleValue]) -> dict[str, RuleValue]:
     for name in ("const", "in", "not_in"):
         value = rules.get(name)
         if isinstance(value, bytes):
-            encoded[name] = base64.b64encode(value).decode()
+            encoded[name] = base64_text(value)
         elif isinstance(value, list):
-            encoded[name] = [base64.b64encode(item).decode() for item in value if isinstance(item, bytes)]
+            encoded[name] = [base64_text(item) for item in value if isinstance(item, bytes)]
     return encoded
 
 
@@ -796,7 +796,7 @@ def message_to_json(message: Message, pool: DescriptorPool) -> JsonValue:
         pass
     if message.DESCRIPTOR.full_name == ANY:
         packed = cast("any_pb2.Any", message)
-        return {"@type": packed.type_url, "value": base64.b64encode(packed.value).decode()}
+        return {"@type": packed.type_url, "value": base64_text(packed.value)}
     rest = type(message)()
     rest.CopyFrom(message)
     nested: dict[str, JsonValue] = {}

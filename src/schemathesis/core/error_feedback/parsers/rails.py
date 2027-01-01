@@ -8,6 +8,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    allowed_values,
     exact_size_handler,
     match_message,
     numeric_bound_handler,
@@ -18,7 +19,6 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -143,7 +143,7 @@ _REGEX_PATTERNS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     # The range form, `must be one of: 1 - 10`, is not an enum.
     (
         re.compile(r"^must be one of: (?!.* - )(.+)$"),
-        lambda match: (ObservationKind.ENUM, EnumPayload(values=tuple(match.group(1).split(", ")))),
+        lambda match: allowed_values(tuple(match.group(1).split(", "))),
     ),
     # Numericality bounds: `0` for integers, `0.0` for floats.
     (

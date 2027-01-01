@@ -44,7 +44,7 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
     validator_cls_for,
 )
-from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY
+from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, without_bundle
 from schemathesis.core.jsonschema.keywords import ALL_KEYWORDS
 from schemathesis.core.jsonschema.numeric import (
     bounds_are_unsatisfiable,
@@ -190,9 +190,8 @@ def _prepared_with_bundle(
     if not isinstance(schema, dict) or (bundle := schema.get(BUNDLE_STORAGE_KEY)) is None:
         return _prepared_schema(schema, draft4=draft4)
     # The bundle is the same for every value, so it is prepared once.
-    rest = {key: value for key, value in schema.items() if key != BUNDLE_STORAGE_KEY}
     return {
-        **_prepared_schema(rest, draft4=draft4),
+        **_prepared_schema(without_bundle(schema), draft4=draft4),
         BUNDLE_STORAGE_KEY: _prepared_bundle(session, bundle, update_pattern, draft4),
     }
 

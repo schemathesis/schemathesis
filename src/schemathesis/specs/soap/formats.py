@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import string
-from base64 import b64encode
 from dataclasses import replace
 from datetime import datetime
 from functools import cache
@@ -12,7 +11,7 @@ from typing import TYPE_CHECKING
 import jsonschema_rs
 
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
+from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS, base64_text
 from schemathesis.generation.jsonschema.builder import EMPTY_STRATEGY, build
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
 from schemathesis.specs.openapi.negative import negative_strategy
@@ -157,7 +156,7 @@ def _generators(codec: str | None) -> dict[str, SearchStrategy[str]]:
         "gMonth": months.map("--{:02d}".format),
         "gMonthDay": st.builds("--{:02d}-{:02d}".format, months, days),
         "gDay": days.map("---{:02d}".format),
-        "base64Binary": st.binary(max_size=48).map(lambda value: b64encode(value).decode()),
+        "base64Binary": st.binary(max_size=48).map(base64_text),
         "hexBinary": st.binary(max_size=48).map(lambda value: value.hex().upper()),
     }
     # Only messages with rare forms have these values.

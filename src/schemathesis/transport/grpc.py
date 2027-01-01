@@ -21,6 +21,7 @@ from typing_extensions import override
 from schemathesis.core import Body
 from schemathesis.core.errors import IncorrectUsage, read_timeout_error
 from schemathesis.core.rate_limit import ratelimit
+from schemathesis.core.text import base64_text
 from schemathesis.core.timing import Instant
 from schemathesis.core.transport import Response
 from schemathesis.specs.grpc.converter import message_to_json
@@ -255,7 +256,7 @@ def _to_response(
 def _response_metadata(outcome: grpc.Call, code: grpc.StatusCode, details: str) -> dict[str, list[str]]:
     metadata: dict[str, list[str]] = {}
     for key, value in (*(outcome.initial_metadata() or ()), *(outcome.trailing_metadata() or ())):
-        text = base64.b64encode(value).decode() if isinstance(value, bytes) else value
+        text = base64_text(value) if isinstance(value, bytes) else value
         metadata.setdefault(key, []).append(text)
     metadata["grpc-status"] = [str(code.value[0])]
     metadata["grpc-message"] = [details]

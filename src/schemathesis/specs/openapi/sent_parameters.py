@@ -17,6 +17,7 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
     try_make_validator,
 )
+from schemathesis.core.jsonschema.bundler import without_bundle
 from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, as_object_schema
 from schemathesis.core.mutations import Mutation, OperatorKind
 from schemathesis.core.parameters import ParameterLocation
@@ -648,7 +649,7 @@ def without_property_rules(schema: JsonSchemaObject, names: Collection[str]) -> 
 
     copies: dict[str, JsonSchemaObject] = {}
     for node in nodes:
-        copy = {keyword: value for keyword, value in node.items() if keyword != BUNDLE_STORAGE_KEY}
+        copy = without_bundle(node)
         if "properties" in node:
             copy["properties"] = {name: {} if name in names else value for name, value in node["properties"].items()}
         if "allOf" in node:

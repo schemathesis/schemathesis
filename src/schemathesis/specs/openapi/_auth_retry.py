@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from base64 import b64encode
 from collections.abc import MutableMapping
 from http.cookies import CookieError, SimpleCookie
 from typing import TYPE_CHECKING, Any, cast
 
 from schemathesis.core.parameters import ParameterLocation
+from schemathesis.core.text import base64_text
 from schemathesis.transport.prepare import query_by_name, without_query_parameters
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 INVALID_CREDENTIAL = "SCHEMATHESIS-INVALID-VALUE"
 # Wrong credentials in the syntax their scheme expects, so the API checks them instead of failing to parse the header.
 INVALID_AUTH_HEADERS = {
-    "_basic_auth": f"Basic {b64encode(f'{INVALID_CREDENTIAL}:{INVALID_CREDENTIAL}'.encode()).decode()}",
+    "_basic_auth": f"Basic {base64_text(f'{INVALID_CREDENTIAL}:{INVALID_CREDENTIAL}'.encode())}",
     "_bearer_auth": f"Bearer {INVALID_CREDENTIAL}",
 }
 _CREDENTIAL_LOCATIONS = frozenset({ParameterLocation.HEADER, ParameterLocation.QUERY, ParameterLocation.COOKIE})

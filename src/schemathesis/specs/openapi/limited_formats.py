@@ -11,6 +11,7 @@ from hypothesis import strategies as st
 
 from schemathesis.core import MAX_STRING_LENGTH
 from schemathesis.core.file_samples import FILE_SAMPLES
+from schemathesis.core.text import base64_text
 from schemathesis.generation.jsonschema.sized_text import (
     Part,
     bytes_within,
@@ -28,7 +29,6 @@ from schemathesis.specs.openapi.formats import (
     REGEX_ATOMS,
     REGEX_METACHARACTERS,
     REGEX_QUANTIFIERS,
-    base64_text,
     rfc3339_values,
 )
 from schemathesis.transport.serialization import Binary

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from schemathesis.core.mutations import Mutation
 from schemathesis.core.parameters import PARAMETER_LOCATIONS, ParameterLocation
+from schemathesis.core.text import base64_text
 from schemathesis.generation import GenerationMode
 from schemathesis.resources import PoolDraw, SemanticDraw
 
@@ -454,7 +455,7 @@ _BYTES_TAG = "__schemathesis_bytes__"
 
 def _encode_constant_value(value: str | int | float | bytes) -> str | int | float | dict[str, str]:
     if isinstance(value, bytes):
-        return {_BYTES_TAG: base64.b64encode(value).decode()}
+        return {_BYTES_TAG: base64_text(value)}
     return value
 
 

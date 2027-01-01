@@ -412,6 +412,38 @@ def _make_non_id_producer_rule(
     return rule_name, precondition(_unless_unbuildable(f"{operation_type_name}.{field_name}"))(decorated)
 
 
+def _run_with_bundle_values(
+    machine: Any,
+    data: st.DataObject,
+    operation: APIOperation,
+    *,
+    rule_name: str,
+    consumed: dict[str, Handle],
+    bundle_args: dict[str, Any],
+    exploration_rate: float,
+    origins: dict[tuple[Handle, str], str],
+) -> Case:
+    """Call `operation` with ids from bundles; the step that `origins` names for the first id is its parent."""
+    __tracebackhide__ = True
+    sent: set[Handle] = set()
+    case = _draw_case(
+        machine,
+        data,
+        operation,
+        _bundle_substituter(machine.schema, consumed, bundle_args, exploration_rate=exploration_rate, sent=sent),
+    )
+    primary_argument, primary_handle = next(iter(consumed.items()))
+    parent_id = origins.get((primary_handle, bundle_args[primary_argument]))
+    machine._run_case(
+        case,
+        rule_name=rule_name,
+        parent_id=parent_id,
+        applied_parameters=[(ParameterLocation.BODY, name) for name in bundle_args],
+        linked=_linked_arguments(machine, consumed, bundle_args, sent, parent_id),
+    )
+    return case
+
+
 def _make_consumer_rule(
     *,
     field_name: str,
@@ -425,29 +457,20 @@ def _make_consumer_rule(
     bundle_kwargs: dict[str, Bundle] = {
         argument_name: attrs[bundle_name(handle)] for argument_name, handle in consumed.items()
     }
-    primary_argument = next(iter(consumed))
-    parent_handle = consumed[primary_argument]
     feeding_producers: list[str] = []
     for handle in consumed.values():
         feeding_producers.extend(producers_by_handle.get(handle, []))
 
     def body(self: Any, data: st.DataObject, **bundle_args: Any) -> None:
-
-        operation = self.schema[operation_type_name][field_name]
-        sent: set[Handle] = set()
-        case = _draw_case(
+        _run_with_bundle_values(
             self,
             data,
-            operation,
-            _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=BASE_EXPLORATION_RATE, sent=sent),
-        )
-        parent_id = self._value_origins.get((parent_handle, bundle_args[primary_argument]))
-        self._run_case(
-            case,
+            self.schema[operation_type_name][field_name],
             rule_name=rule_name,
-            parent_id=parent_id,
-            applied_parameters=[(ParameterLocation.BODY, name) for name in bundle_args],
-            linked=_linked_arguments(self, consumed, bundle_args, sent, parent_id),
+            consumed=consumed,
+            bundle_args=bundle_args,
+            exploration_rate=BASE_EXPLORATION_RATE,
+            origins=self._value_origins,
         )
 
     def _consumer_precondition(
@@ -491,26 +514,18 @@ def _make_lifecycle_rule(
         bundle_kwargs[argument_name] = attrs[bundle_name(handle)]
 
     def body(self: Any, data: st.DataObject, **bundle_args: Any) -> Any:
-
-        operation = self.schema[operation_type_name][field_name]
-        sent: set[Handle] = set()
-        case = _draw_case(
+        case = _run_with_bundle_values(
             self,
             data,
-            operation,
-            _bundle_substituter(self.schema, consumed, bundle_args, exploration_rate=0.0, sent=sent),
-        )
-        primary_id = bundle_args[primary_argument]
-        origins = self._value_origins if is_first_cleanup else self._deleted_value_origins
-        parent_id = origins.get((primary_handle, primary_id))
-        self._run_case(
-            case,
+            self.schema[operation_type_name][field_name],
             rule_name=rule_name,
-            parent_id=parent_id,
-            applied_parameters=[(ParameterLocation.BODY, name) for name in bundle_args],
-            linked=_linked_arguments(self, consumed, bundle_args, sent, parent_id),
+            consumed=consumed,
+            bundle_args=bundle_args,
+            exploration_rate=0.0,
+            origins=self._value_origins if is_first_cleanup else self._deleted_value_origins,
         )
         if is_first_cleanup:
+            primary_id = bundle_args[primary_argument]
             # Track the deleted id's origin so use-after-delete probes can stitch parentage.
             self._deleted_value_origins[(primary_handle, primary_id)] = case.id
             return primary_id

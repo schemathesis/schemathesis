@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import ipaddress
-from base64 import b64encode
 from datetime import datetime
 from functools import cache
 from typing import TYPE_CHECKING
 
 import jsonschema_rs
 
+from schemathesis.core.text import base64_text
 from schemathesis.generation.jsonschema.builder import build
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ def grpc_formats() -> dict[str, SearchStrategy[str]]:
     hostname = st.from_regex(r"([a-z0-9]{1,8}\.){1,2}[a-z]{2,6}", fullmatch=True)
     return {
         # The JSON mapping accepts both alphabets, command-line clients only the standard one.
-        "byte": st.binary().map(lambda value: b64encode(value).decode()),
+        "byte": st.binary().map(base64_text),
         # `Timestamp` spans years 0001 to 9999, in UTC.
         "date-time": st.builds(
             lambda moment, digits: f"{moment.isoformat(timespec='seconds')}{digits}Z",

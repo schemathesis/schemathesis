@@ -7,12 +7,14 @@ from typing import TYPE_CHECKING
 from schemathesis.core.error_feedback.field_inference import infer_path_from_request
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
+    ClassificationResult,
     inclusive_range,
     iter_texts,
     named_format,
     number_limit,
     observe_at,
     parse_number,
+    regex_pattern,
     size_range_from_match,
     split_field_path,
     type_mismatch,
@@ -24,8 +26,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ObservationPayload,
-    PatternPayload,
-    TypeMismatchPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 
@@ -109,8 +109,8 @@ _UNEXPECTED_PARAMETER = re.compile(r"parameter name [\"'](?P<name>[^\"']+)[\"'] 
 _NUMBER_FORMAT = re.compile(r'For input string: "(?P<value>[^"]*)"(?: under radix (?P<radix>\d+))?')
 # MongoDB driver rejecting a string that is not a 24-digit hex ObjectId.
 _OBJECT_ID = re.compile(r"invalid hexadecimal representation of an ObjectId: \[(?P<value>[^\]]*)\]")
-_HEX_PATTERN = PatternPayload(regex="^[0-9a-fA-F]+$")
-_OBJECT_ID_PATTERN = PatternPayload(regex="^[0-9a-f]{24}$")
+_HEX_PATTERN = regex_pattern("^[0-9a-fA-F]+$")
+_OBJECT_ID_PATTERN = regex_pattern("^[0-9a-f]{24}$")
 
 
 # Custom `@ControllerAdvice` shape: `messages: ["<field> - <message>", ...]`.
@@ -161,7 +161,7 @@ def _classify(message: str) -> tuple[tuple[ObservationKind, ObservationPayload],
         return ((ObservationKind.NUMERIC_BOUND, _NUMERIC_KEYWORD_PAYLOADS[kind]),)
     pattern_match = _PATTERN.search(message)
     if pattern_match:
-        return ((ObservationKind.PATTERN, PatternPayload(regex=pattern_match.group("regex"))),)
+        return (regex_pattern(pattern_match.group("regex")),)
     for pattern, name in _FORMAT_PATTERNS:
         if pattern.search(message):
             return (named_format(name),)
@@ -373,20 +373,20 @@ class SpringParser:
             # A coercion message with a field name is already handled.
             if not isinstance(message, str) or _TYPE_COERCION.search(message):
                 continue
-            for value, kind, payload in _iter_value_parse_errors(message):
+            for value, classification in _iter_value_parse_errors(message):
                 slot = infer_path_from_request(case=case, rejected_value=value)
                 if slot is None:
                     continue
                 location, path = slot
-                yield observe_at(operation.label, location, path, (kind, payload), message)
+                yield observe_at(operation.label, location, path, classification, message)
 
 
-def _iter_value_parse_errors(message: str) -> Iterable[tuple[str, ObservationKind, ObservationPayload]]:
+def _iter_value_parse_errors(message: str) -> Iterable[tuple[str, ClassificationResult]]:
     for match in _NUMBER_FORMAT.finditer(message):
         radix = match.group("radix")
         if radix is None:
-            yield match.group("value"), ObservationKind.TYPE_MISMATCH, TypeMismatchPayload(type_name="integer")
+            yield match.group("value"), type_mismatch("integer")
         elif radix == "16":
-            yield match.group("value"), ObservationKind.PATTERN, _HEX_PATTERN
+            yield match.group("value"), _HEX_PATTERN
     for match in _OBJECT_ID.finditer(message):
-        yield match.group("value"), ObservationKind.PATTERN, _OBJECT_ID_PATTERN
+        yield match.group("value"), _OBJECT_ID_PATTERN

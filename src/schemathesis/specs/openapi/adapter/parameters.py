@@ -34,7 +34,7 @@ from schemathesis.core.jsonschema import (
     schema_with_bundle,
     try_make_validator,
 )
-from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleCache
+from schemathesis.core.jsonschema.bundler import BUNDLE_STORAGE_KEY, BundleCache, without_bundle
 from schemathesis.core.jsonschema.resolver import Resolver
 from schemathesis.core.jsonschema.types import (
     JsonSchema,
@@ -2187,9 +2187,7 @@ def _with_empty_value(schema: JsonSchema, parameter: Mapping[str, Any]) -> JsonS
     if parameter.get("allowEmptyValue") is not True or parameter.get("in") not in ("query", "formData"):
         return schema
     if isinstance(schema, dict) and BUNDLE_STORAGE_KEY in schema:
-        schema = dict(schema)
-        bundled = schema.pop(BUNDLE_STORAGE_KEY)
-        return {"anyOf": [schema, {"enum": [""]}], BUNDLE_STORAGE_KEY: bundled}
+        return {"anyOf": [without_bundle(schema), {"enum": [""]}], BUNDLE_STORAGE_KEY: schema[BUNDLE_STORAGE_KEY]}
     return {"anyOf": [schema, {"enum": [""]}]}
 
 
@@ -2946,10 +2944,9 @@ def _merge_parameters_to_object_schema(
 
     for name, subschema, is_required in parameters:
         if isinstance(subschema, dict) and BUNDLE_STORAGE_KEY in subschema:
-            subschema = dict(subschema)
-            subschema_bundle = subschema.pop(BUNDLE_STORAGE_KEY)
             # One shared bundler keeps bundled names unique
-            bundled.update(subschema_bundle)
+            bundled.update(subschema[BUNDLE_STORAGE_KEY])
+            subschema = without_bundle(subschema)
 
         if isinstance(subschema, dict):
             # Plain string headers get a header format, a structured one for known headers

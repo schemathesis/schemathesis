@@ -5,9 +5,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
-from schemathesis.auths import AuthContext
+from schemathesis.auths import AuthContext, copy_without_values, remove_headers_and_query_of
 from schemathesis.core.jsonschema import resolve_ref_in_bundle_of
-from schemathesis.core.parameters import ParameterLocation, params_by_name
+from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transport import SAFE_METHODS, is_success_status, response_content_type
 from schemathesis.openapi.checks import ObjectLevelAuthorizationViolation
 from schemathesis.specs.openapi._auth_retry import remove_auth_from_cookie_header, send_probe
@@ -182,17 +182,9 @@ def strip_credentials(case: Case, provider: AuthProvider) -> Case:
     """Copy `case` without anything `provider` puts on a request."""
     stripped = case.derive()
     # Applying the provider to an empty request reveals which keys it owns, whatever their names.
-    probe = case.derive()
-    probe.headers.clear()
-    if probe.query:
-        probe.query = {}
-    probe.cookies.clear()
+    probe = copy_without_values(case)
     _apply(probe, provider)
-    for name in probe.headers:
-        stripped.headers.pop(name, None)
-    with query_by_name(stripped):
-        for name in params_by_name(probe.query):
-            stripped.query.pop(name, None)
+    remove_headers_and_query_of(probe, stripped)
     for name in probe.cookies:
         stripped.cookies.pop(name, None)
         remove_auth_from_cookie_header(stripped.headers, name)
