@@ -1007,8 +1007,7 @@ class UnitTestProgressManager(PhaseProgressManager):
         self.is_interrupted = True
         # A repeat walks the operations again, so what is left is what never reported at all.
         self.stats[Status.SKIP] += max(self.total - len(self.outcomes), 0)
-        if self.live:
-            self.stop()
+        self.stop()
 
     def get_completion_message(self, icon: str | None = None, *, without_checks: bool = False) -> str:
         """Complete the phase and return status message."""
@@ -1110,8 +1109,7 @@ class StatefulProgressManager(PhaseProgressManager):
     def interrupt(self) -> None:
         """Handle interruption."""
         self.is_interrupted = True
-        if self.live:
-            self.stop()
+        self.stop()
 
     def restart_pass(self) -> None:
         """A repeat under a budget draws new scenarios; the totals keep counting."""
