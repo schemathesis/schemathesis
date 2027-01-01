@@ -9,6 +9,7 @@ from typing import Any
 
 import jsonschema_rs
 
+from schemathesis.core.deserialization import deserialize_yaml
 from schemathesis.core.fs import path_exists
 
 from .auth import AuthenticationInfo, Header, LoginEndpoint, PayloadUsernamePassword, TokenHandling
@@ -45,7 +46,7 @@ def load_from_file(path: str | Path) -> list[AuthenticationInfo]:
         import yaml
 
         try:
-            data = yaml.safe_load(content)
+            data = deserialize_yaml(content)
         except yaml.YAMLError as exc:
             raise WFCLoadError(f"Invalid YAML in WFC auth file: {exc}") from exc
     else:
