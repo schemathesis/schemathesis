@@ -14,6 +14,7 @@
 ### :wrench: Changed
 
 - Order of coverage phase requests, so an operation may report a different failure first.
+- Coverage phase to keep testing an operation when a rejected valid request reveals what the API expects.
 
 ### :bug: Fixed
 

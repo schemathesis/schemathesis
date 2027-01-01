@@ -2063,13 +2063,69 @@ def test_max_time_coverage_rerun_is_bounded_and_scoped_to_taught_operations(ctx)
     assert _coverage_passes(stream) == [{"POST /users", "GET /health"}, *[{"POST /users"}] * 3]
 
 
+@pytest.mark.parametrize(
+    ("checks", "expected"),
+    [
+        ((not_a_server_error,), {"Server error"}),
+        # The rejections that reveal the constraints are failures too.
+        ((not_a_server_error, positive_data_acceptance), {"Schema-valid request rejected", "Server error"}),
+    ],
+    ids=["passing-rejections", "failing-rejections"],
+)
 @pytest.mark.parametrize("factory", [error_feedback.planted_bug, error_feedback.two_stage_planted_bug])
-def test_coverage_reaches_what_its_own_responses_unlocked(ctx, factory):
+def test_coverage_reaches_what_its_own_responses_unlocked(ctx, factory, checks, expected):
     # The planted 500 sits behind constraints that only the parsed 400 bodies reveal.
     schema = ctx.openapi.load_app_schema(factory())
-    stream = EventStream(schema, checks=(not_a_server_error,), phases=[PhaseName.COVERAGE]).execute()
+    stream = EventStream(schema, checks=checks, phases=[PhaseName.COVERAGE]).execute()
 
-    assert stream.find(events.ScenarioFinished, status=Status.FAILURE) is not None
+    scenario = stream.find(events.ScenarioFinished, status=Status.FAILURE)
+    checks_ran = itertools.chain.from_iterable(scenario.recorder.checks.values())
+    assert {check.failure_info.failure.title for check in checks_ran if check.failure_info} == expected
+
+
+def test_coverage_reports_a_rejection_that_later_cases_recovered_from(ctx):
+    app = ctx.openapi.make_flask_app(
+        {
+            "/items": {
+                "post": {
+                    "requestBody": ctx.openapi.request_body(
+                        {"type": "object", "properties": {"name": {"type": "string"}}}
+                    ),
+                }
+            }
+        }
+    )
+
+    @app.route("/items", methods=["POST"])
+    def items():
+        body = flask.request.get_json(silent=True)
+        if isinstance(body, dict) and not body.get("name"):
+            return flask.jsonify({"messages": ["name - must not be blank"]}), 400
+        return "", 200
+
+    schema = ctx.openapi.load_app_schema(app)
+    stream = EventStream(schema, checks=(positive_data_acceptance,), phases=[PhaseName.COVERAGE]).execute()
+
+    scenario = stream.find(events.ScenarioFinished)
+    assert scenario.status == Status.FAILURE
+    statuses = [interaction.response.status_code for interaction in scenario.recorder.interactions.values()]
+    assert statuses[:2] == [400, 200]
+
+
+def test_coverage_stops_at_a_failure_when_feedback_cannot_change_generation(ctx):
+    # The first response shows that the operation needs auth, which changes no generated value.
+    @schemathesis.check
+    def failing_check(ctx, response, case):
+        raise AssertionError("Failed")
+
+    api = ctx.openapi.apps.under_declared_security()
+    config = SchemathesisConfig.from_dict({"auth": {"openapi": {"BearerAuth": {"bearer": "real-token"}}}})
+    schema = schemathesis.openapi.from_url(api.schema_url, config=config)
+    stream = EventStream(schema, checks=(failing_check,), phases=[PhaseName.COVERAGE]).execute()
+
+    scenario = stream.find(events.ScenarioFinished)
+    assert schema["/protected"]["GET"].label in schema._inferred_security
+    assert len(scenario.recorder.checks) == 1
 
 
 def test_coverage_neither_repeats_nor_loses_requests_when_feedback_changes_nothing(ctx):
