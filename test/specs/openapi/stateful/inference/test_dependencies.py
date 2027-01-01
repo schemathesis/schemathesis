@@ -16588,31 +16588,48 @@ def test_server_assigned_key_with_boolean_body_variant(ctx):
     assert inferred_links(graph) == [item_to_create("id", {"order_id": "$response.body#/order_id"})]
 
 
-@pytest.mark.parametrize(
-    "response_schema",
-    [
-        {"type": "object", "properties": {"id": {"type": "string"}}, "allOf": [{"$ref": 1}]},
-        {"allOf": [{"$ref": 1}, {"type": "object", "properties": {"id": {"type": "string"}}}]},
-    ],
-    ids=["all-of-sibling", "all-of-branch"],
-)
-def test_response_schema_with_non_string_ref(ctx, response_schema):
-    _, graph = analyze_dependencies(
-        ctx,
-        {
-            "/users": {
-                "post": {
-                    "responses": {"201": {"content": {"application/json": {"schema": response_schema}}}},
-                }
-            },
-            "/users/{id}": {
-                "get": {
-                    "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
-                    "responses": {"200": {"description": "OK"}},
-                }
-            },
+def created_user_paths(response_schema):
+    return {
+        "/users": {
+            "post": {
+                "responses": {"201": {"content": {"application/json": {"schema": response_schema}}}},
+            }
         },
-    )
+        "/users/{id}": {
+            "get": {
+                "parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+                "responses": {"200": {"description": "OK"}},
+            }
+        },
+    }
+
+
+@pytest.mark.parametrize(
+    ("response_schema", "pointer"),
+    [
+        ({"type": "object", "properties": {"id": {"type": "string"}}, "allOf": [{"$ref": 1}]}, "/id"),
+        ({"allOf": [{"$ref": 1}, {"type": "object", "properties": {"id": {"type": "string"}}}]}, "/id"),
+        (
+            {"type": "object", "properties": {"data": {"$ref": None, **SCHEMA_WITH_ID}, "status": {"type": "string"}}},
+            "/data/id",
+        ),
+        (
+            {
+                "allOf": [
+                    {"type": "object", "properties": {"total": {"type": "integer"}}},
+                    {
+                        "type": "object",
+                        "properties": {"items": {"$ref": 1, "type": "array", "items": SCHEMA_WITH_ID}},
+                    },
+                ]
+            },
+            "/items/*/id",
+        ),
+    ],
+    ids=["all-of-sibling", "all-of-branch", "null-in-wrapper", "list-in-all-of-branch"],
+)
+def test_response_schema_with_non_string_ref(ctx, response_schema, pointer):
+    _, graph = analyze_dependencies(ctx, created_user_paths(response_schema))
     assert inferred_links(graph) == [
         [
             "#/paths/~1users/post",
@@ -16620,10 +16637,16 @@ def test_response_schema_with_non_string_ref(ctx, response_schema):
             {
                 "operationRef": "#/paths/~1users~1{id}/get",
                 "x-schemathesis": {"is_inferred": True},
-                "parameters": {"path.id": "$response.body#/id"},
+                "parameters": {"path.id": f"$response.body#{pointer}"},
             },
         ]
     ]
+
+
+def test_response_schema_with_non_string_ref_in_only_property(ctx):
+    response_schema = {"type": "object", "properties": {"data": {"$ref": 1, **SCHEMA_WITH_ID}}}
+    _, graph = analyze_dependencies(ctx, created_user_paths(response_schema))
+    assert inferred_links(graph) == []
 
 
 ORDER_EXAMPLE = {"id": "N_1", "title": "Books"}

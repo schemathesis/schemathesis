@@ -235,9 +235,10 @@ def iter_outputs_from_response(
             if primitive_output is not None:
                 yield primitive_output
             return None
-        if len(properties) > 1 and "$ref" in resolved:
+        wrapped_ref = declared_reference(resolved)
+        if len(properties) > 1 and wrapped_ref is not None:
             # The wrapped schema refers to the resource; resolve it so the steps below see a nested page (`Page`)
-            parent_ref = resolved["$ref"]
+            parent_ref = wrapped_ref
             parent_uri = resolve_reference_uri(current_resolver.base_uri, parent_ref)
             current_resolver, resolved = maybe_resolve_with_resolver(resolved, current_resolver)
 
@@ -529,8 +530,7 @@ def _recover_ref_from_allof(*, branches: list[object], pointer: str, resolver: R
                 prop_schema = original_properties[segments[-1]]
                 if not isinstance(prop_schema, dict):
                     return None
-                items = prop_schema.get("items")
-                return prop_schema.get("$ref") or (items.get("$ref") if isinstance(items, dict) else None)
+                return declared_reference(prop_schema) or declared_reference(prop_schema.get("items"))
 
     return None
 
@@ -696,7 +696,7 @@ def _extract_resource_from_schema(
     """Register or upgrade the resource the schema names; None for a non-object schema."""
     resource_name: str | None = None
 
-    ref = schema.get("$ref")
+    ref = declared_reference(schema)
     if ref is not None:
         resource_name = resource_name_from_ref(ref)
     elif parent_ref is not None:
