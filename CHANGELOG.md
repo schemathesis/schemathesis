@@ -57,6 +57,7 @@
 - gRPC errors that do not name the message and field with contradictory validation rules.
 - Invalid or missing positive coverage-phase cases for schemas with `unevaluatedProperties` or `unevaluatedItems`.
 - Schema errors on patterns with the `\p{Cc}` control character class, like `^[^\p{Cc}]+$`.
+- Schema errors on gRPC fields with `max_bytes` below 4 or zero `max_len`, `max_items` or `max_pairs`.
 - Runs hanging while collecting examples from nested or recursive `oneOf`, `anyOf` and `allOf` schemas.
 - Generators registered with `schemathesis.openapi.format` ignored for `regex`, `json-pointer` and `relative-json-pointer`.
 - Missing boundary-length strings in the coverage phase for patterns with lookaheads, like `^(?=.*\d).{8,}$`.
