@@ -352,7 +352,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
         )
 
     # No wrapper: a single object at root
-    return UnwrappedSchema(pointer="/", schema=schema, ref=schema.get("$ref"), resolver=resolver)
+    return UnwrappedSchema(pointer="/", schema=schema, ref=declared_reference(schema), resolver=resolver)
 
 
 def _detect_hal_embedded(schema: Mapping[str, Any]) -> str | None:
