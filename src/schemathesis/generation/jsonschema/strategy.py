@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import math
 import re
@@ -49,6 +48,7 @@ from schemathesis.core.jsonschema.patterns import (
     update_quantifier,
 )
 from schemathesis.core.output import truncate_json
+from schemathesis.core.text import base64_text
 from schemathesis.core.validation import has_surrounding_whitespace
 from schemathesis.generation.jsonschema.context import Alphabet, StrategyContext
 from schemathesis.generation.jsonschema.required_values import dictionaries_of, lists_of, subsets_of, tuples_of
@@ -1954,7 +1954,7 @@ def _content_string(view: jsonschema_rs.canonical.StringView, ctx: StrategyConte
         encodings = [] if "application/json" in media_types else view.content_encodings
     strategy = _anything(ctx).map(json.dumps) if "application/json" in media_types else _text(ctx)
     if "base64" in encodings:
-        strategy = strategy.map(_base64_text)
+        strategy = strategy.map(lambda value: base64_text(value.encode("utf-8")))
     checks = [{"contentMediaType": media_type} for media_type in view.content_media_types]
     checks.extend({"contentEncoding": encoding} for encoding in view.content_encodings)
     checks.extend(
@@ -1966,10 +1966,6 @@ def _content_string(view: jsonschema_rs.canonical.StringView, ctx: StrategyConte
     for pattern in view.patterns:
         strategy = strategy.filter(_keyword_check("pattern", pattern))
     return _within_length(strategy, view)
-
-
-def _base64_text(value: str) -> str:
-    return base64.b64encode(value.encode("utf-8")).decode("ascii")
 
 
 def _content_check(ctx: StrategyContext, keywords: dict[str, str]) -> Callable[[JsonValue], bool]:

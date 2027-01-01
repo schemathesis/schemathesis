@@ -5,6 +5,7 @@ from typing import Any
 
 from schemathesis.core import NOT_SET
 from schemathesis.core.parameters import DelimitedValue
+from schemathesis.core.text import base64_text
 from schemathesis.core.transforms import decimals_as_numbers
 from schemathesis.transport.serialization import Binary
 
@@ -19,9 +20,9 @@ _ESCAPE_TAG = "__schemathesis_escaped__"
 def to_json_safe(value: Any) -> Any:
     """Make a generated parameter value JSON-serializable: tagged bytes and wire forms, decimals as numbers."""
     if isinstance(value, Binary):
-        return {_BINARY_TAG: base64.b64encode(value.data).decode()}
+        return {_BINARY_TAG: base64_text(value.data)}
     if isinstance(value, bytes):
-        return {_BYTES_TAG: base64.b64encode(value).decode()}
+        return {_BYTES_TAG: base64_text(value)}
     if isinstance(value, DelimitedValue):
         return {_DELIMITED_TAG: [str(value), value.encoded]}
     if isinstance(value, dict):
@@ -56,7 +57,7 @@ def encode_case_body(body: Any) -> dict[str, Any]:
     if body is NOT_SET:
         return {"encoding": "none"}
     if isinstance(body, bytes):
-        return {"encoding": "base64", "value": base64.b64encode(body).decode()}
+        return {"encoding": "base64", "value": base64_text(body)}
     return {"encoding": "json", "value": to_json_safe(body)}
 
 

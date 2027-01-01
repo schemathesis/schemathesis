@@ -7,6 +7,7 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     DictHandler,
+    allowed_values,
     bound_from,
     format_handler,
     named_format,
@@ -18,7 +19,6 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
     ObservationKind,
     ParameterPath,
@@ -106,7 +106,7 @@ def _type_handler(type_name: str) -> DictHandler:
 
 def _enum_handler(context: dict) -> tuple[ClassificationResult, ...]:
     values = _parse_expected(context.get("expected"))
-    return () if values is None else ((ObservationKind.ENUM, EnumPayload(values=values)),)
+    return () if values is None else (allowed_values(values),)
 
 
 _TYPE_CODE_HANDLERS: dict[str, DictHandler] = {

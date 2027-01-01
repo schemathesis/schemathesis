@@ -24,6 +24,7 @@ from schemathesis.config import (
     SchemathesisConfig,
 )
 from schemathesis.core.failures import Failure, Severity
+from schemathesis.core.text import base64_text
 from schemathesis.core.transport import Response
 from schemathesis.engine import Status
 from schemathesis.failure_codes import get_failure_class
@@ -112,14 +113,14 @@ def serialize_recorder(
                 "method": request.method,
                 "uri": request.uri,
                 "headers": request.headers,
-                "body": {"$base64": base64.b64encode(request.body).decode()} if request.body is not None else None,
+                "body": {"$base64": base64_text(request.body)} if request.body is not None else None,
                 "body_size": request.body_size,
             },
             "response": (
                 {
                     "status_code": response.status_code,
                     "headers": response.headers,
-                    "content": {"$base64": base64.b64encode(response.content).decode()},
+                    "content": {"$base64": base64_text(response.content)},
                     "content_size": response.content_size,
                     "elapsed": response.elapsed,
                     "message": response.message,
@@ -173,7 +174,7 @@ def serialize_recorder(
                     "type": "attach",
                     "label": call["label"],
                     "name": call["name"],
-                    "body": {"$base64": base64.b64encode(call["body"]).decode()},
+                    "body": {"$base64": base64_text(call["body"])},
                     "mime": call["mime"],
                 }
             )

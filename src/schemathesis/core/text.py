@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import difflib
 import re
 from collections.abc import Iterable
@@ -27,6 +28,10 @@ def to_snake_case(text: str) -> str:
             result.append("_")
         result.append(char.lower())
     return "".join(result)
+
+
+def base64_text(value: bytes) -> str:
+    return base64.b64encode(value).decode()
 
 
 def find_closest_match(value: str, candidates: Iterable[str]) -> str | None:

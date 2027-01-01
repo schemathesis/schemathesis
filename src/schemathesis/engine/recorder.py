@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import itertools
 import time
 from collections import defaultdict
@@ -12,6 +11,7 @@ from schemathesis.config._output import MAX_RECORDED_PAYLOAD_SIZE
 from schemathesis.core import SCHEMATHESIS_TEST_CASE_HEADER
 from schemathesis.core.errors import get_request_error_extras, get_request_error_message
 from schemathesis.core.failures import Failure, labeled_command
+from schemathesis.core.text import base64_text
 from schemathesis.core.transport import SAFE_METHODS, CallOutcome, Headers, Response
 from schemathesis.engine import Status
 from schemathesis.engine.errors import is_dropped_connection, is_unrecoverable_network_error
@@ -550,10 +550,6 @@ class CheckFailureInfo:
         return "\n".join(step.curl for step in self.steps)
 
 
-def serialize_payload(payload: bytes) -> str:
-    return base64.b64encode(payload).decode()
-
-
 @dataclass(repr=False)
 class Request:
     """Request data extracted from `Case`."""
@@ -605,7 +601,7 @@ class Request:
     def encoded_body(self) -> str | None:
         if self.body is not None:
             if self._encoded_body_cache is None:
-                self._encoded_body_cache = serialize_payload(self.body)
+                self._encoded_body_cache = base64_text(self.body)
             return self._encoded_body_cache
         return None
 

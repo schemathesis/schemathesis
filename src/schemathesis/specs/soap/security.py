@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import secrets
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from schemathesis.core.text import base64_text
 from schemathesis.transport.serialization import escape_xml
 
 if TYPE_CHECKING:
@@ -31,15 +31,11 @@ def write_login(config: WSSecurityAuthConfig) -> str:
     created = datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
     password = config.password
     if config.password_type == "digest":
-        password = _encode(hashlib.sha1(nonce + created.encode() + password.encode()).digest())
+        password = base64_text(hashlib.sha1(nonce + created.encode() + password.encode()).digest())
     return (
         f'<wsse:Security xmlns:wsse="{WSSE_NAMESPACE}" xmlns:wsu="{WSU_NAMESPACE}" soap:mustUnderstand="1">'
         f"<wsse:UsernameToken><wsse:Username>{escape_xml(config.username)}</wsse:Username>"
         f'<wsse:Password Type="{_PASSWORD_TYPES[config.password_type]}">{escape_xml(password)}</wsse:Password>'
-        f'<wsse:Nonce EncodingType="{_BASE64_BINARY}">{_encode(nonce)}</wsse:Nonce>'
+        f'<wsse:Nonce EncodingType="{_BASE64_BINARY}">{base64_text(nonce)}</wsse:Nonce>'
         f"<wsu:Created>{created}</wsu:Created></wsse:UsernameToken></wsse:Security>"
     )
-
-
-def _encode(value: bytes) -> str:
-    return base64.b64encode(value).decode()

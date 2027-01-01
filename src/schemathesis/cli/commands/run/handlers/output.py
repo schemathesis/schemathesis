@@ -34,6 +34,7 @@ from schemathesis.cli.output import (
     make_progress_bar,
     print_lines,
     reauth_summary_lines,
+    start_live_display,
     style,
     unmatched_filter_block,
     warning_items,
@@ -792,25 +793,19 @@ class OperationProgress:
 
 
 @dataclass(slots=True)
-class UnitTestProgressManager:
-    """Manages progress display for unit tests."""
+class PhaseProgressManager:
+    """Title, progress bar and statistics of a running phase."""
 
     console: Console
     title: str
-    current: int
-    total: int
     started_at: Instant
     elapsed_ms: int
 
     # Progress components
     title_progress: Progress
     progress_bar: Progress
-    operations_progress: Progress
-    current_operations: dict[str, OperationProgress]
-    stats: dict[Status, int]
-    outcomes: dict[str, Status]
     stats_progress: Progress
-    suffix: str
+    stats: dict[Status, int]
     live: Live | None
 
     # Task IDs
@@ -821,6 +816,57 @@ class UnitTestProgressManager:
     is_interrupted: bool
     server_unavailable: bool
 
+    def __init__(self, *, console: Console, title: str, title_color: str, progress_bar: Progress) -> None:
+        from rich.progress import Progress, SpinnerColumn, TextColumn
+        from rich.style import Style
+
+        self.console = console
+        self.title = title
+        self.started_at = Instant()
+        self.elapsed_ms = 0
+        self.title_progress = Progress(
+            TextColumn(""),
+            SpinnerColumn("clock"),
+            TextColumn("{task.description}", style=Style(color=title_color)),
+            console=console,
+        )
+        self.title_task_id = None
+        self.progress_bar = progress_bar
+        self.progress_task_id = None
+        self.stats_progress = Progress(
+            TextColumn("    "),
+            TextColumn("{task.description}"),
+            console=console,
+        )
+        self.stats_task_id = self.stats_progress.add_task("")
+        self.live = None
+        self.is_interrupted = False
+        self.server_unavailable = False
+
+    def stop(self) -> None:
+        """Stop all progress displays."""
+        if self.live:
+            self.live.stop()
+
+    def end_pass(self) -> None:
+        """Add this pass to the phase's running time."""
+        self.elapsed_ms += self.started_at.elapsed_ms
+
+    def _get_status_icon(self) -> str:
+        return get_status_icon(self.stats, is_interrupted=self.is_interrupted)
+
+
+@dataclass(slots=True)
+class UnitTestProgressManager(PhaseProgressManager):
+    """Manages progress display for unit tests."""
+
+    current: int
+    total: int
+    operations_progress: Progress
+    current_operations: dict[str, OperationProgress]
+    outcomes: dict[str, Status]
+    suffix: str
+
     def __init__(
         self,
         *,
@@ -828,33 +874,17 @@ class UnitTestProgressManager:
         title: str,
         total: int,
     ) -> None:
-        from rich.progress import (
-            Progress,
-            SpinnerColumn,
-            TextColumn,
-            TimeElapsedColumn,
-        )
-        from rich.style import Style
+        from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
 
-        self.console = console
-        self.title = title
+        PhaseProgressManager.__init__(
+            self,
+            console=console,
+            title=title,
+            title_color="white",
+            progress_bar=make_progress_bar(console, indent="    ", transient=False),
+        )
         self.current = 0
         self.total = total
-        self.started_at = Instant()
-        self.elapsed_ms = 0
-
-        # Initialize progress displays
-        self.title_progress = Progress(
-            TextColumn(""),
-            SpinnerColumn("clock"),
-            TextColumn("{task.description}", style=Style(color="white")),
-            console=self.console,
-        )
-        self.title_task_id = None
-
-        self.progress_bar = make_progress_bar(self.console, indent="    ", transient=False)
-        self.progress_task_id = None
-
         self.operations_progress = Progress(
             TextColumn("  "),
             SpinnerColumn("dots"),
@@ -865,13 +895,6 @@ class UnitTestProgressManager:
 
         self.current_operations = {}
         self.outcomes = {}
-
-        self.stats_progress = Progress(
-            TextColumn("    "),
-            TextColumn("{task.description}"),
-            console=self.console,
-        )
-        self.stats_task_id = self.stats_progress.add_task("")
         self.suffix = ""
         self.stats = {
             Status.SUCCESS: 0,
@@ -880,11 +903,7 @@ class UnitTestProgressManager:
             Status.ERROR: 0,
             Status.INTERRUPTED: 0,
         }
-        self.server_unavailable = False
         self._update_stats_display()
-
-        self.live = None
-        self.is_interrupted = False
 
     def _get_stats_message(self, *, live: bool = True, without_checks: bool = False) -> str:
         parts = format_phase_stats(
@@ -907,8 +926,6 @@ class UnitTestProgressManager:
 
     def start(self, *, show_live: bool = True) -> None:
         """Start progress display."""
-        from rich.console import Group
-        from rich.live import Live
         from rich.text import Text
 
         if not show_live:
@@ -916,7 +933,8 @@ class UnitTestProgressManager:
             self.progress_task_id = self.progress_bar.add_task("", total=self.total)
             return
 
-        group = Group(
+        self.live = start_live_display(
+            self.console,
             self.title_progress,
             Text(),
             self.progress_bar,
@@ -925,9 +943,6 @@ class UnitTestProgressManager:
             Text(),
             self.stats_progress,
         )
-
-        self.live = Live(group, refresh_per_second=10, console=self.console, transient=True)
-        self.live.start()
 
         # Initialize both progress displays
         self.title_task_id = self.title_progress.add_task(self.title, total=self.total)
@@ -944,10 +959,6 @@ class UnitTestProgressManager:
         self.current += 1
         self.title_progress.update(self.title_task_id, completed=self.current)
         self.progress_bar.update(self.progress_task_id, completed=self.current)
-
-    def end_pass(self) -> None:
-        """Add this pass to the phase's running time."""
-        self.elapsed_ms += self.started_at.elapsed_ms
 
     def restart_pass(self, total: int | None = None) -> None:
         """A repeat under a budget walks the operations again; the totals keep counting."""
@@ -999,14 +1010,6 @@ class UnitTestProgressManager:
         if self.live:
             self.stop()
 
-    def stop(self) -> None:
-        """Stop all progress displays."""
-        if self.live:
-            self.live.stop()
-
-    def _get_status_icon(self) -> str:
-        return get_status_icon(self.stats, is_interrupted=self.is_interrupted)
-
     def get_completion_message(self, icon: str | None = None, *, without_checks: bool = False) -> str:
         """Complete the phase and return status message."""
         icon = icon or self._get_status_icon()
@@ -1016,76 +1019,35 @@ class UnitTestProgressManager:
 
 
 @dataclass(slots=True)
-class StatefulProgressManager:
+class StatefulProgressManager(PhaseProgressManager):
     """Manages progress display for stateful testing."""
 
-    console: Console
-    title: str
     links_selected: int
     links_inferred: int
     links_total: int
-    started_at: Instant
-    elapsed_ms: int
-
-    # Progress components
-    title_progress: Progress
-    progress_bar: Progress
-    stats_progress: Progress
-    live: Live | None
-
-    # Task IDs
-    title_task_id: TaskID | None
-    progress_task_id: TaskID | None
-    stats_task_id: TaskID
-
-    # State
     scenarios: int
     links_covered: set[str]
-    stats: dict[Status, int]
-    is_interrupted: bool
-    server_unavailable: bool
 
     def __init__(
         self, *, console: Console, title: str, links_selected: int, links_inferred: int, links_total: int
     ) -> None:
-        from rich.progress import Progress, SpinnerColumn, TextColumn, TimeElapsedColumn
-        from rich.style import Style
+        from rich.progress import Progress, TextColumn, TimeElapsedColumn
 
-        self.console = console
-        self.title = title
+        PhaseProgressManager.__init__(
+            self,
+            console=console,
+            title=title,
+            title_color="bright_white",
+            progress_bar=Progress(
+                TextColumn("    "),
+                TimeElapsedColumn(),
+                TextColumn("{task.fields[scenarios]:3d} scenarios  •  {task.fields[links]}"),
+                console=console,
+            ),
+        )
         self.links_selected = links_selected
         self.links_inferred = links_inferred
         self.links_total = links_total
-        self.started_at = Instant()
-        self.elapsed_ms = 0
-
-        self.title_progress = Progress(
-            TextColumn(""),
-            SpinnerColumn("clock"),
-            TextColumn("{task.description}", style=Style(color="bright_white")),
-            console=self.console,
-        )
-        self.title_task_id = None
-
-        self.progress_bar = Progress(
-            TextColumn("    "),
-            TimeElapsedColumn(),
-            TextColumn("{task.fields[scenarios]:3d} scenarios  •  {task.fields[links]}"),
-            console=self.console,
-        )
-        self.progress_task_id = None
-
-        # Initialize stats progress
-        self.stats_progress = Progress(
-            TextColumn("    "),
-            TextColumn("{task.description}"),
-            console=self.console,
-        )
-        self.stats_task_id = self.stats_progress.add_task("")
-
-        self.live = None
-
-        # Initialize state
         self.scenarios = 0
         self.links_covered = set()
         self.stats = {
@@ -1094,36 +1056,24 @@ class StatefulProgressManager:
             Status.ERROR: 0,
             Status.SKIP: 0,
         }
-        self.is_interrupted = False
-        self.server_unavailable = False
 
     def start(self, *, show_live: bool = True) -> None:
         """Start progress display."""
-        from rich.console import Group
-        from rich.live import Live
         from rich.text import Text
 
-        # Initialize progress displays
         self.title_task_id = self.title_progress.add_task("Stateful")
         self.progress_task_id = self.progress_bar.add_task("", scenarios=0, links=self.links_text())
 
-        # Create live display
-        group = Group(
+        if not show_live:
+            return
+        self.live = start_live_display(
+            self.console,
             self.title_progress,
             Text(),
             self.progress_bar,
             Text(),
             self.stats_progress,
         )
-        if not show_live:
-            return
-        self.live = Live(group, refresh_per_second=10, console=self.console, transient=True)
-        self.live.start()
-
-    def stop(self) -> None:
-        """Stop progress display."""
-        if self.live:
-            self.live.stop()
 
     def update(self, links_covered: set[str], status: Status | None = None) -> None:
         """Update progress and stats."""
@@ -1157,18 +1107,11 @@ class StatefulProgressManager:
         """Update the statistics display."""
         self.stats_progress.update(self.stats_task_id, description=self._get_stats_message())
 
-    def _get_status_icon(self) -> str:
-        return get_status_icon(self.stats, is_interrupted=self.is_interrupted)
-
     def interrupt(self) -> None:
         """Handle interruption."""
         self.is_interrupted = True
         if self.live:
             self.stop()
-
-    def end_pass(self) -> None:
-        """Add this pass to the phase's running time."""
-        self.elapsed_ms += self.started_at.elapsed_ms
 
     def restart_pass(self) -> None:
         """A repeat under a budget draws new scenarios; the totals keep counting."""

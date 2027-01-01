@@ -24,6 +24,10 @@ BundleCache = dict[int, tuple[Mapping[str, Any], dict[str, Any], dict[str, str],
 IDENTITY_KEYWORDS = ("$id", "id")
 
 
+def without_bundle(schema: JsonSchemaObject) -> JsonSchemaObject:
+    return {keyword: value for keyword, value in schema.items() if keyword != BUNDLE_STORAGE_KEY}
+
+
 def _without_identity(schema: JsonSchema | list[JsonSchema]) -> JsonSchema | list[JsonSchema]:
     """The schema without its `$id` / `id`.
 

@@ -201,9 +201,17 @@ def inclusive_range(low: float, high: float) -> tuple[ClassificationResult, ...]
     )
 
 
+def regex_pattern(regex: str) -> ClassificationResult:
+    return ObservationKind.PATTERN, PatternPayload(regex=regex)
+
+
 def pattern_from_match(match: re.Match[str]) -> ClassificationResult:
     """Pattern captured in match group 1."""
-    return ObservationKind.PATTERN, PatternPayload(regex=match.group(1))
+    return regex_pattern(match.group(1))
+
+
+def allowed_values(values: tuple[str, ...]) -> ClassificationResult:
+    return ObservationKind.ENUM, EnumPayload(values=values)
 
 
 def named_format(name: str) -> ClassificationResult:
@@ -256,14 +264,14 @@ def pattern_handler(data: dict) -> tuple[ClassificationResult, ...]:
     pattern = data.get("pattern")
     if not isinstance(pattern, str):
         return ()
-    return ((ObservationKind.PATTERN, PatternPayload(regex=pattern)),)
+    return (regex_pattern(pattern),)
 
 
 def enum_from_values(values: object) -> tuple[ClassificationResult, ...]:
     """Enum signal from the allowed values an error lists; none unless all of them are strings."""
     if not isinstance(values, list) or not values or not all(isinstance(value, str) for value in values):
         return ()
-    return ((ObservationKind.ENUM, EnumPayload(values=tuple(values))),)
+    return (allowed_values(tuple(values)),)
 
 
 def messages_by_field(errors: object) -> dict[str, list[str]] | None:

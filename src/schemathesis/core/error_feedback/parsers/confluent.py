@@ -4,13 +4,11 @@ import re
 from typing import TYPE_CHECKING
 
 from schemathesis.core.error_feedback.parsers import PARSERS
-from schemathesis.core.error_feedback.parsers.extractors import observe, size_limit
+from schemathesis.core.error_feedback.parsers.extractors import observe, regex_pattern, size_limit
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
     Observation,
-    ObservationKind,
     ParameterPath,
-    PatternPayload,
 )
 
 if TYPE_CHECKING:
@@ -127,7 +125,7 @@ class ConfluentParser:
                 observe(
                     operation,
                     _TOPIC_NAME_FIELD,
-                    (ObservationKind.PATTERN, PatternPayload(regex=_TOPIC_NAME_REGEX)),
+                    regex_pattern(_TOPIC_NAME_REGEX),
                     message,
                     case,
                 )

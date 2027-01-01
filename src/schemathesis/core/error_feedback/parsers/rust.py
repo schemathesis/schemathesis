@@ -11,11 +11,13 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    allowed_values,
     named_format,
     number_limit,
     numeric_bound_handler,
     observe_at,
     parse_number,
+    pattern_from_match,
     size_bound_handler,
     split_field_path,
     type_mismatch,
@@ -23,11 +25,9 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
     SizeBoundPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
@@ -82,7 +82,7 @@ _GARDE_MESSAGES: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (
     ),
     (
         re.compile(r"does not match pattern /(.+)/"),
-        lambda match: (ObservationKind.PATTERN, PatternPayload(regex=match.group(1))),
+        pattern_from_match,
     ),
     (re.compile(r"not a valid email: .+"), lambda _: named_format("email")),
     (re.compile(r"not a valid url: .+"), lambda _: named_format("uri")),
@@ -202,7 +202,7 @@ def _deserialization_observations(operation: APIOperation, message: str, case: C
     variant = _UNKNOWN_VARIANT.match(serde_message)
     invalid_type = _INVALID_TYPE.match(serde_message)
     if variant is not None:
-        result = (ObservationKind.ENUM, EnumPayload(values=tuple(_BACKTICKED_TEXT.findall(variant.group("expected")))))
+        result = allowed_values(tuple(_BACKTICKED_TEXT.findall(variant.group("expected"))))
         rejected_value = variant.group("value")
     elif invalid_type is not None:
         type_name = _json_type(invalid_type.group("expected"))

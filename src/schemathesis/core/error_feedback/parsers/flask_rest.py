@@ -7,19 +7,19 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    allowed_values,
     match_message,
     named_format,
     numeric_bound_handler,
     observe,
+    regex_pattern,
     size_bound_handler,
     type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
     ObservationKind,
-    PatternPayload,
 )
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ def _classify(message: str) -> ClassificationResult | None:
         return ObservationKind.MUST_NOT_BE_BLANK, None
     pattern_match = _REQPARSE_PATTERN.match(message) or _JSONSCHEMA_PATTERN.match(message)
     if pattern_match is not None:
-        return ObservationKind.PATTERN, PatternPayload(regex=pattern_match.group("regex"))
+        return regex_pattern(pattern_match.group("regex"))
     if _REQPARSE_INT_COERCION.match(message):
         return type_mismatch("integer")
     if _REQPARSE_FLOAT_COERCION.match(message):
@@ -132,12 +132,12 @@ def _classify(message: str) -> ClassificationResult | None:
     if enum_py is not None:
         values = _parse_py_enum_choices(enum_py.group("choices"))
         if values is not None:
-            return ObservationKind.ENUM, EnumPayload(values=values)
+            return allowed_values(values)
     enum_rs = _JSONSCHEMA_ENUM_RS.match(message)
     if enum_rs is not None:
         values = _parse_rs_enum_choices(enum_rs.group("choices"))
         if values is not None:
-            return ObservationKind.ENUM, EnumPayload(values=values)
+            return allowed_values(values)
     return None
 
 

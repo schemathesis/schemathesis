@@ -14,6 +14,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     number_limit,
     observe,
     observe_at,
+    regex_pattern,
     size_limit,
     type_mismatch,
 )
@@ -22,7 +23,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
 )
 from schemathesis.core.jsonschema.numeric import is_numeric_bound
 from schemathesis.core.parameters import ParameterLocation
@@ -159,7 +159,7 @@ def _classify_invalid_format(issue: dict) -> tuple[ClassificationResult, ...]:
         match = _REGEX_LITERAL.match(pattern) if isinstance(pattern, str) else None
         if match is None:
             return ()
-        return ((ObservationKind.PATTERN, PatternPayload(regex=match.group("source"))),)
+        return (regex_pattern(match.group("source")),)
     return _string_format(format_name)
 
 

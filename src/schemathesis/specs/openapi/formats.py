@@ -5,7 +5,6 @@ import operator
 import re
 import string
 import uuid
-from base64 import b64encode
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
@@ -13,7 +12,7 @@ from schemathesis.config import GenerationConfig
 from schemathesis.core import MAX_STRING_LENGTH
 from schemathesis.core.file_samples import FILE_SAMPLES
 from schemathesis.core.parameters import ParameterLocation
-from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS
+from schemathesis.core.text import XML_FORBIDDEN_CHARACTERS, base64_text
 from schemathesis.core.transforms import encode_pointer_segment
 from schemathesis.core.validation import has_surrounding_whitespace
 from schemathesis.generation.jsonschema.context import Alphabet, FormatLengths
@@ -327,10 +326,6 @@ def get_alphabet_format_strategies() -> dict[str, Callable[[st.SearchStrategy[st
         "json-pointer": json_pointer_values,
         "relative-json-pointer": relative_json_pointer_values,
     }
-
-
-def base64_text(value: bytes) -> str:
-    return b64encode(value).decode()
 
 
 # Length range of each built-in generator; callers skip the search for a length window outside it.

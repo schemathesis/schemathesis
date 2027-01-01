@@ -1017,30 +1017,40 @@ def without_credentials(case: Case) -> Case:
 
 def without_configured_values(case: Case) -> Case:
     """Copy `case` without the header and query values that configured headers and auth set on it."""
-    from schemathesis.transport.prepare import query_by_name
-
     stripped = case.derive()
     for name in case.operation.schema.config.headers_for(operation=case.operation):
         stripped.headers.pop(name, None)
     if case._has_explicit_auth:
-        configured = _configured_credentials(case)
-        for name in configured.headers:
-            stripped.headers.pop(name, None)
-        with query_by_name(stripped):
-            for name in params_by_name(configured.query):
-                stripped.query.pop(name, None)
+        remove_headers_and_query_of(_configured_credentials(case), stripped)
     return stripped
+
+
+def remove_headers_and_query_of(source: Case, case: Case) -> None:
+    """Remove from `case` every header and query parameter that `source` has."""
+    from schemathesis.transport.prepare import query_by_name
+
+    for name in source.headers:
+        case.headers.pop(name, None)
+    with query_by_name(case):
+        for name in params_by_name(source.query):
+            case.query.pop(name, None)
+
+
+def copy_without_values(case: Case) -> Case:
+    """Copy `case` without headers, cookies and query parameters, so what auth sets on the copy is all it has."""
+    empty = case.derive()
+    empty.headers.clear()
+    empty.cookies.clear()
+    if empty.query:
+        empty.query = {}
+    return empty
 
 
 def _configured_credentials(case: Case) -> Case:
     """A copy of `case` carrying only what its configured auth sets."""
     from schemathesis.wfc.escalation import escalating_provider
 
-    empty = case.derive()
-    empty.headers.clear()
-    empty.cookies.clear()
-    if empty.query:
-        empty.query = {}
+    empty = copy_without_values(case)
     if case.auth_identity is None:
         empty._auth_storage = case._auth_storage
         apply_configured_auth(empty)

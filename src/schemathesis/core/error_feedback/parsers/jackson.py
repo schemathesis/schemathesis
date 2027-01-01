@@ -7,6 +7,7 @@ from schemathesis.core.error_feedback.field_inference import infer_path_from_req
 from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
+    allowed_values,
     inclusive_range,
     iter_texts,
     named_format,
@@ -16,7 +17,6 @@ from schemathesis.core.error_feedback.parsers.extractors import (
 from schemathesis.core.error_feedback.store import (
     DateTimeShape,
     DateTimeShapePayload,
-    EnumPayload,
     Observation,
     ObservationKind,
     ObservationPayload,
@@ -182,7 +182,7 @@ def _constraints(message: str) -> list[tuple[ObservationKind, ObservationPayload
         constraints.append((ObservationKind.DATE_TIME_SHAPE, DateTimeShapePayload(shape=shape)))
     enum_values = _match_enum_values(message)
     if enum_values is not None:
-        constraints.append((ObservationKind.ENUM, EnumPayload(values=enum_values)))
+        constraints.append(allowed_values(enum_values))
     _append_numeric_constraints(message, constraints)
     return constraints
 

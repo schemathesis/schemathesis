@@ -10,6 +10,7 @@ from schemathesis.core.error_feedback.parsers.extractors import (
     number_limit,
     observe_at,
     parse_number,
+    regex_pattern,
     size_limit,
     split_field_path,
     type_mismatch,
@@ -19,7 +20,6 @@ from schemathesis.core.error_feedback.store import (
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
 )
 from schemathesis.core.parameters import ParameterLocation
 
@@ -88,7 +88,7 @@ def _classify(message: str) -> ClassificationResult | None:
         return _numeric_classification(numeric_match)
     regex_match = _REGEX_PATTERN.match(message)
     if regex_match is not None:
-        return ObservationKind.PATTERN, PatternPayload(regex=regex_match.group("regex"))
+        return regex_pattern(regex_match.group("regex"))
     type_match = _TYPE_MISMATCH.match(message)
     if type_match is not None:
         # `got null`: the value can't be null, reported as must-not-be-blank whatever type was expected.

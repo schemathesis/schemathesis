@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import json
 import sys
 import uuid
@@ -19,6 +18,7 @@ from schemathesis.core.output.sanitization import (
 )
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.result import Err, Ok
+from schemathesis.core.text import base64_text
 from schemathesis.core.transforms import Unresolvable
 from schemathesis.core.transport import Response
 from schemathesis.core.version import SCHEMATHESIS_VERSION
@@ -93,7 +93,7 @@ def serialize(obj: Any, *, sanitization: SanitizationConfig | None = None) -> An
     if obj is None or isinstance(obj, (bool, int, float, str)):
         return obj
     if isinstance(obj, bytes):
-        return {"$base64": base64.b64encode(obj).decode("ascii")}
+        return {"$base64": base64_text(obj)}
     if isinstance(obj, uuid.UUID):
         return obj.hex
     if isinstance(obj, dict):

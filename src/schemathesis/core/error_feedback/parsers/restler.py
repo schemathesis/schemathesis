@@ -7,20 +7,20 @@ from schemathesis.core.error_feedback.parsers import PARSERS
 from schemathesis.core.error_feedback.parsers.extractors import (
     ClassificationResult,
     RegexHandler,
+    allowed_values,
     match_message,
     named_format,
     numeric_bound_handler,
     observe,
+    regex_pattern,
     size_bound_handler,
     type_mismatch,
 )
 from schemathesis.core.error_feedback.store import (
     BoundDirection,
-    EnumPayload,
     Observation,
     ObservationKind,
     ParameterPath,
-    PatternPayload,
 )
 
 if TYPE_CHECKING:
@@ -41,29 +41,25 @@ _REQUIRED_PATTERNS: tuple[re.Pattern[str], ...] = (
 _INVALID_VALUE = re.compile(rf"^Invalid value specified for (?P<quote>`?){_NAME}(?P=quote)\. (?P<detail>.+)$")
 
 
-def _pattern(regex: str) -> ClassificationResult:
-    return ObservationKind.PATTERN, PatternPayload(regex=regex)
-
-
 # Patterns mirror each built-in `{@type ...}` check, narrowed to what every Restler version accepts in ASCII.
 _STATIC_DETAILS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
-    (re.compile(r"^Expecting only alphabetic characters\.$"), _pattern("^[a-zA-Z]+$")),
-    (re.compile(r"^Expecting only alpha numeric characters\.$"), _pattern("^[a-zA-Z0-9]+$")),
-    (re.compile(r"^Expecting only numeric characters\.$"), _pattern("^[0-9]+$")),
-    (re.compile(r"^Expecting only printable characters\.$"), _pattern("^[ -~]+$")),
-    (re.compile(r"^Expecting only hexadecimal digits\.$"), _pattern("^[0-9a-fA-F]+$")),
+    (re.compile(r"^Expecting only alphabetic characters\.$"), regex_pattern("^[a-zA-Z]+$")),
+    (re.compile(r"^Expecting only alpha numeric characters\.$"), regex_pattern("^[a-zA-Z0-9]+$")),
+    (re.compile(r"^Expecting only numeric characters\.$"), regex_pattern("^[0-9]+$")),
+    (re.compile(r"^Expecting only printable characters\.$"), regex_pattern("^[ -~]+$")),
+    (re.compile(r"^Expecting only hexadecimal digits\.$"), regex_pattern("^[0-9a-fA-F]+$")),
     # Restler 6 also accepts `#abc`, Restler 3-5 do not.
-    (re.compile(r"^Expecting color as hexadecimal digits\.$"), _pattern("^#[0-9a-fA-F]{6}$")),
-    (re.compile(r"^Expecting phone number, a numeric value with optional `\+` prefix$"), _pattern(r"^\+?[0-9]+$")),
+    (re.compile(r"^Expecting color as hexadecimal digits\.$"), regex_pattern("^#[0-9a-fA-F]{6}$")),
+    (re.compile(r"^Expecting phone number, a numeric value with optional `\+` prefix$"), regex_pattern(r"^\+?[0-9]+$")),
     # The examples that follow these messages change with the server clock.
-    (re.compile(r"^Expecting time in `HH:MM:SS` format"), _pattern("^([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$")),
+    (re.compile(r"^Expecting time in `HH:MM:SS` format"), regex_pattern("^([01]?[0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$")),
     (
         re.compile(r"^Expecting time in 12 hour format"),
-        _pattern("^([1-9]|1[0-2]|0[1-9])(:[0-5][0-9])? ?([aApP][mM])?$"),
+        regex_pattern("^([1-9]|1[0-2]|0[1-9])(:[0-5][0-9])? ?([aApP][mM])?$"),
     ),
     (
         re.compile(r"^Expecting date and time in `YYYY-MM-DD HH:MM:SS` format"),
-        _pattern(
+        regex_pattern(
             "^(19[0-9]{2}|20[0-9]{2})-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) "
             "([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
         ),
@@ -88,7 +84,7 @@ _STATIC_DETAILS: tuple[tuple[re.Pattern[str], ClassificationResult], ...] = (
 
 
 def _choice(match: re.Match[str]) -> ClassificationResult:
-    return ObservationKind.ENUM, EnumPayload(values=tuple(match.group(1).split(",")))
+    return allowed_values(tuple(match.group(1).split(",")))
 
 
 _DYNAMIC_DETAILS: tuple[tuple[re.Pattern[str], RegexHandler], ...] = (

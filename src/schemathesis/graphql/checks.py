@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from schemathesis.core.failures import Failure, Severity
 
@@ -34,91 +34,63 @@ class UnexpectedGraphQLResponse(Failure):
         return self.type_name
 
 
-class GraphQLClientError(Failure):
+class _GraphQLErrorsFailure(Failure):
+    """Failure that is the same for the same `errors` of a GraphQL response."""
+
+    __slots__ = ("errors", "_unique_key_cache")
+    _severity: ClassVar[Severity]
+
+    def __init__(
+        self,
+        *,
+        operation: str,
+        message: str,
+        errors: list[GraphQLFormattedError],
+        title: str | None = None,
+        case_id: str | None = None,
+    ) -> None:
+        super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=self._severity)
+        self.errors = errors
+        self._unique_key_cache: str | None = None
+
+    @property
+    def _unique_key(self) -> str:
+        if self._unique_key_cache is None:
+            self._unique_key_cache = _graphql_errors_key(self.errors)
+        return self._unique_key_cache
+
+
+class GraphQLClientError(_GraphQLErrorsFailure):
     """GraphQL query has not been executed."""
 
     code = "ST206"
     checks = ("positive_data_acceptance",)
     kind_title = "GraphQL client error"
 
-    __slots__ = ("errors", "_unique_key_cache")
-
-    def __init__(
-        self,
-        *,
-        operation: str,
-        message: str,
-        errors: list[GraphQLFormattedError],
-        title: str | None = None,
-        case_id: str | None = None,
-    ) -> None:
-        super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=Severity.MEDIUM)
-        self.errors = errors
-        self._unique_key_cache: str | None = None
-
-    @property
-    def _unique_key(self) -> str:
-        if self._unique_key_cache is None:
-            self._unique_key_cache = _graphql_errors_key(self.errors)
-        return self._unique_key_cache
+    __slots__ = ()
+    _severity = Severity.MEDIUM
 
 
-class GraphQLServerError(Failure):
+class GraphQLServerError(_GraphQLErrorsFailure):
     """GraphQL response indicates at least one server error."""
 
     code = "ST113"
     checks = ("not_a_server_error",)
     kind_title = "GraphQL server error"
 
-    __slots__ = ("errors", "_unique_key_cache")
-
-    def __init__(
-        self,
-        *,
-        operation: str,
-        message: str,
-        errors: list[GraphQLFormattedError],
-        title: str | None = None,
-        case_id: str | None = None,
-    ) -> None:
-        super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=Severity.CRITICAL)
-        self.errors = errors
-        self._unique_key_cache: str | None = None
-
-    @property
-    def _unique_key(self) -> str:
-        if self._unique_key_cache is None:
-            self._unique_key_cache = _graphql_errors_key(self.errors)
-        return self._unique_key_cache
+    __slots__ = ()
+    _severity = Severity.CRITICAL
 
 
-class GraphQLSchemaViolation(Failure):
+class GraphQLSchemaViolation(_GraphQLErrorsFailure):
     """GraphQL response contradicts the schema the server publishes."""
 
     code = "ST114"
     checks = ("response_schema_conformance",)
     kind_title = "Null in non-nullable GraphQL field"
 
-    __slots__ = ("errors", "_unique_key_cache")
-
-    def __init__(
-        self,
-        *,
-        operation: str,
-        message: str,
-        errors: list[GraphQLFormattedError],
-        title: str | None = None,
-        case_id: str | None = None,
-    ) -> None:
-        super().__init__(operation=operation, title=title, message=message, case_id=case_id, severity=Severity.HIGH)
-        self.errors = errors
-        self._unique_key_cache: str | None = None
-
-    @property
-    def _unique_key(self) -> str:
-        if self._unique_key_cache is None:
-            self._unique_key_cache = _graphql_errors_key(self.errors)
-        return self._unique_key_cache
+    __slots__ = ()
+    _severity = Severity.HIGH
 
 
 class GraphQLDataMismatch(Failure):

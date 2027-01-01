@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from rich.console import Console, ConsoleOptions, Group, RenderableType, RenderResult
+    from rich.live import Live
     from rich.progress import Progress, TaskID
     from rich.segment import Segment
     from rich.text import Text
@@ -231,6 +232,16 @@ def make_progress_bar(console: Console, *, indent: str = "", transient: bool = T
         console=console,
         transient=transient,
     )
+
+
+def start_live_display(console: Console, *rows: RenderableType) -> Live:
+    """Show `rows` under each other until the display stops."""
+    from rich.console import Group
+    from rich.live import Live
+
+    live = Live(Group(*rows), refresh_per_second=10, console=console, transient=True)
+    live.start()
+    return live
 
 
 def degrade_unencodable_glyphs(stream: object) -> None:
