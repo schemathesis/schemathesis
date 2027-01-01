@@ -161,7 +161,7 @@ def validate_auth(
 ) -> tuple[str, str] | None:
     if raw_value is not None:
         with reraise_format_error(raw_value):
-            user, password = tuple(raw_value.split(":"))
+            user, password = raw_value.split(":", maxsplit=1)
         if not user:
             raise click.BadParameter("Username should not be empty.")
         if not is_latin_1_encodable(user):

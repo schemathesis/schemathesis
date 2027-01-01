@@ -333,6 +333,7 @@
 - `st replay` marking failures as fixed after sign-in redirects or undocumented responses.
 - Internal error on TLS failures mid-response and `requests` exceptions raised in hooks with plain text.
 - `--request-cert-key` rejected when placed before `--request-cert` or when the config file sets the certificate.
+- Passwords containing a colon rejected by `--auth`.
 
 ### :racing_car: Performance
 
