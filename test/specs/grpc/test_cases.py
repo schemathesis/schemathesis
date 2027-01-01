@@ -22,6 +22,7 @@ from schemathesis.specs.grpc.converter import request_message
 from schemathesis.specs.grpc.formats import grpc_formats
 from test.apps.catalog.grpc.descriptors import (
     all_types_descriptor_set,
+    library_descriptor_set,
     load_descriptor_set,
     nested_descriptor_set,
     validated_descriptor_set,
@@ -474,6 +475,16 @@ def test_coverage_rule_boundaries(validated_schema):
     assert {body["level"] for body in check if "level" in body} >= {1, 2}
     assert {tuple(body["modes"]) for body in check if "modes" in body} >= {("KIND_A",), ("KIND_B",)}
     assert {body["token"] for body in edge if "token" in body} >= {"AAE=", "AQI="}
+
+
+@pytest.mark.parametrize(
+    "rules",
+    [{"maxLen": "0"}, {"maxBytes": "0"}, {"maxBytes": "3"}],
+    ids=["max_len", "max_bytes", "max_bytes_below_four"],
+)
+def test_coverage_rules_allowing_only_empty_strings(tmp_path, rules):
+    schema = load_descriptor_set(tmp_path, library_descriptor_set(string_rules={"CreateBookRequest": rules}))
+    assert coverage_cases(schema, "CreateBook", "library.Library") == [("Default positive test case", {"title": ""})]
 
 
 def test_coverage_required_oneof_branches(validated_schema):

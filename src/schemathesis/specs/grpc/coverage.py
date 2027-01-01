@@ -391,7 +391,7 @@ def _boundary_values(minimum: int | None, maximum: int | None) -> Iterator[tuple
         if maximum is None or minimum + 1 <= maximum:
             values.append(("Near-boundary", minimum + 1))
     if maximum is not None:
-        if minimum is None or maximum - 1 >= minimum:
+        if maximum - 1 >= (minimum or 0):
             values.append(("Near-boundary", maximum - 1))
         values.append(("Maximum", maximum))
     yielded = set()
