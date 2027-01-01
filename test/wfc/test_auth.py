@@ -188,6 +188,28 @@ def test_wfc_form_encoded_login(cli, ctx, tmp_path):
     assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
 
 
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [
+        ([], "application/json"),
+        (
+            [{"name": "content-type", "value": "application/x-www-form-urlencoded"}],
+            "application/x-www-form-urlencoded",
+        ),
+    ],
+    ids=["undeclared", "form-in-headers"],
+)
+def test_wfc_login_without_content_type_field(cli, ctx, tmp_path, headers, expected):
+    api = ctx.openapi.apps.wfc_login()
+    login = _login(token=_token(), headers=headers)
+    del login["contentType"]
+    auth = _write_login(tmp_path, login)
+
+    assert _run_wfc(cli, api, auth).exit_code == 0
+    assert {_header(call, "Content-Type") for call in api.calls_to("/api/login")} == {expected}
+    assert all(_header(c, "Authorization") == f"Bearer {WFC_TOKEN}" for c in _protected_calls(api))
+
+
 def test_wfc_payload_raw_login(cli, ctx, tmp_path):
     api = ctx.openapi.apps.wfc_login()
     raw = json.dumps({"username": WFC_USERNAME, "password": WFC_PASSWORD})

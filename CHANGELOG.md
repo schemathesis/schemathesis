@@ -301,6 +301,7 @@
 - `st replay` marking failures as fixed for multipart, binary and Open API 3.2 `in: querystring` requests.
 - Expired tokens never refreshed when GraphQL servers report `UNAUTHENTICATED` in a 200 response.
 - Random credentials for alternative security schemes sent next to `auth` or a session login.
+- Rejected WFC logins when the auth file has `payloadUserPwd` but no `contentType`.
 - `--max-time` overrun by probes, logins, dictionaries, cache replays, checks, external examples, rate limits and retries.
 - Hang at exit after Ctrl-C while an in-process ASGI application starts.
 - Runs of ASGI applications sometimes hanging at exit after pressing Ctrl-C twice.
