@@ -19,6 +19,7 @@ from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, dec
 from schemathesis.core.parameters import ParameterLocation
 from schemathesis.core.transforms import format_body_key
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
+from schemathesis.specs.openapi.adapter.references import declared_reference
 from schemathesis.specs.openapi.converter import is_read_only
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import (
@@ -318,8 +319,8 @@ def _composed_nodes(schema: JsonSchemaObject, bundled: JsonSchemaObject) -> list
     seen: set[str] = set()
 
     def collect(node: JsonSchemaObject) -> None:
-        reference = node.get("$ref")
-        if isinstance(reference, str) and reference not in seen:
+        reference = declared_reference(node)
+        if reference is not None and reference not in seen:
             seen.add(reference)
             target = bundled_target(reference, bundled)
             if isinstance(target, dict):
@@ -382,8 +383,8 @@ def _takes_object(schema: object, bundled: dict[str, JsonSchema], seen: frozense
     negated = schema.get("not")
     if isinstance(negated, dict) and set(negated) <= {"type"} and "object" in get_types(negated):
         return False
-    reference = schema.get("$ref")
-    if isinstance(reference, str) and reference not in seen:
+    reference = declared_reference(schema)
+    if reference is not None and reference not in seen:
         target = bundled_target(reference, bundled)
         if target is not None and not _takes_object(target, bundled, seen | {reference}):
             return False
@@ -424,8 +425,9 @@ def _resolve_body_dependencies(
     if isinstance(items, dict):
         resource_name = body.resource_name or naming.resource_name_from_path(operation.path)
 
-        if isinstance(items.get("$ref"), str):
-            schema_key = items["$ref"].split("/")[-1]
+        item_reference = declared_reference(items)
+        if item_reference is not None:
+            schema_key = item_reference.split("/")[-1]
             original_ref = body.name_to_uri[schema_key]
             resource_name = resource_name_from_ref(original_ref)
         if resource_name is not None:
@@ -439,7 +441,7 @@ def _resolve_body_dependencies(
                 parameter_name=0,
                 parameter_location=ParameterLocation.BODY,
                 item_fields=_item_fields(items, bundled),
-                is_inline_item=not isinstance(items.get("$ref"), str),
+                is_inline_item=item_reference is None,
             )
 
     # Flattening first lets bodies whose top level is `allOf`/`oneOf`/`anyOf` expose their fields.
@@ -589,9 +591,9 @@ def _container_fk_fields(
         return cached
     fields: list[tuple[BodyPath, str, str, bool]] = []
     scan.by_schema[key] = fields
-    reference = schema.get("$ref")
+    reference = declared_reference(schema)
     target = schema
-    if isinstance(reference, str):
+    if reference is not None:
         # Follows alias chains; returns the schema itself when its reference does not resolve.
         target = resolve_bundled_ref(schema, scan.bundled)
         uri = scan.name_to_uri.get(reference.rsplit("/", 1)[-1])
@@ -849,7 +851,8 @@ def _item_references(node: JsonSchemaObject) -> Iterator[str]:
     A branch adding keywords, as in `allOf: [$ref Base, {properties: ...}]`, makes another schema than `Base`.
     """
     for candidate in (node, try_unwrap_all_of(node), *iter_branches(node, ("anyOf", "oneOf"))):
-        if isinstance(candidate, dict) and isinstance(reference := candidate.get("$ref"), str):
+        reference = declared_reference(candidate)
+        if reference is not None:
             yield reference
 
 

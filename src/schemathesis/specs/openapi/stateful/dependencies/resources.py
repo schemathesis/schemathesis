@@ -20,7 +20,11 @@ from schemathesis.core.jsonschema.types import (
 from schemathesis.core.transforms import decode_pointer_segment, encode_pointer_segment
 from schemathesis.specs.openapi.adapter.content_types import produces_v2
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
-from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver, try_resolve_with_resolver
+from schemathesis.specs.openapi.adapter.references import (
+    declared_reference,
+    maybe_resolve_with_resolver,
+    try_resolve_with_resolver,
+)
 from schemathesis.specs.openapi.converter import WRITE_ONLY_KEYWORDS, has_annotation, repair_lone_surrogates
 from schemathesis.specs.openapi.stateful.dependencies import naming
 from schemathesis.specs.openapi.stateful.dependencies.models import (
@@ -194,9 +198,9 @@ def iter_outputs_from_response(
                 yield map_output
                 return None
 
-    parent_ref = schema.get("$ref")
+    parent_ref = declared_reference(schema)
     # The same `$ref` text names different schemas in different documents.
-    parent_uri = resolve_reference_uri(current_resolver.base_uri, parent_ref) if isinstance(parent_ref, str) else None
+    parent_uri = resolve_reference_uri(current_resolver.base_uri, parent_ref) if parent_ref is not None else None
     current_resolver = target_resolver
 
     # Envelopes like `{data: {...}}` or `{result: {...}, status: ..., time: ...}`
@@ -299,12 +303,10 @@ def iter_outputs_from_response(
     for property_name, subschema in properties.items():
         if not isinstance(subschema, dict):
             continue
-        reference = subschema.get("$ref")
+        reference = declared_reference(subschema)
         if reference is None:
-            items = subschema.get("items")
-            if isinstance(items, dict):
-                reference = items.get("$ref")
-        if not isinstance(reference, str):
+            reference = declared_reference(subschema.get("items"))
+        if reference is None:
             continue
         sub_output = _extract_output(
             schema=subschema,
@@ -365,8 +367,7 @@ def _output_from_examples(
     if wrapper_field is not None:
         pointer = f"/{wrapper_field}"
         shape = properties[wrapper_field]
-    items = schema.get("items")
-    parent_ref = schema.get("$ref") or (items.get("$ref") if isinstance(items, dict) else None)
+    parent_ref = declared_reference(schema) or declared_reference(schema.get("items"))
     unwrapped = unwrap_schema(schema=shape, path=path, parent_ref=parent_ref, resolver=resolver)
     example_fields = unwrapped.schema.get("items", unwrapped.schema).get("properties", {})
     name = resource_name_from_ref(parent_ref) if parent_ref is not None else resource_name_from_path(path)
@@ -659,7 +660,7 @@ def _extract_output(
         if not isinstance(items, dict):
             return None
         cardinality = Cardinality.MANY
-        parent_ref = items.get("$ref") or parent_ref
+        parent_ref = declared_reference(items) or parent_ref
         resolver, schema = maybe_resolve_with_resolver(items, resolver)
 
     resource = _extract_resource_from_schema(
@@ -873,8 +874,8 @@ def referenced_schema_names(response: OpenApiResponse, pointer: str) -> dict[str
         branches = field.get("allOf")
         # A read-only nested object may come wrapped as `allOf: [{$ref}]`.
         wrapped = branches[0] if isinstance(branches, list) and len(branches) == 1 else {}
-        reference = field.get("$ref", wrapped.get("$ref") if isinstance(wrapped, dict) else None)
-        if isinstance(reference, str):
+        reference = declared_reference(field if "$ref" in field else wrapped)
+        if reference is not None:
             names[name] = resource_name_from_ref(reference)
     return names
 
@@ -1040,8 +1041,8 @@ def _iter_object_alternatives(
                     branch = {}
                 if not isinstance(branch, dict):
                     continue
-                reference = branch.get("$ref")
-                if isinstance(reference, str):
+                reference = declared_reference(branch)
+                if reference is not None:
                     key = (resolve_reference_uri(current_resolver.base_uri, reference), is_alternative)
                     if key in seen:
                         continue

@@ -11,7 +11,7 @@ from schemathesis.core.jsonschema.types import JsonSchema, JsonSchemaObject, get
 from schemathesis.core.text import to_snake_case
 from schemathesis.core.transforms import encode_pointer_segment
 from schemathesis.specs.openapi.adapter.parameters import resource_name_from_ref
-from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver
+from schemathesis.specs.openapi.adapter.references import declared_reference, maybe_resolve_with_resolver
 from schemathesis.specs.openapi.stateful.dependencies import naming
 
 ROOT_POINTER = "/"
@@ -297,7 +297,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
         return UnwrappedSchema(
             pointer=f"/_embedded/{encode_pointer_segment(hal_field)}",
             schema=resolved_resource,
-            ref=resource_schema.get("$ref"),
+            ref=declared_reference(resource_schema),
             resolver=resource_resolver,
         )
 
@@ -307,7 +307,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
         array_schema = properties[array_field]
         unwrapped_resolver, resolved = maybe_resolve_with_resolver(array_schema, resolver)
         pointer = f"/{encode_pointer_segment(array_field)}"
-        ref = array_schema.get("$ref")
+        ref = declared_reference(array_schema)
 
         # List items may wrap the resource under a tag
         if resolved.get("type") == "array" or "items" in resolved:
@@ -323,7 +323,7 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
                     if uses_parent_ref:
                         ref = parent_ref
                     else:
-                        ref = resolved.get("$ref") or nested_properties.get("$ref") or ref
+                        ref = declared_reference(resolved) or declared_reference(nested_properties) or ref
                     unwrapped_resolver, resolved = maybe_resolve_with_resolver(resolved, unwrapped_resolver)
                     # Every list element has its own tagged resource.
                     pointer += f"/*/{encode_pointer_segment(external_tag_)}"
@@ -341,7 +341,9 @@ def unwrap_schema(schema: Mapping[str, Any], path: str, parent_ref: str | None, 
         ref = (
             parent_ref
             if uses_parent_ref
-            else resolved.get("$ref") or resolved_tagged.get("$ref") or tagged_schema.get("$ref")
+            else declared_reference(resolved)
+            or declared_reference(resolved_tagged)
+            or declared_reference(tagged_schema)
         )
 
         tagged_resolver, resolved = maybe_resolve_with_resolver(resolved, tagged_resolver)
