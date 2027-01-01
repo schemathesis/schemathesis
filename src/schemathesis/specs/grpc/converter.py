@@ -574,12 +574,9 @@ def _string_rules(schema: JsonSchemaObject, rules: dict[str, RuleValue]) -> None
     _at_least(schema, "minLength", rules.get("min_bytes"))
     max_bytes = rules.get("max_bytes")
     if isinstance(max_bytes, int):
-        if max_bytes // 4 >= cast("int", schema.get("minLength", 0)):
-            _at_most(schema, "maxLength", max_bytes // 4)
-        else:
-            # Too few characters for the minimum if each may take four bytes; one-byte characters leave room.
-            _at_most(schema, "maxLength", max_bytes)
-            _add(schema, {"not": {"pattern": NON_ASCII}})
+        _at_most(schema, "maxLength", max_bytes)
+        # Any characters as long as four bytes for each fit; otherwise only one-byte characters.
+        _add(schema, {"anyOf": [{"maxLength": max_bytes // 4}, {"not": {"pattern": NON_ASCII}}]})
     pattern = rules.get("pattern")
     if isinstance(pattern, str):
         _add(schema, {"pattern": _re2_pattern(pattern)})

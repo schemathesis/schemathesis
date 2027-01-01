@@ -44,6 +44,7 @@ BASE64 = "[A-Za-z0-9+/]"
 WHOLE_GROUPS = f"^(?:{BASE64}{{4}})*$"
 ONE_BYTE_LEFT = f"^(?:{BASE64}{{4}})*{BASE64}[AQgw]==$"
 TWO_BYTES_LEFT = f"^(?:{BASE64}{{4}})*{BASE64}{{2}}[AEIMQUYcgkosw048]=$"
+NON_ASCII = "[^\\x00-\\x7f]"
 
 
 @pytest.fixture(scope="module")
@@ -349,7 +350,8 @@ def test_more_validation_rules():
             "file": {
                 "type": "string",
                 "minLength": 8,
-                "maxLength": 10,
+                "maxLength": 40,
+                "anyOf": [{"maxLength": 10}, {"not": {"pattern": NON_ASCII}}],
                 "pattern": r"a\.b.*\.txt$",
                 "not": {"pattern": "zz"},
             },
@@ -357,7 +359,12 @@ def test_more_validation_rules():
             "fixed": {"type": "string", "const": "x"},
             "chosen": {"type": "string", "enum": ["a", "b"]},
             "short": {"type": "string", "minLength": 3, "maxLength": 3},
-            "digest": {"type": "string", "minLength": 4, "maxLength": 8, "not": {"pattern": "[^\\x00-\\x7f]"}},
+            "digest": {
+                "type": "string",
+                "minLength": 4,
+                "maxLength": 8,
+                "anyOf": [{"maxLength": 2}, {"not": {"pattern": NON_ASCII}}],
+            },
             "word": {"type": "string", "pattern": "^[A-Za-z]+[^0-9]$"},
             "version": {"type": "string", "pattern": r"^v1\.0(\.[0-9]+)?$"},
             "day": {"type": "string", "pattern": "^(?i:mon)|(?i:tue$)"},

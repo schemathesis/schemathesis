@@ -477,14 +477,28 @@ def test_coverage_rule_boundaries(validated_schema):
     assert {body["token"] for body in edge if "token" in body} >= {"AAE=", "AQI="}
 
 
-@pytest.mark.parametrize(
-    "rules",
-    [{"maxLen": "0"}, {"maxBytes": "0"}, {"maxBytes": "3"}],
-    ids=["max_len", "max_bytes", "max_bytes_below_four"],
-)
+@pytest.mark.parametrize("rules", [{"maxLen": "0"}, {"maxBytes": "0"}], ids=["max_len", "max_bytes"])
 def test_coverage_rules_allowing_only_empty_strings(tmp_path, rules):
     schema = load_descriptor_set(tmp_path, library_descriptor_set(string_rules={"CreateBookRequest": rules}))
     assert coverage_cases(schema, "CreateBook", "library.Library") == [("Default positive test case", {"title": ""})]
+
+
+@pytest.mark.parametrize(
+    ("rules", "sizes"),
+    [
+        ({"maxBytes": "3"}, {0, 2, 3}),
+        ({"maxBytes": "10"}, {0, 9, 10}),
+        ({"maxBytes": "10", "pattern": "^[a-z]{5,10}$"}, {5, 9, 10}),
+        ({"maxBytes": "8", "prefix": "sp-"}, {3, 7, 8}),
+        ({"maxBytes": "36", "uuid": True}, {36}),
+        ({"maxBytes": "2", "in": ["US", "DE"]}, {2}),
+    ],
+    ids=["below_four", "plain", "pattern", "prefix", "uuid", "in"],
+)
+def test_coverage_reaches_max_bytes(tmp_path, rules, sizes):
+    schema = load_descriptor_set(tmp_path, library_descriptor_set(string_rules={"CreateBookRequest": rules}))
+    cases = coverage_cases(schema, "CreateBook", "library.Library")
+    assert {len(body["title"].encode()) for _, body in cases} == sizes
 
 
 def test_coverage_required_oneof_branches(validated_schema):
