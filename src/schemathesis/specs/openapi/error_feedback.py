@@ -64,6 +64,11 @@ class Adjustment(Protocol):
 ADJUSTMENTS: Registry[type[Adjustment]] = Registry()
 
 
+def adjusted_kinds() -> frozenset[ObservationKind]:
+    """Kinds of observations that change a schema."""
+    return frozenset(kind for adjustment in ADJUSTMENTS.get_all() for kind in adjustment.handles)
+
+
 def apply_adjustments(
     *,
     operation: OpenApiOperation,

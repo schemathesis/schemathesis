@@ -34,6 +34,8 @@ from schemathesis.core.failures import AcceptedNegativeData, AcceptServerError, 
 from schemathesis.core.file_samples import FILE_SAMPLES, file_extension
 from schemathesis.core.parameters import LOCATION_TO_CONTAINER, ParameterLocation
 from schemathesis.generation.coverage import GenerationSession
+from schemathesis.generation.drivers import build_coverage_generator
+from schemathesis.generation.feedback import FeedbackSources
 from schemathesis.generation.meta import (
     MEDIA_TYPE_PROBES,
     REQUEST_SHAPE_PROBES,
@@ -41,6 +43,7 @@ from schemathesis.generation.meta import (
     CoverageScenario,
     TestPhase,
 )
+from schemathesis.generation.overrides import Override
 from schemathesis.openapi.checks import RejectedPositiveData
 from schemathesis.specs.openapi.checks import negative_data_rejection, positive_data_acceptance
 from schemathesis.specs.openapi.coverage._schema import OVERSIZED_STRING_LENGTH
@@ -7816,6 +7819,27 @@ def test_multipart_wildcard_custom_encoding_records_matching_part_content_type(c
         for case in iter_cases(operation, GenerationMode.POSITIVE)
         if case.body is not NOT_SET
     ] == [({"file": b"\x89PNG"}, {"file": "image/png"})]
+
+
+def test_error_feedback_without_observations_keeps_every_case(ctx):
+    # An empty object sends the same request as leaving the parameter out, once as valid and once as invalid data.
+    operation = build_operation(
+        ctx,
+        [ctx.openapi.parameter("query", "filter", {"type": "object", "properties": {"name": {"type": "string"}}})],
+        method="get",
+    )
+    without_feedback, with_feedback = (
+        [
+            (case.generation_mode, case.query)
+            for case in build_coverage_generator(
+                operation.schema.config, operation, override=Override(), feedback=feedback, session=GenerationSession()
+            )
+            if case.method == "GET"
+        ]
+        for feedback in (FeedbackSources(), FeedbackSources(error_feedback=ErrorFeedbackStore()))
+    )
+    assert [mode for mode, query in without_feedback if not query] == [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]
+    assert with_feedback == without_feedback
 
 
 def test_combination_cases_deduplicate_repeated_requests(ctx):

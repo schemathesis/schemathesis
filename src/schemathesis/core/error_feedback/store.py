@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import threading
+from collections import Counter
+from collections.abc import Set
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import TypeAlias
@@ -12,6 +14,8 @@ ParameterPath: TypeAlias = tuple[str | int, ...]
 
 # Bound per (operation, location) bucket; lowest-count entry is evicted at the cap.
 MAX_ENTRIES_PER_BUCKET = 100
+# How often the unsent coverage cases of one operation are replaced because of new feedback.
+MAX_REBUILDS = 3
 
 
 class ObservationKind(StrEnum):
@@ -186,10 +190,16 @@ class _Entry:
 
 
 @dataclass(slots=True)
-class _Bucket:
-    entries: dict[_EntryKey, _Entry] = field(default_factory=dict)
-    # Distinct signals ever inserted here; unlike `entries` it survives eviction at the cap.
-    inserted: int = 0
+class _OperationFeedback:
+    """How much feedback one operation got, and how much of it its coverage cases already use."""
+
+    # New or changed observations; evicted ones stay counted.
+    changes: Counter[ObservationKind] = field(default_factory=Counter)
+    used: int = 0
+    rebuilds: int = 0
+
+    def total(self, kinds: Set[ObservationKind]) -> int:
+        return sum(count for kind, count in self.changes.items() if kind in kinds)
 
 
 class ErrorFeedbackStore:
@@ -198,10 +208,11 @@ class ErrorFeedbackStore:
     `generation` changes only at `checkpoint()` after new feedback, so it stays fixed during a Hypothesis suite.
     """
 
-    __slots__ = ("_buckets", "_lock", "_generation", "_changed")
+    __slots__ = ("_buckets", "_operations", "_lock", "_generation", "_changed")
 
     def __init__(self) -> None:
-        self._buckets: dict[_BucketKey, _Bucket] = {}
+        self._buckets: dict[_BucketKey, dict[_EntryKey, _Entry]] = {}
+        self._operations: dict[str, _OperationFeedback] = {}
         self._lock = threading.Lock()
         self._generation = 0
         # Whether the observations visible to strategies changed since the last checkpoint.
@@ -218,36 +229,57 @@ class ErrorFeedbackStore:
                 self._generation += 1
                 self._changed = False
 
-    def observation_counts(self) -> dict[str, int]:
-        """Distinct observations ever recorded per operation, evicted ones included."""
-        counts: dict[str, int] = {}
+    def mark_used(self, operation_label: str, kinds: Set[ObservationKind]) -> None:
+        """Note that the operation's cases are about to be built with everything recorded so far."""
         with self._lock:
-            for (label, _), bucket in self._buckets.items():
-                counts[label] = counts.get(label, 0) + bucket.inserted
-        return counts
+            operation = self._operations.get(operation_label)
+            if operation is not None:
+                operation.used = operation.total(kinds)
+
+    def take_unused(self, kinds: Set[ObservationKind]) -> frozenset[str]:
+        """Operations with feedback of these `kinds` that no case uses yet; it counts as used from now on."""
+        taken = set()
+        with self._lock:
+            for label, operation in self._operations.items():
+                total = operation.total(kinds)
+                if total > operation.used:
+                    operation.used = total
+                    taken.add(label)
+        return frozenset(taken)
+
+    def should_rebuild(self, operation_label: str, kinds: Set[ObservationKind]) -> bool:
+        """Whether the operation's unsent cases miss feedback of these `kinds` and may still be replaced."""
+        with self._lock:
+            operation = self._operations.get(operation_label)
+            return (
+                operation is not None and operation.rebuilds < MAX_REBUILDS and operation.total(kinds) > operation.used
+            )
+
+    def count_rebuild(self, operation_label: str) -> None:
+        with self._lock:
+            self._operations[operation_label].rebuilds += 1
 
     def distinct_observations(self) -> int:
         with self._lock:
-            return sum(len(bucket.entries) for bucket in self._buckets.values())
+            return sum(len(bucket) for bucket in self._buckets.values())
 
     def record(self, observation: Observation) -> None:
         """Insert with dedup on (path, kind, payload-discriminator); evicts the lowest-count entry when full."""
         bucket_key: _BucketKey = (observation.operation_label, observation.location)
         entry_key = _entry_key(observation)
         with self._lock:
-            bucket = self._buckets.setdefault(bucket_key, _Bucket())
-            entry = bucket.entries.get(entry_key)
+            bucket = self._buckets.setdefault(bucket_key, {})
+            entry = bucket.get(entry_key)
             if entry is None:
-                if len(bucket.entries) >= MAX_ENTRIES_PER_BUCKET:
+                if len(bucket) >= MAX_ENTRIES_PER_BUCKET:
                     # Drop the weakest signal so a noisy bucket can't lock out new ones.
-                    victim = min(bucket.entries, key=lambda k: bucket.entries[k].count)
-                    del bucket.entries[victim]
-                bucket.entries[entry_key] = _Entry(
+                    victim = min(bucket, key=lambda k: bucket[k].count)
+                    del bucket[victim]
+                bucket[entry_key] = _Entry(
                     canonical=observation,
                     count=1,
                 )
-                bucket.inserted += 1
-                self._changed = True
+                self._count_change(observation)
             else:
                 entry.count += 1
                 # Validators may report one side of a size bound; merge both sides into the canonical payload.
@@ -264,7 +296,11 @@ class ErrorFeedbackStore:
                     )
                     if merged != entry.canonical.payload:
                         entry.canonical = replace(entry.canonical, payload=merged)
-                        self._changed = True
+                        self._count_change(observation)
+
+    def _count_change(self, observation: Observation) -> None:
+        self._changed = True
+        self._operations.setdefault(observation.operation_label, _OperationFeedback()).changes[observation.kind] += 1
 
     def observations(
         self,
@@ -280,4 +316,4 @@ class ErrorFeedbackStore:
             bucket = self._buckets.get((operation_label, location))
             if bucket is None:
                 return ()
-            return tuple(entry.canonical for entry in bucket.entries.values())
+            return tuple(entry.canonical for entry in bucket.values())

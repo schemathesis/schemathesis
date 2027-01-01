@@ -127,7 +127,7 @@ class GraphQLResourcePool:
         operation: APIOperation,
     ) -> PoolPick:
         # Required by Protocol; GraphQL substitution calls draw() directly.
-        return PoolPick()  # pragma: no cover
+        return PoolPick()
 
     def capture(
         self,

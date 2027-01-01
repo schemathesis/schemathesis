@@ -3034,7 +3034,7 @@ def test_coverage_sends_a_captured_child_under_the_parent_it_was_created_under(c
             update,
             generation_modes=[GenerationMode.POSITIVE],
             generation_config=schema.config.generation,
-            extra_data_source=data_source,
+            pool_pick=data_source.pick_correlated_values(operation=update),
         )
     )
     # The base cases hold the captured pair; only a boundary mutation of `parent_pk` moves away from it.

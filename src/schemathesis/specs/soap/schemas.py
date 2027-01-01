@@ -101,7 +101,7 @@ if TYPE_CHECKING:
     from schemathesis.generation.stateful.state_machine import APIStateMachine, LinkCandidate, StepOutput
     from schemathesis.generation.value import GeneratedValue
     from schemathesis.hooks import HookDispatcher
-    from schemathesis.resources import ResourcePool
+    from schemathesis.resources import PoolPick
 
 MEDIA_TYPES = {"1.1": "text/xml; charset=utf-8", "1.2": "application/soap+xml; charset=utf-8"}
 # Statuses that stand for what a fault says. HTTP bindings send most faults with status 500.
@@ -798,7 +798,7 @@ class SoapSchema(BaseSchema):
         *,
         generation_modes: list[GenerationMode],
         generation_config: GenerationConfig,
-        extra_data_source: ResourcePool | None = None,
+        pool_pick: PoolPick | None = None,
         error_feedback: ErrorFeedbackStore | None = None,
         session: GenerationSession | None = None,
     ) -> Iterator[Case]:

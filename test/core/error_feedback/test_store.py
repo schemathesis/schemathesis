@@ -126,20 +126,39 @@ def test_fingerprints_distinguish_operation_location_and_bound_direction(other):
     assert observation_fingerprint(_MIN_AGE_OBSERVATION) != observation_fingerprint(other)
 
 
-def test_observation_counts_sum_every_location_of_an_operation():
+_MIN_LENGTH = _observation(kind=ObservationKind.SIZE_BOUND, payload=SizeBoundPayload(min=3, max=None))
+_KINDS = frozenset({ObservationKind.SIZE_BOUND})
+
+
+@pytest.mark.parametrize(
+    ("observation", "expected"),
+    [
+        (_MIN_LENGTH, False),
+        (replace(_MIN_LENGTH, payload=SizeBoundPayload(min=None, max=30)), True),
+        (replace(_MIN_LENGTH, location=ParameterLocation.QUERY), True),
+        (_observation(kind=ObservationKind.REQUIRES_AUTHENTICATION, payload=None), False),
+    ],
+    ids=["repeated", "other-side-of-the-bound", "other-location", "other-kind"],
+)
+def test_only_feedback_that_changes_generation_counts_as_unused(observation, expected):
     store = ErrorFeedbackStore()
-    for location in (ParameterLocation.BODY, ParameterLocation.QUERY):
-        store.record(_observation(kind=ObservationKind.MUST_NOT_BE_BLANK, payload=None, location=location))
-    assert store.observation_counts() == {"POST /v1/foo": 2}
+    store.record(_MIN_LENGTH)
+    store.mark_used("POST /v1/foo", _KINDS)
+    store.record(observation)
+
+    assert store.should_rebuild("POST /v1/foo", _KINDS) is expected
+    assert store.take_unused(_KINDS) == (frozenset({"POST /v1/foo"}) if expected else frozenset())
 
 
-def test_observation_counts_keep_growing_past_the_bucket_cap():
+def test_feedback_past_the_bucket_cap_counts_as_unused():
     # The cap bounds what is remembered, not how much an operation has taught.
     store = ErrorFeedbackStore()
-    for index in range(MAX_ENTRIES_PER_BUCKET * 2):
-        store.record(_observation(kind=ObservationKind.MUST_NOT_BE_BLANK, payload=None, path=(f"f{index}",)))
+    for index in range(MAX_ENTRIES_PER_BUCKET):
+        store.record(replace(_MIN_LENGTH, parameter_path=(f"f{index}",)))
+    store.mark_used("POST /v1/foo", _KINDS)
+    store.record(_MIN_LENGTH)
 
-    assert store.observation_counts() == {"POST /v1/foo": MAX_ENTRIES_PER_BUCKET * 2}
+    assert store.should_rebuild("POST /v1/foo", _KINDS)
 
 
 def _blank_field_observation(field: str, *, operation: str = "POST /api/users") -> Observation:

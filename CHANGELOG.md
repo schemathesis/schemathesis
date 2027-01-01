@@ -208,6 +208,7 @@
 - Error feedback ignoring plain-text Jackson errors and `date-time` fields that refuse a time zone.
 - Keywords next to `$ref` ignored in bodies, parameters, examples, dictionaries and links (Open API 3.1+).
 - `Cannot generate test data` for `discriminator` branches that declare their value behind another `$ref`.
+- Error feedback unused by the remaining coverage cases of the same operation.
 - Error feedback ignoring zod errors for dates, durations, IP addresses, hostnames, GUIDs and Base64 strings.
 - Error feedback ignoring bounds that spell out zero, like `must be greater than zero`.
 

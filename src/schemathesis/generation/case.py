@@ -437,6 +437,9 @@ class Case(Generic[OperationT]):
             )
         if isinstance(value, (list, tuple)):
             return hash((type(value), tuple(self._hash_container(item) for item in value)))
+        if isinstance(value, (int, float)):
+            # `hash(-1) == hash(-2)`
+            return hash((type(value), repr(value)))
         return hash((type(value), value))
 
     @property
