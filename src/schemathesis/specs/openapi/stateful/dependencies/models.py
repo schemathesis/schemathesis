@@ -19,7 +19,11 @@ from schemathesis.core.transforms import (
     iter_decoded_pointer_segments,
 )
 from schemathesis.resources.descriptors import Cardinality
-from schemathesis.specs.openapi.adapter.references import maybe_resolve_with_resolver, try_resolve_with_resolver
+from schemathesis.specs.openapi.adapter.references import (
+    declared_reference,
+    maybe_resolve_with_resolver,
+    try_resolve_with_resolver,
+)
 from schemathesis.specs.openapi.operations import operation_reference
 from schemathesis.specs.openapi.stateful.dependencies.naming import (
     KeyKind,
@@ -566,8 +570,8 @@ def _follow_reference(schema: JsonSchemaObject, scope: Scope) -> tuple[Scope, ob
     """The target of the `$ref` in `schema` and the scope its own references resolve from."""
     if isinstance(scope, Resolver):
         return try_resolve_with_resolver(schema, scope)
-    reference = schema["$ref"]
-    return (scope, bundled_target(reference, scope)) if isinstance(reference, str) else None
+    reference = declared_reference(schema)
+    return (scope, bundled_target(reference, scope)) if reference is not None else None
 
 
 def iter_all_of_chain(schema: object, scope: Scope) -> Iterator[dict[str, Any]]:

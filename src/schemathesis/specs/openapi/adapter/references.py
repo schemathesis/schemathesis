@@ -104,6 +104,12 @@ def try_resolve_with_resolver(item: Mapping[str, Any], resolver: Resolver) -> tu
         return None
 
 
+def declared_reference(schema: object) -> str | None:
+    """The `$ref` of `schema`; a value that is not a string refers to nothing."""
+    reference = schema.get("$ref") if isinstance(schema, dict) else None
+    return reference if isinstance(reference, str) else None
+
+
 def maybe_resolve_with_resolver(
     item: Mapping[str, Any], resolver: Resolver, *, allow_boolean: bool = False
 ) -> tuple[Resolver, Mapping[str, Any]]:
