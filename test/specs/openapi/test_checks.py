@@ -3735,6 +3735,8 @@ def test_negative_data_rejection_reports_invalid_header_beside_values_valid_as_s
 
 MULTIPART = "multipart/form-data"
 URLENCODED = "application/x-www-form-urlencoded"
+BOOLEANS = {"type": "array", "items": {"type": "boolean"}}
+OPTIONAL_BOOLEANS = {"anyOf": [BOOLEANS, {"type": "null"}]}
 
 
 def _load_form_operation(
@@ -3816,6 +3818,16 @@ def _load_form_operation(
             b"octet-stream\r\n\r\ntrue\r\n",
         ),
         (MULTIPART, {"files": {"$ref": "#/components/schemas/Files"}}, [True, 1], b"octet-stream\r\n\r\ntrue\r\n"),
+        (MULTIPART, {"draft": {"type": "boolean"}}, "0", b'name="draft"\r\n\r\n0\r\n'),
+        (MULTIPART, {"drafts": BOOLEANS}, ["yes", "0"], b'name="drafts"\r\n\r\nyes\r\n'),
+        (MULTIPART, {"drafts": OPTIONAL_BOOLEANS}, ["yes", "0"], b'name="drafts"\r\n\r\nyes\r\n'),
+        (URLENCODED, {"drafts": OPTIONAL_BOOLEANS}, ["yes", "0"], "drafts=yes&drafts=0"),
+        (URLENCODED, {"drafts": OPTIONAL_BOOLEANS}, ["yes"], "drafts=yes"),
+        (MULTIPART, {"count": {"type": "integer", "maximum": 10}}, "05", b'name="count"\r\n\r\n05\r\n'),
+        (MULTIPART, {"count": {"type": "integer"}}, " 5", b'name="count"\r\n\r\n 5\r\n'),
+        (MULTIPART, {"count": {"type": "integer"}}, "1" + "0" * 400, b'name="count"\r\n\r\n1000'),
+        (MULTIPART, {"rate": {"type": "number"}}, ".5", b'name="rate"\r\n\r\n.5\r\n'),
+        (MULTIPART, {"rate": {"type": "number"}}, "1e400", b'name="rate"\r\n\r\n1e400\r\n'),
     ],
     ids=[
         "multipart-boolean",
@@ -3835,6 +3847,16 @@ def _load_form_operation(
         "urlencoded-integer-array",
         "file-parts-of-optional-array",
         "file-parts-of-referenced-array",
+        "multipart-boolean-text",
+        "parts-of-boolean-array",
+        "parts-of-optional-boolean-array",
+        "urlencoded-optional-boolean-array",
+        "urlencoded-optional-boolean-array-of-one",
+        "integer-with-leading-zero",
+        "integer-after-space",
+        "integer-too-large-for-float",
+        "number-without-integer-part",
+        "number-too-large-for-float",
     ],
 )
 def test_negative_data_rejection_accepts_form_fields_valid_as_sent(ctx, media_type, properties, value, wire):
@@ -4055,6 +4077,11 @@ def test_negative_data_rejection_reads_multipart_without_parts_as_empty_array(
             {"description": True},
             None,
         ),
+        (MULTIPART, {"draft": {"type": "boolean"}}, None, "3.0.2", {"draft": "abc"}, None),
+        (MULTIPART, {"drafts": OPTIONAL_BOOLEANS}, None, "3.1.0", {"drafts": ["yes", "abc"]}, None),
+        (URLENCODED, {"drafts": OPTIONAL_BOOLEANS}, None, "3.1.0", {"drafts": ["yes", "abc"]}, None),
+        (MULTIPART, {"count": {"type": "integer"}}, None, "3.0.2", {"count": "nan"}, None),
+        (MULTIPART, {"rate": {"type": "number", "maximum": 10}}, None, "3.0.2", {"rate": "1e400"}, None),
     ],
     ids=[
         "max-length",
@@ -4076,6 +4103,11 @@ def test_negative_data_rejection_reads_multipart_without_parts_as_empty_array(
         "escaped-name-typed-part",
         "urlencoded-blank-field",
         "nullable-max-length",
+        "boolean-text",
+        "optional-boolean-array-item",
+        "urlencoded-optional-boolean-array-item",
+        "integer-not-a-number",
+        "number-above-maximum",
     ],
 )
 def test_negative_data_rejection_reports_form_fields_invalid_as_sent(
