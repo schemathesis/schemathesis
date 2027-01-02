@@ -92,7 +92,6 @@ from .operations import (
     iter_path_item_operations,
     resolve_path_item,
 )
-from .serialization import _build_urlencoded_serializer
 from .stateful import (
     LinkedBody,
     collect_transitions,
@@ -864,16 +863,8 @@ class OpenApiSchema(BaseSchema):
             return body
         alternative = case.operation.get_body_for_media_type(case.media_type)
         if alternative is not None:
-            body = alternative.serialize_form_arrays(body)
-        if not media_types.is_form_urlencoded(case.media_type):
-            return body
-        if alternative is None:
-            return jsonify_python_specific_types(body)
-        # Each property is serialized like a query parameter, following the media type's `encoding`
-        serialize = _build_urlencoded_serializer(
-            alternative.definition, ref_siblings_apply=self.adapter.ref_siblings_apply
-        )
-        return jsonify_python_specific_types(serialize(dict(body)))
+            return alternative.serialize_form(body, case.media_type)
+        return jsonify_python_specific_types(body) if media_types.is_form_urlencoded(case.media_type) else body
 
     @override
     def _case_media_type(self, operation: APIOperation, body: Body, media_type: str | None) -> str | None:

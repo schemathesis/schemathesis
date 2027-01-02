@@ -200,7 +200,7 @@ def _serialize_querystring_urlencoded(
     name: str, media_type_object: Any
 ) -> Callable[[ParameterValues], ParameterValues]:
     # Only Open API 3.2 has `in: querystring`.
-    serializer = _build_urlencoded_serializer(media_type_object, ref_siblings_apply=True)
+    serializer = build_urlencoded_serializer(media_type_object, ref_siblings_apply=True)
 
     def _map(item: ParameterValues) -> ParameterValues:
         payload = item.pop(name, None)
@@ -238,7 +238,7 @@ def _serialize_querystring_other_media_type(name: str, media_type: str) -> Calla
     return _map
 
 
-def _build_urlencoded_serializer(
+def build_urlencoded_serializer(
     media_type_object: Any, *, ref_siblings_apply: bool
 ) -> Callable[[ParameterValues], ParameterValues]:
     definitions = urlencoded_field_definitions(media_type_object, ref_siblings_apply=ref_siblings_apply)
