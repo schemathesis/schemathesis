@@ -129,6 +129,7 @@
 - In-place hook edits of `case.body`, `case.query` or `case.path_parameters` leaking into later coverage cases.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
 - Internal error ending the whole run on malformed response headers or schemas, like `headers: null`.
+- False positive and missed `response_headers_conformance` failures for lists like `1, 2` and repeated headers.
 - Internal error on Open API 3.1 response schemas with a `type` list under `anyOf` or `oneOf`.
 - False positive `response_schema_conformance` and `positive_data_acceptance` for patterns with Unicode properties like `\p{L}`.
 - Runtime error on GraphQL responses with malformed `errors`, like a list of strings.

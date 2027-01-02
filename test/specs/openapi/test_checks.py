@@ -9319,6 +9319,9 @@ COMPOSED_HEADER_ROWS = [
     ("nullable-integer", {**INTEGER_HEADER, "nullable": True}, "42", "150"),
     ("nullable-null", {**INTEGER_HEADER, "nullable": True}, "null", "none"),
     ("nullable-array", {**INTEGER_ARRAY_HEADER, "nullable": True}, "1,2", "1,x"),
+    ("array-with-spaces", INTEGER_ARRAY_HEADER, "1, 2 ,\t3", "1, x"),
+    ("string-array-with-spaces", {"type": "array", "items": {"enum": ["a b", "c"]}}, "a b, c", "a b, d"),
+    ("object-with-spaces", EXTENT_SCHEMA, "start, 1, end, 2", "start, x"),
     ("nullable-object", {**EXTENT_SCHEMA, "nullable": True}, "start,1", "start,x"),
     ("nullable-items", {"type": "array", "items": {"type": "integer", "nullable": True}}, "1,null", "1,x"),
     ("all-of", {"allOf": [{"type": "integer"}, {"maximum": 100}]}, "42", "150"),
@@ -9364,6 +9367,39 @@ def test_header_conformance_composed_schema(ctx, response_factory, schema, value
         },
     )
     response = response_factory.core(headers={"X-Limit": [value]})
+    if is_valid:
+        assert response_headers_conformance(check_context(), response, operation.Case()) is None
+    else:
+        with pytest.raises(AssertionError, match="Response header does not conform to the schema"):
+            response_headers_conformance(check_context(), response, operation.Case())
+
+
+@pytest.mark.parametrize(
+    ("name", "schema", "values", "is_valid"),
+    [
+        ("X-Limit", INTEGER_ARRAY_HEADER, ["1,2", "x"], False),
+        ("X-Limit", {**INTEGER_ARRAY_HEADER, "minItems": 2}, ["1", "2"], True),
+        ("X-Limit", {**INTEGER_ARRAY_HEADER, "maxItems": 2}, ["1,2", "3"], False),
+        ("X-Limit", INTEGER_HEADER, ["42", "42"], True),
+        ("X-Limit", INTEGER_HEADER, ["42", "150"], False),
+        ("Set-Cookie", {"type": "string", "pattern": "^[a-z]+=[^,]+$"}, ["a=1", "b=2"], True),
+    ],
+    ids=[
+        "array-invalid-item",
+        "array-item-per-header",
+        "array-too-many-items",
+        "integer",
+        "integer-invalid",
+        "cookies",
+    ],
+)
+def test_header_conformance_repeated_header(ctx, response_factory, name, schema, values, is_valid):
+    operation = ctx.openapi.load_operation(
+        "GET /data",
+        {"responses": {"200": {"description": "OK", "headers": {name: schema}}}},
+        version="2.0",
+    )
+    response = response_factory.core(headers={name: values})
     if is_valid:
         assert response_headers_conformance(check_context(), response, operation.Case()) is None
     else:
@@ -9759,6 +9795,8 @@ The following required headers are missing from the response:
             [1, 2, 3],
         ),
         ("a b c", {"type": "array", "items": {"type": "string"}, "collectionFormat": "ssv"}, False, ["a", "b", "c"]),
+        ("a, b", {"type": "array", "items": {"type": "string"}}, False, ["a", "b"]),
+        ("a| b", {"type": "array", "items": {"type": "string"}, "collectionFormat": "pipes"}, False, ["a", " b"]),
         ("a,b", {"type": "array", "items": {"type": "string"}, "collectionFormat": "multi"}, False, "a,b"),
         ("123", {"type": ["string", "integer"]}, False, "123"),
         ("a,1,b,2", {"type": "object", "properties": {"a": {"type": "integer"}}}, False, {"a": 1, "b": "2"}),
