@@ -698,10 +698,8 @@ class OpenApiResponseHeader:
     @property
     def validator(self) -> jsonschema_rs.Validator:
         if self._validator is NOT_SET:
-            self._validator = self.adapter.jsonschema_validator_cls(
-                self.schema,
-                validate_formats=True,
-                pattern_options=FANCY_REGEX_OPTIONS,
+            self._validator = _build_response_validator(
+                self.schema, self.adapter.jsonschema_validator_cls, validate_formats=True
             )
         assert not isinstance(self._validator, NotSet)
         return self._validator

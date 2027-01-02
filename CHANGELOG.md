@@ -125,6 +125,7 @@
 - Missed `negative_data_rejection` and `positive_data_acceptance` failures for parameters with `prefixItems`.
 - False positive `negative_data_rejection` and `missing_required_header` for Open API 3 `Accept` and `Content-Type` header parameters.
 - False positive `missing_required_header` when a `before_call` hook sets the header.
+- Missed `response_headers_conformance` failures for `uuid` and `duration` headers in Open API 2.0 and 3.0.
 - False positive `negative_data_rejection` and `missing_required_header` for `User-Agent` or `Accept-Encoding` headers that were still sent.
 - In-place hook edits of `case.body`, `case.query` or `case.path_parameters` leaking into later coverage cases.
 - False positive `negative_data_rejection` for header and cookie parameters without `type` in the coverage phase.
