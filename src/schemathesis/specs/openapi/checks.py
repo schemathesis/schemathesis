@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from functools import wraps
+from itertools import chain
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 from urllib.parse import ParseResult, parse_qs, urlparse
 
@@ -270,27 +271,33 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
             validator = header.validator
         except ValueError as error:
             raise invalid_header_schema(case.operation, error, name, header.name_to_uri) from error
-        if header.is_json:
-            coerced = parse_json_or_text(values[0])
-        else:
-            coerced = _coerce_header_value(
-                values[0],
+        readings = [
+            parse_json_or_text(value)
+            if header.is_json
+            else _coerce_header_value(
+                value,
                 header.schema,
                 header.adapter.jsonschema_validator_cls,
                 explode=header.definition.get("explode", False),
             )
-        for exc in validator.iter_errors(coerced):
-            errors.append(
-                JsonSchemaError(
-                    title="Response header does not conform to the schema",
-                    operation=case.operation.label,
-                    exc=exc,
-                    root_schema=header.schema,
-                    config=case.operation.schema.config.output,
-                    name_to_uri=header.name_to_uri,
-                    location=("headers", name),
+            for value in values
+        ]
+        # A list may be sent as several headers with the same name.
+        if len(readings) > 1 and all(isinstance(reading, list) for reading in readings):
+            readings = [list(chain.from_iterable(cast("list[list[object]]", readings)))]
+        for reading in readings:
+            for exc in validator.iter_errors(reading):
+                errors.append(
+                    JsonSchemaError(
+                        title="Response header does not conform to the schema",
+                        operation=case.operation.label,
+                        exc=exc,
+                        root_schema=header.schema,
+                        config=case.operation.schema.config.output,
+                        name_to_uri=header.name_to_uri,
+                        location=("headers", name),
+                    )
                 )
-            )
 
     if missing_headers:
         formatted_headers = [f"\n- `{header}`" for header in missing_headers]
@@ -298,6 +305,11 @@ def response_headers_conformance(ctx: CheckContext, response: Response, case: Ca
         errors.append(MissingHeaders(operation=case.operation.label, message=message, missing_headers=missing_headers))
 
     return maybe_raise_one_or_more(errors)  # type: ignore[func-returns-value]
+
+
+def _list_header_items(text: str) -> list[str]:
+    """Items of a comma-separated header; spaces around the commas are not part of them."""
+    return [item.strip() for item in text.split(",")]
 
 
 def _coerce_header_value(
@@ -358,7 +370,7 @@ def _header_readings(
     readings: list[object] = []
     # OpenAPI 3 headers use `simple` style: `k=v,k=v` when exploded, `k,v,k,v` otherwise.
     if "object" in types and "type" in schema:
-        pairs = object_pairs_from_text(value, explode=explode)
+        pairs = object_pairs_from_text(",".join(_list_header_items(value)), explode=explode)
         if pairs is not None:
             properties = property_schemas(schema)
             additional = schema_with_bundle(schema.get("additionalProperties", {}), schema)
@@ -369,7 +381,7 @@ def _header_readings(
         # Swagger 2.0 joins items with `collectionFormat` (default `csv`); each split item is coerced against `items`.
         delimiter = COLLECTION_FORMAT_DELIMITERS.get(schema.get("collectionFormat", "csv"))
         if delimiter is not None:
-            items = value.split(delimiter)
+            items = _list_header_items(value) if delimiter == "," else value.split(delimiter)
             readings.append(
                 [
                     _coerce_header_value(
@@ -1103,7 +1115,7 @@ def allow_header_conformance(ctx: CheckContext, response: Response, case: Case) 
 
 def _advertised_methods(response: Response) -> set[str]:
     values = response.headers.get("allow", [])
-    return {method.strip().lower() for value in values for method in value.split(",") if method.strip()}
+    return {method.lower() for value in values for method in _list_header_items(value) if method}
 
 
 # Methods that read, modify in place or remove, so cannot re-create a resource; POST, PUT and custom verbs can.
