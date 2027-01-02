@@ -9268,6 +9268,8 @@ def test_optional_headers_missing(schema_with_optional_headers, response_factory
 
 INTEGER_HEADER = {"type": "integer", "maximum": 100}
 DATETIME_HEADER = {"type": "string", "format": "date-time"}
+UUID_HEADER = {"type": "string", "format": "uuid"}
+DURATION_HEADER = {"type": "string", "format": "duration"}
 EXTENT_SCHEMA = {
     "type": "object",
     "properties": {"start": {"type": "integer"}, "end": {"type": "integer"}},
@@ -9278,6 +9280,10 @@ RATE_LIMIT_ROWS = [
     ("X-RateLimit-Limit", INTEGER_HEADER, "150", False, "integer-above-maximum"),
     ("X-RateLimit-Reset", DATETIME_HEADER, "2021-01-01T00:00:00Z", True, "date-time-valid"),
     ("X-RateLimit-Reset", DATETIME_HEADER, "Invalid", False, "date-time-invalid"),
+    ("X-Request-Id", UUID_HEADER, "7c9e6679-7425-40de-944b-e07fc1f90ae7", True, "uuid-valid"),
+    ("X-Request-Id", UUID_HEADER, "Invalid", False, "uuid-invalid"),
+    ("X-RateLimit-Window", DURATION_HEADER, "PT1H", True, "duration-valid"),
+    ("X-RateLimit-Window", DURATION_HEADER, "Invalid", False, "duration-invalid"),
 ]
 
 
