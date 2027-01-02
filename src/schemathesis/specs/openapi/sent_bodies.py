@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from email.parser import BytesParser
 from email.policy import HTTP
@@ -32,8 +32,10 @@ from schemathesis.specs.openapi.sent_parameters import (
 from schemathesis.specs.openapi.serialization import inner_array_separator
 from schemathesis.specs.openapi.utils import (
     array_separator,
+    coerce_wire_string,
     is_binary_format,
     parameter_types,
+    parse_json_or_text,
     sent_text_is_valid,
     wire_items_are_valid,
     xml_null_readings,
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
     from schemathesis.specs.openapi.adapter.parameters import OpenApiBody
 
 _STRUCTURED_TYPES = ("object", "array")
+# The validator takes only finite numbers, so this one stands for `nan` and `1e400`; it is not a valid integer.
+_LARGE_FRACTION = 2.0**52 - 0.5
 
 
 def sent_body_reads_as_valid(
@@ -240,10 +244,7 @@ def _multipart_form_reads_as_valid(
                 # Object members are read as in a query: the text sent, or the repeated value that fits the member.
                 sent[name] = texts[0] if len(texts) == 1 else list(texts)
                 continue
-            parts = [_text_readings(text) for text in cast("Sequence[str]", texts)]
-            # Each array item is sent as its own part.
-            arrays_read: list[object] = [[part[0] for part in parts], [part[-1] for part in parts]]
-            sent[name] = _fitting_reading([*arrays_read, *chain.from_iterable(parts)], name, fields_validator)
+            sent[name] = _fitting_reading(cast("Sequence[str]", texts), name, fields_validator)
         instance = merge_bracketed_names(sent, properties, validator_cls, schema)
         # Arrays are already checked as split text.
         return make_validator(without_property_rules(schema, arrays), validator_cls).is_valid(instance)
@@ -279,13 +280,13 @@ def _urlencoded_form_reads_as_valid(body: OpenApiBody, fields: Mapping[str, Sequ
                 valid.add(name)
             others -= members
             if name in fields:
-                sent[name] = _fitting_reading(_field_readings(fields[name]), name, fields_validator)
+                sent[name] = _fitting_reading(fields[name], name, fields_validator)
             else:
                 sent[name] = read_object(field, field_texts)
         forms = [
             {
                 **sent,
-                **{name: _fitting_reading(_field_readings(fields[name]), name, fields_validator) for name in others},
+                **{name: _fitting_reading(fields[name], name, fields_validator) for name in others},
             }
         ]
         if others:
@@ -303,20 +304,23 @@ def _urlencoded_form_reads_as_valid(body: OpenApiBody, fields: Mapping[str, Sequ
         return False
 
 
-def _fitting_reading(readings: list[object], name: str, validator: jsonschema_rs.Validator) -> object:
+def _fitting_reading(texts: Sequence[str], name: str, validator: jsonschema_rs.Validator) -> object:
     """The first reading of a field its schema accepts: servers read one of them, parsed into the declared type."""
+    by_text = [_text_readings(text) for text in texts]
+    # Each array item is sent as its own field, and servers read all items alike.
+    arrays = [list(items) for items in zip(*by_text, strict=True)]
+    readings = [*chain.from_iterable(by_text), *arrays]
     return next((item for item in readings if validator.is_valid({name: item})), readings[0])
 
 
-def _field_readings(texts: Sequence[str]) -> list[object]:
-    readings = [reading for text in texts for reading in _text_readings(text)]
-    return [*readings, list(texts)] if len(texts) > 1 else readings
-
-
 def _text_readings(text: str) -> list[object]:
-    """The ways a server may read a form field: as text, or parsed as JSON into a number, boolean, or null."""
-    try:
-        parsed = json.loads(text)
-    except ValueError:
-        return [text]
-    return [text, parsed]
+    """The ways a server may read a form field: as text, as JSON, or as a number or boolean like `05` or `yes`.
+
+    Every text has the same number of readings, in the same order, so array items can be read alike.
+    """
+    parsed = parse_json_or_text(text)
+    number = coerce_wire_string(text, ["integer", "number"])
+    if isinstance(number, float) and not math.isfinite(number):
+        number = math.copysign(_LARGE_FRACTION, number)
+    boolean = coerce_wire_string(text, ["boolean"])
+    return [text, parsed, parsed if number is None else number, parsed if boolean is None else boolean]
