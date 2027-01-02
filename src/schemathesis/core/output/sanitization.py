@@ -10,6 +10,7 @@ from urllib.parse import quote, quote_plus, unquote, unquote_plus, urlsplit, url
 
 from schemathesis.core.parameters import RAW_QUERY_STRING_KEY
 from schemathesis.core.transforms import deepclone
+from schemathesis.core.transport import split_cookie_pairs
 
 if TYPE_CHECKING:
     from schemathesis.config import SanitizationConfig
@@ -204,18 +205,17 @@ def _sanitize_cookie_header(value: object, config: SanitizationConfig) -> str:
     """Mask sensitive cookies of a `Cookie` header; a value that is not `name=value` pairs is masked whole."""
     if not isinstance(value, str):
         return config.replacement
-    pairs = value.split(";")
-    for index, pair in enumerate(pairs):
-        name, separator, cookie_value = pair.partition("=")
+    pairs = split_cookie_pairs(value)
+    for index, (name, separator, cookie_value) in enumerate(pairs):
         if not separator:
             # Empty segments, e.g. after a trailing `;`, hold no value
-            if pair.strip():
+            if name.strip():
                 return config.replacement
         elif is_sensitive_name(name.strip(), config=config):
-            pairs[index] = f"{name}={config.replacement}"
+            pairs[index] = (name, separator, config.replacement)
         else:
-            pairs[index] = f"{name}={_sanitize_cookie_value(cookie_value, config=config)}"
-    return ";".join(pairs)
+            pairs[index] = (name, separator, _sanitize_cookie_value(cookie_value, config=config))
+    return ";".join("".join(pair) for pair in pairs)
 
 
 # The comma of an `Expires` date, e.g. `Expires=Wed, 21 Oct 2026 07:28:00 GMT`

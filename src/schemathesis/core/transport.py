@@ -80,17 +80,21 @@ def has_header(headers: Iterable[str], name: str) -> bool:
     return any(key.lower() == lowered for key in headers)
 
 
+def split_cookie_pairs(header: str) -> list[tuple[str, str, str]]:
+    """Name, `=` and value of each part of a `Cookie` header, as written; a part without `=` is all name."""
+    return [part.partition("=") for part in header.split(";")]
+
+
 def split_cookie_header(value: object) -> dict[str, str] | None:
     """Cookies of a `Cookie` header, as written; `None` if it is not a list of differently named `name=value` pairs."""
     if not isinstance(value, str):
         return None
     cookies: dict[str, str] = {}
-    for pair in value.split(";"):
-        name, separator, cookie_value = pair.partition("=")
+    for name, separator, cookie_value in split_cookie_pairs(value):
         name = name.strip()
         if separator and name and name not in cookies:
             cookies[name] = cookie_value.strip()
-        elif pair.strip():
+        elif separator or name:
             return None
     return cookies or None
 
