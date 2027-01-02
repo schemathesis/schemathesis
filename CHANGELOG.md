@@ -154,6 +154,7 @@
 - Missed `missing_required_header` failures for headers from config or auth when a hook adds another header.
 - Runtime error on response schemas with lone surrogates in `enum` or `const`.
 - False positive `ignored_auth` for valid credentials set by hooks or passed through links.
+- False positive `ignored_auth` for valid credentials passed to a call when Schemathesis generates the same value.
 - False failures in `st fuzz` on valid responses larger than 1 MiB.
 - Missed `negative_data_rejection` failures for omitted required query parameters declared with `anyOf` or `oneOf`.
 - False positive `negative_data_rejection` for query objects whose required members are objects.

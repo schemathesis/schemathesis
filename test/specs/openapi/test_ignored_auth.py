@@ -1708,6 +1708,32 @@ def test_credentials_passed_at_send_time_asgi(send, auth):
     send(schema["/"]["GET"].Case(), auth)
 
 
+@pytest.mark.parametrize(("location", "argument"), [("query", "params"), ("cookie", "cookies"), ("header", "headers")])
+def test_passed_key_equal_to_generated_one(ctx, location, argument):
+    valid_keys = set()
+    app = ctx.openapi.make_flask_app(
+        {"/me": {"get": {"security": [{"key": []}], "responses": {"200": {"description": "OK"}}}}},
+        components={"securitySchemes": {"key": {"type": "apiKey", "in": location, "name": "X-Key"}}},
+    )
+
+    @app.route("/me")
+    def me():
+        sent = {"query": request.args, "cookie": request.cookies, "header": request.headers}[location]
+        return jsonify({}), 200 if sent.get("X-Key") in valid_keys else 401
+
+    def generated_key(case):
+        return case.as_transport_kwargs()[argument]["X-Key"]
+
+    schema = ctx.openapi.load_app_schema(app)
+
+    # An empty key counts as no credentials.
+    @run_given(schema["/me"]["GET"].as_strategy().filter(generated_key), max_examples=1)
+    def test(case):
+        key = generated_key(case)
+        valid_keys.add(key)
+        case.call_and_validate(checks=[ignored_auth], **{argument: {"X-Key": key}})
+
+
 @pytest.mark.parametrize("location", ["query", "cookie", "header"])
 def test_auth_via_setitem(testdir, location):
     app = make_app(location)

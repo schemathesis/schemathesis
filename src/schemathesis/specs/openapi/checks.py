@@ -1464,7 +1464,7 @@ def _request_auth_kind(
         sent = _sent_values(response.request, parameter)
         if not sent:
             continue
-        if not _is_generated(case, parameter, sent):
+        if _is_passed_to_call(response, parameter) or not _is_generated(case, parameter, sent):
             return AuthKind.EXPLICIT
         found = AuthKind.GENERATED
     return found
@@ -1490,6 +1490,14 @@ def _sent_values(request: requests.PreparedRequest, parameter: SecurityParameter
             values.append(header_cookies[name].value)
         return values
     return []
+
+
+def _is_passed_to_call(response: Response, parameter: SecurityParameter) -> bool:
+    """Whether the caller passed the security parameter; its value may equal the generated one."""
+    passed = {} if response._override is None else dict(response._override.items()).get(parameter.location, {})
+    if parameter.location == ParameterLocation.HEADER:
+        return has_header(passed, parameter.name)
+    return parameter.name in passed
 
 
 def _is_generated(case: Case, parameter: SecurityParameter, sent: list[str]) -> bool:
